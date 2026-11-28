@@ -31,6 +31,19 @@
   /* приёмка: партия от подрядчика — своя тара и свой разговор о качестве, не путать со своими */
   .card.subcard{ border-left:3px solid var(--amber); background:var(--amber-bg); }
   .subttl{ display:flex; align-items:center; gap:var(--s-1); flex-wrap:wrap; }
+  /* приёмка ОТК компактно (владелец 28.11.2026): шапка карточки в одну строку, наряд — одна строка, дата сдачи первой и жирной;
+     на широком экране карточки идут в несколько колонок */
+  #olist{ display:grid; grid-template-columns:repeat(auto-fill,minmax(min(340px,100%),1fr)); gap:var(--s-2); align-items:start; }
+  #olist>.card{ margin:0; padding:var(--s-2) var(--s-3); min-width:0; }
+  .oh{ display:flex; align-items:center; gap:var(--s-2); }
+  .oh .t{ flex:1; min-width:0; font:var(--t-strong); }
+  .oh .t i{ font-style:normal; font:var(--t-small); color:var(--muted); white-space:nowrap; }
+  .oh>b{ white-space:nowrap; font-variant-numeric:tabular-nums; }
+  .ol{ display:flex; align-items:center; gap:var(--s-2); border-top:1px solid var(--line); padding-top:var(--s-1); margin-top:var(--s-1); }
+  .ol .w{ flex:1; min-width:0; }
+  .ol .w small{ display:block; font:var(--t-small); color:var(--muted); }
+  .ol .a{ flex:none; white-space:nowrap; }
+  #pane-o .toolbar button.ib{ min-height:var(--h-sm); width:var(--h-sm); padding:0; }
   .row{ justify-content:space-between; }
   /* вкладки переносим, а не выталкиваем за экран: на телефоне у контролёра их четыре,
      и последняя уезжала вправо вместе со всей страницей */
@@ -300,18 +313,17 @@ function CARD(e){ return '<div style="padding:var(--s-4);line-height:1.5">'
 </div>
 <div id="pane-o" style="display:none">
   <div class="toolbar"><div class="end">
-    <button class="sec sm" onclick="otkAddToggle()">➕ Внести работу за рабочего</button>
+    <button class="sec sm" title="Внести работу за рабочего" onclick="otkAddToggle()">➕ За рабочего</button>
     <button class="sec sm" onclick="otkLogToggle()">🧾 Мои приёмки</button>
-    <button class="sec sm" onclick="otkStatsToggle()">📊 Качество за месяц</button>
-    <button class="sec sm" onclick="rwToggle()">🔁 Переделка покрашенных</button>
+    <button class="sec sm" title="Качество за месяц" onclick="otkStatsToggle()">📊 Качество</button>
+    <button class="sec sm" title="Вернуть покрашенные детали на переделку" onclick="rwToggle()">🔁 Переделка</button>
   </div></div>
-  <div class="note">Зона сдачи: что рабочие сдали и ждёт вашей проверки. Принимаете — работа засчитывается и оплачивается.</div>
-  <div id="ostat"></div>
+  <div class="note hint">Зона сдачи: что рабочие сдали и ждёт вашей проверки. Принимаете — работа засчитывается и оплачивается. Карточка — деталь и операция одного заказа, строка в ней — наряд: дата сдачи, кто сдал, сколько. Красная дата — лежит дольше двух суток.</div>
   <div id="oadd" style="display:none"></div>
   <div id="olog" style="display:none;margin-top:var(--s-2)"></div>
   <div id="oqual" style="display:none;margin-top:var(--s-2)"></div>
   <div id="orw" style="display:none;margin-top:var(--s-2)"></div>
-  <div class="sect">Приёмка по качеству</div>
+  <div id="ostat"></div>
   <div id="olist">Загрузка…</div>
 </div>
 <div id="pane-s" style="display:none">
@@ -2043,18 +2055,23 @@ function otkAge(h){
   if(h<24) return h+' ч';
   return Math.round(h/24)+' дн';
 }
+// дата сдачи коротко и жирно: «09.11» (год — только если не текущий); красная — лежит дольше двух суток (отдельной строки «лежит N дн» нет: дата её и говорит)
+function otkDay(l){ var ru=String(l.date||''), m=/^(\d{2})\.(\d{2})\.(\d{4})$/.exec(ru), t=m&&Number(m[3])===new Date().getFullYear()?m[1]+'.'+m[2]:ru;
+  return '<b'+(l.ageH>48?' class="err"':'')+' title="лежит '+otkAge(l.ageH)+'">'+esc(t)+'</b>'; }
+// мелкая строка под нарядом: смена (если не день) и добавка
+function otkSub(l,extra){ var a=[]; if(l.shift&&l.shift!=='день') a.push(esc(l.shift)); if(extra) a.push(extra);
+  return a.length?'<small>'+a.join(' · ')+'</small>':''; }
 function renderOtk(){
   var st=document.getElementById('ostat'), el=document.getElementById('olist');
   var s=(OTK&&OTK.stat)||{rows:0,qty:0,oldestH:0};
   var warn=(OTK&&OTK.unknown&&OTK.unknown.length)
-    ? '<div class="note warn"><div><b>⚠ В списке точек контроля есть операции, которых нет в справочнике:</b> '+OTK.unknown.map(esc).join(', ')+'<div>Проверьте написание — иначе приёмка по ним не сработает.</div></div></div>'
+    ? '<div class="note warn" style="padding:var(--s-2) var(--s-3);font:var(--t-small)"><div><b>⚠ Точки контроля, которых нет в справочнике операций:</b> '+OTK.unknown.map(esc).join(', ')+' — проверьте написание, иначе приёмка по ним не сработает.</div></div>'
     : '';
-  st.innerHTML=warn+'<div class="card"><div class="row"><b>В зоне сдачи</b><b>'+s.rows+' поз. · '+s.qty+' шт</b></div>'
-    +(s.oldestH>0?('<div class="row"><span class="muted">самая давняя ждёт</span><span class="'+(s.oldestH>48?'err':'muted')+'">'+otkAge(s.oldestH)+'</span></div>'):'')+'</div>';
+  st.innerHTML=warn+'<div class="muted" style="font:var(--t-small);margin:var(--s-2) 0">В зоне сдачи <b>'+s.rows+' поз. · '+s.qty+' шт</b>'
+    +(s.oldestH>0?' · самая давняя ждёт <span class="'+(s.oldestH>48?'err':'')+'">'+otkAge(s.oldestH)+'</span>':'')+'</div>';
   var gs=(OTK&&OTK.groups)||[];
   if(!gs.length){ el.innerHTML='<div class="card muted">Ничего не ждёт приёмки. Как только рабочий сдаст работу на контрольной операции — она появится здесь.</div>'; return; }
   el.innerHTML=gs.map(function(g,gi){
-    var ids=g.lines.map(function(l){return l.id;});
     // после покраски брак можно вернуть на шлифовку (дефект материала) или маляру (его ошибка) — см. otkDestHtml
     var rw=(OTK&&OTK.rework)||{}, canSand=(rw.sand||[]).indexOf(g.op)>=0, canPaint=(rw.paint||[]).indexOf(g.op)>=0, isCoat=(rw.coat||[]).indexOf(g.op)>=0;
     var lines=g.lines.map(function(l){
@@ -2070,62 +2087,47 @@ function renderOtk(){
           +'<button class="sm sec" onclick="otkBadClose(\''+esc(l.id)+'\')">отмена</button>'
           +'<span class="msg" id="om-'+esc(l.id)+'"></span></div></div>'
         : '';
-      // ⚠ ДАТА СДАЧИ — ОТДЕЛЬНОЙ СТРОКОЙ, а не в общем сером потоке. Контролёру важно, что он
-      // принимает: вчерашнее или недельной давности. В одну строку с ФИО и количеством она
-      // читалась как шум, и владелец её попросту не нашёл на экране.
-      var late=(l.ageH>48);
-      return '<div style="border-top:1px solid var(--line);padding-top:var(--s-1)">'
-        +'<div class="row"><span>'+(g.sub?'':kindBadge(l))+esc(l.worker)+' · <b>'+l.qty+' шт</b></span>'
-        +'<span><button class="sm" onclick="otkOne(\''+esc(l.id)+'\')">✅</button>'
+      // ⚠ дата сдачи — первой и жирной: контролёру важно, принимает он вчерашнее или недельной давности (в сером потоке владелец её не находил)
+      return '<div class="ol"><span class="w">'+otkDay(l)+' '+(g.sub?'':kindBadge(l)+esc(l.worker)+' · ')+'<b>'+l.qty+' шт</b>'+otkSub(l)+'</span>'
+        +'<span class="a"><button class="sm" title="принять как заявлено" onclick="otkOne(\''+esc(l.id)+'\')">✅</button>'
         +'<button class="sm sec" onclick="otkBadOpen(\''+esc(l.id)+'\')">⚠ брак</button>'
-        +(otkCanDel()?'<button class="sm sec" title="удалить этот наряд (ошибочный / задвоенный) — не приёмка и не брак" onclick="otkDel(\''+esc(l.id)+'\',\''+esc(l.worker)+'\','+(Number(l.qty)||0)+')">🗑</button>':'')+'</span></div>'
-        +'<div class="muted" style="font:var(--t-small)">📅 сдано <b>'+esc(l.date)+'</b> · '+esc(l.shift||'день')
-        +' · <span class="'+(late?'err':'muted')+'">лежит '+otkAge(l.ageH)+'</span>'
-        +'</div></div>'+form;
+        +(otkCanDel()?'<button class="sm sec" title="удалить этот наряд (ошибочный / задвоенный) — не приёмка и не брак" onclick="otkDel(\''+esc(l.id)+'\',\''+esc(l.worker)+'\','+(Number(l.qty)||0)+')">🗑</button>':'')
+        +'</span></div>'+form;
     }).join('');
-    // дата на самой карточке: одна — показываем её, разные — диапазон
-    var ds={}, dl=[], amax=0;
-    for(var z=0;z<g.lines.length;z++){ var dd=g.lines[z].date; if(!ds[dd]){ds[dd]=1;dl.push(dd);} if(g.lines[z].ageH>amax) amax=g.lines[z].ageH; }
-    var dtxt=(dl.length===1)?dl[0]:(dl[dl.length-1]+' — '+dl[0]);
-    var head = g.sub
-      ? '<span class="subttl"><span class="pill warn">🤝 подряд</span><b>'+esc(g.contractor||'подрядчик')+'</b></span>'
-        +'<b>'+g.qty+' шт</b></div><div class="row"><b>'+esc(g.detail)+' · '+esc(g.op)+'</b>'
-      : '<b>'+esc(g.detail)+' · '+esc(g.op)+'</b><b>'+g.qty+' шт</b>';
-    return '<div class="card'+(g.sub?' subcard':'')+'"><div class="row">'+head+'</div>'
-      +'<div class="row" style="font:var(--t-small)"><span class="muted">'+(g.free?'🧰 вне заказа':esc(g.batch))
-      +(g.sub?' · привезли со стороны':' · '+g.lines.length+' поз.')+'</span>'
-      +'<span class="'+(amax>48?'err':'muted')+'">📅 '+esc(dtxt)+' · лежит '+otkAge(amax)+'</span></div>'
-      +lines
-      +'<div class="row" style="margin-top:var(--s-2)"><button onclick="otkAll('+gi+')">✅ Принять '+(g.sub?'привезённое':'всё как заявлено')+' ('+g.qty+' шт)</button>'
-      +'<span class="msg" id="og-'+gi+'"></span></div></div>';
+    // одна строка — её кнопки и есть приёмка карточки; несколько — итог и «принять всё» в шапке
+    var multi=g.lines.length>1;
+    return '<div class="card'+(g.sub?' subcard':'')+'"><div class="oh"><span class="t">'
+      +(g.sub?'<span class="pill warn">🤝 подряд</span> '+esc(g.contractor||'подрядчик')+' · ':'')+esc(g.detail)+' · '+esc(g.op)
+      +' <i>'+(g.free?'🧰 вне заказа':esc(g.batch))+'</i></span>'
+      +(multi?'<b>'+g.qty+' шт</b><button class="sm" title="принять всё как заявлено: '+g.qty+' шт по '+g.lines.length+' позициям" onclick="otkAll('+gi+')">✅ всё</button>':'')
+      +'</div><div id="og-'+gi+'" style="font:var(--t-small)"></div>'+lines+'</div>';
   }).join('');
 }
 function otkBadOpen(id){ OTKOPEN[id]=1; renderOtk(); }
 // ── сдача на финише (перетирка лака/масла, владелец 01.11.2026): 1) приёмка по количеству — ОТК, мастер, диспетчер; переделку — по участкам;
 // 2) ОТК по качеству: принято + не принято (шлифовка / малярка) = принятому по количеству. Платим только принятое; меньше 90 % — коэффициент
 function otkQaLine(l){
-  var id=esc(l.id), qa=l.qa, late=(l.ageH>48), open=!!OTKOPEN[l.id];
-  var head='<div class="row"><span>'+esc(l.worker)+' · <b>'+l.qty+' шт</b>'+(qa.rw>0?' <span class="muted">+ на переделку '+qa.rw+'</span>':'')+'</span>';
-  var when='<div class="muted" style="font:var(--t-small)">📅 сдано <b>'+esc(l.date)+'</b> · '+esc(l.shift||'день')+' · <span class="'+(late?'err':'muted')+'">лежит '+otkAge(l.ageH)+'</span></div>';
+  var id=esc(l.id), qa=l.qa, open=!!OTKOPEN[l.id];
+  var who=''+otkDay(l)+' '+esc(l.worker)+' · <b>'+l.qty+' шт</b>'+(qa.rw>0?' <span class="muted">+ на переделку '+qa.rw+'</span>':'');
   if(qa.waitQty){
-    return '<div style="border-top:1px solid var(--line);padding-top:var(--s-1)">'+head+'<span class="pill warn">ждёт приёмки по количеству</span></div>'+when
-      +'<div class="card" style="margin:var(--s-2) 0 0;background:var(--bg2)"><b>1. Принять по количеству</b>'
+    var f1=open?('<div class="card" style="margin:var(--s-2) 0 0;background:var(--bg2)"><b>1. Принять по количеству</b>'
       +'<div class="row"><label style="flex:1">Готово, шт<input id="qn-'+id+'" type="number" min="0" inputmode="numeric" value="'+l.qty+'"></label></div>'
       +'<div class="row"><label style="flex:1">На переделку: шлифовка<input id="qs-'+id+'" type="number" min="0" inputmode="numeric" value="'+(qa.rw>0?'':'0')+'" placeholder="0"></label>'
       +'<label style="flex:1">малярка<input id="qp-'+id+'" type="number" min="0" inputmode="numeric" value="'+(qa.rw>0?'':'0')+'" placeholder="0"></label></div>'
       +(qa.rw>0?'<div class="muted" style="font:var(--t-small)">рабочий сдал на переделку '+qa.rw+' шт — разложите по участкам</div>':'')
-      +'<div class="row"><button class="sm" onclick="otkQtyGo(\''+id+'\','+(Number(qa.rw)||0)+')">Принять по количеству</button><span class="msg" id="qm-'+id+'"></span></div></div></div>';
+      +'<div class="row"><button class="sm" onclick="otkQtyGo(\''+id+'\','+(Number(qa.rw)||0)+')">Принять по количеству</button><button class="sm sec" onclick="otkBadClose(\''+id+'\')">отмена</button><span class="msg" id="qm-'+id+'"></span></div></div>'):'';
+    return '<div class="ol"><span class="w">'+who+otkSub(l,'<span class="pill warn">сначала по количеству</span>')+'</span>'
+      +'<span class="a"><button class="sm" onclick="otkBadOpen(\''+id+'\')">📦 кол-во</button></span></div>'+f1;
   }
-  var by=qa.by?('по количеству принял(а) <b>'+esc(qa.by)+'</b>'+((qa.rwSand||qa.rwPaint)?(' · на переделку: шлифовка '+(qa.rwSand||0)+', малярка '+(qa.rwPaint||0)):'')):'';
+  var by=qa.by?('<span title="кто принял по количеству">кол-во: '+esc(qa.by)+'</span>'+((qa.rwSand||qa.rwPaint)?(' · на переделку: шлифовка '+(qa.rwSand||0)+', малярка '+(qa.rwPaint||0)):'')):'';
   var form=open?('<div class="card" style="margin:var(--s-2) 0 0;background:var(--bg2)"><b>2. Приёмка по качеству</b>'
       +'<div class="row"><label style="flex:1">Принято<input id="ok-'+id+'" type="number" min="0" value="'+l.qty+'" oninput="otkQaSum(\''+id+'\','+l.qty+')"></label></div>'
       +'<div class="row"><label style="flex:1">Не принято → шлифовка<input id="bs-'+id+'" type="number" min="0" value="0" oninput="otkQaSum(\''+id+'\','+l.qty+')"></label>'
       +'<label style="flex:1">→ малярка<input id="bp-'+id+'" type="number" min="0" value="0" oninput="otkQaSum(\''+id+'\','+l.qty+')"></label></div>'
       +'<div class="muted" id="qsum-'+id+'" style="font:var(--t-small)">принято + не принято должно быть '+l.qty+'</div>'
       +'<div class="row"><button class="sm" onclick="otkQaGo(\''+id+'\')">Провести приёмку</button><button class="sm sec" onclick="otkBadClose(\''+id+'\')">отмена</button><span class="msg" id="om-'+id+'"></span></div></div>'):'';
-  return '<div style="border-top:1px solid var(--line);padding-top:var(--s-1)">'+head
-      +'<span><button class="sm" title="принять всё по качеству" onclick="otkOne(\''+id+'\')">✅</button><button class="sm sec" onclick="otkBadOpen(\''+id+'\')">⚠ не всё</button></span></div>'
-      +when+(by?'<div class="muted" style="font:var(--t-small)">'+by+'</div>':'')+form+'</div>';
+  return '<div class="ol"><span class="w">'+who+otkSub(l,by)+'</span>'
+      +'<span class="a"><button class="sm" title="принять всё по качеству" onclick="otkOne(\''+id+'\')">✅</button><button class="sm sec" onclick="otkBadOpen(\''+id+'\')">⚠ не всё</button></span></div>'+form;
 }
 function otkQaSum(id,n){ var a=Number((document.getElementById('ok-'+id)||{}).value)||0, b=(Number((document.getElementById('bs-'+id)||{}).value)||0)+(Number((document.getElementById('bp-'+id)||{}).value)||0), e=document.getElementById('qsum-'+id);
   if(!e) return; var t=Math.round((a+b)*100)/100, k=n>0&&a/n<0.9?Math.floor(a/n*100)/100:1;
