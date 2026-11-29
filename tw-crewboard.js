@@ -173,6 +173,10 @@
     var dur=(t.manual||free)?Math.max(c.snap,Math.round(t.dur/n/c.snap)*c.snap):calcDur(q,t.rate);
     return { qty:q, dur:dur, bad:!free&&whole&&t.qty<n };
   }
+  // работа текстом: сумма по часам (длина × ставка часа); поле суммы окна блока
+  function hourSum(min){ return Math.round(min/60*cfg().hourRate*100)/100; }
+  function numS(v){ return String(v).replace('.',','); }
+  function sumF(t,ph,off){ return '<label for="cbSum">Сумма, р.</label><input id="cbSum" inputmode="decimal" autocomplete="off" placeholder="'+ph+'" value="'+(t.sum?numS(t.sum):'')+'"'+(off?' disabled':'')+'>'; }
   function calcDur(qty,rate){ var c=cfg(); if(!(qty>0&&rate>0)) return 60; return Math.max(c.snap,Math.round(qty*rate/(c.hourRate*c.efficiency)*60/c.snap)*c.snap); }
 
   // короткое название операции для узких блоков (владелец 22.11.2026): слово длиннее семи букв — первые буквы до согласной и точка
@@ -200,7 +204,7 @@
       +' style="left:'+l.toFixed(3)+'%;width:'+w.toFixed(3)+'%">'
       // заливка — первым ребёнком: текст и знак лежат поверх неё и не бледнеют
       +(pct?'<i class="cb-fill" style="width:'+(pct>=100?'100%':'min('+pct+'%, calc(100% - 9px))')+'"></i>':'')
-      +(free?('<span class="cb-t cb-t2">'+g+esc(t.title)+(t.rub>0?' <i class="cb-rub">'+qtyS(t.rub)+' р.</i>':'')+'</span>')
+      +(free?('<span class="cb-t cb-t2">'+g+esc(t.title)+(t.rub>0||t.sum>0?' <i class="cb-rub">'+qtyS(t.rub>0?t.rub:t.sum)+' р.</i>':'')+'</span>')
         :('<span class="cb-t"><b>'+g+(S.pr&&S.prCh[t.id]?'<i class="cb-ch k'+S.prCh[t.id].k+'">'+S.prCh[t.id].tag+'</i>':'')+(so!==t.op?'<span class="cb-of">'+esc(t.op)+'</span><span class="cb-os">'+esc(so)+'</span>':esc(t.op))+'</b>'+((t.model||t.detail)?'<i class="cb-sep"> · </i><span class="cb-d">'+esc(t.model||t.detail)+'</span>':'')+'</span>'
           // значок примечания — сразу после партии (владелец 22.11.2026: в правом углу блока его плохо видно); строка сжимается, значок — нет
           +'<span class="cb-s"><span class="cb-sx">'+s2+'</span>'+(t.title?'<i class="cb-nb" title="есть примечание">✎</i>':'')+'</span>'
@@ -281,7 +285,7 @@
     S.el.innerHTML='<div class="cb-msg" id="cbMsg">'+msgHtml()+'</div>'+nackHtml(ps)+sumHtml(ps)
       +'<div class="note hint'+(S.help?' show':'')+'" data-hb="1">Щёлкните по пустому месту в строке — добавить работу: начните писать (деталь, операция, заказ) и выберите из списка, или просто впишите текст и нажмите Enter. '
       +'Блок тянется мышью — по времени и на другого человека; за правый край растягивается. К работе можно дописать примечание — оно видно на блоке (✎), в раскрытии при наведении и уходит рабочему вместе с заданием. Скопировать блок: наведите на него и нажмите Ctrl+C (или щёлкните по блоку → «⧉ Копировать»), затем щёлкните по месту, куда вставить, — у другого человека, на другое время или в другом дне; Esc — убрать из буфера. Назначили не ту деталь — щёлкните по блоку и нажмите «✎ заменить»: блок, время и человек останутся. Потяните нижний край блока на соседние строки — работа разделится между этими людьми, количество и время поровну. Людей переставляют за ⋮⋮. Длина блока считается из количества и расценки при темпе '
-      +String(Math.round(c.efficiency*100))+' % от '+String(c.hourRate).replace('.',',')+' ₽/час; растянутый вручную блок помнит свою длину. ⚠ — перед операцией сейчас лежит меньше, чем задано (это подсказка, а не запрет). Наведите на блок — подсветится цепочка этой детали на день: номера шагов по техпорядку, синим — что делается до, серым — после, красным — шаг, стоящий по времени не на своём месте; внизу та же цепочка словами. Если текст в блок не помещается, наведите на него — блок раскроется и покажет текст целиком; кнопка «Компактно / Подробно» переносит текст задач в блоках целиком. Работа, которая идёт сама (станок режет, человек занят другим): натяните её блок мышью на другую работу человека (или откройте блок и отметьте «Параллельно с другой работой») — он встанет узкой полосой над остальными, не сдвинет их и не займёт часы человека; стянете на свободное время — снова встанет в общую очередь. Кружок в начале блока — состояние работы: пустой — день прошёл, а работа не начата; с сектором — сделана часть (в блоке написано, сколько осталось); с галочкой — сделана; красный — рабочий не согласен с записью. Зелёная часть блока — то, что уже сдано нарядами. Число на кнопке «Недоделанное» — сколько работ с прошлого дня можно перенести на этот; по нажатию откроется список — отметьте, что нести. Сумма в ₽ у человека — сколько он заработает по расценкам, если сделает весь план (до налогов, без премий).</div>'
+      +String(Math.round(c.efficiency*100))+' % от '+String(c.hourRate).replace('.',',')+' ₽/час; растянутый вручную блок помнит свою длину. ⚠ — перед операцией сейчас лежит меньше, чем задано (это подсказка, а не запрет). Наведите на блок — подсветится цепочка этой детали на день: номера шагов по техпорядку, синим — что делается до, серым — после, красным — шаг, стоящий по времени не на своём месте; внизу та же цепочка словами. Если текст в блок не помещается, наведите на него — блок раскроется и покажет текст целиком; кнопка «Компактно / Подробно» переносит текст задач в блоках целиком. Работа, которая идёт сама (станок режет, человек занят другим): натяните её блок мышью на другую работу человека (или откройте блок и отметьте «Параллельно с другой работой») — он встанет узкой полосой над остальными, не сдвинет их и не займёт часы человека; стянете на свободное время — снова встанет в общую очередь. Кружок в начале блока — состояние работы: пустой — день прошёл, а работа не начата; с сектором — сделана часть (в блоке написано, сколько осталось); с галочкой — сделана; красный — рабочий не согласен с записью. Зелёная часть блока — то, что уже сдано нарядами. Число на кнопке «Недоделанное» — сколько работ с прошлого дня можно перенести на этот; по нажатию откроется список — отметьте, что нести. Сумма в ₽ у человека — сколько он заработает по расценкам, если сделает весь план (до налогов, без премий). Серая работа (текстом, без расценки) оплачивается по часам: длина блока × '+String(c.hourRate).replace('.',',')+' ₽/час — сумма видна на блоке; поправить её можно в окне блока.</div>'
       +(ps.length?'':'<div class="empty">На '+dmy(S.d.date)+' в табеле никого нет — добавьте людей кнопкой «＋ Человек».</div>')
       +(S.pr?'<div class="cb-ph"><b>План на '+ruD(S.d.date)+'</b> ('+WD[new Date(S.d.date+'T00:00:00').getDay()]+') · '+ps.length+' чел · занято '+n1(tot/60)+' из '+n1(ps.length*cap)+' ч</div>':'')
       +'<div class="cb-wrap'+(S.pr?' pr':(narrow()?' tbl-wrap':' tbl-wrap fill'))+'" id="cbWrap"><div class="cb'+(S.pr||isDet()?' det':'')+(S.clip&&!S.pr?' paste':'')+(isZoom()&&!S.pr?' zo':'')+'" style="--cb-hours:'+sc.hours+(S.nameW&&!narrow()?';--cb-name:'+S.nameW+'px':'')+'">'
@@ -929,7 +933,8 @@
       TWPICK.cbv={ val:'cbWith', allLabel:'— делает один —', rows:function(){ return names($('cbWho').value); }, done:withTip };
     }
     // «✓ Выполнено» (владелец 27.11.2026): отметка — строка наряда за рабочего; количество может отличаться от плана.
-    // Работа текстом — сумма вручную (пусто — без оплаты). День впереди — отмечать нечего.
+    // Работа текстом (владелец 29.11.2026): сумма сразу предложена — часы блока × ставка часа; поправили — блок её помнит
+    // («Сохранить»), пусто — снова по часам; при «Выполнено» пусто — без оплаты. День впереди — поле среди остальных полей.
     // Поле — «сделано ВСЕГО по блоку» (владелец 27.11.2026: вписал число рабочего — оно прибавилось сверху): сервер сам дописывает разницу
     // или убирает лишнее, повтор с тем же числом ничего не меняет. Подставляем: число из ответа «не так», иначе план (или записанное, если оно больше).
     var nk=(t.nack&&/^\d+([.,]\d+)?$/.test(String(t.nackNote||'').replace(/\s/g,'')))?num(t.nackNote):0;
@@ -938,8 +943,8 @@
       var undoB=t.board?'<button class="gho sm" onclick="twCrewBoard._undone()" title="убрать последнюю запись, сделанную с доски">снять отметку</button>':'';
       if(free) doneHtml=t.dn>0
         ?'<div class="cb-donebox"><span class="cb-hint ok">✓ Отмечено'+(t.rub>0?' · '+qtyS(t.rub)+' р.':' · без оплаты')+'</span><span class="cb-sp"></span>'+undoB+'</div>'
-        :'<div class="cb-donebox"><label for="cbSum">Сумма, р.</label><input id="cbSum" inputmode="decimal" autocomplete="off" placeholder="без оплаты"'+(S.d.can.approve?'':' disabled title="сумму ставит тот, кто одобряет наряды"')+'>'
-          +'<button class="green" id="cbDoneBtn" onclick="twCrewBoard._done()">✓ Выполнено</button></div>';
+        :'<div class="cb-donebox">'+sumF(t,'без оплаты',!S.d.can.approve)
+          +'<button class="green" id="cbDoneBtn" onclick="twCrewBoard._done()">✓ Выполнено</button><div class="cb-hint wide" id="cbSumTip"></div></div>';
       else doneHtml='<div class="cb-donebox"><label for="cbDone" title="сколько сделано всего по этому блоку: впишите итог — запись исправится сама (больше — допишется разница, меньше — лишнее уберётся)">Сделано всего</label><span class="cb-step"><button class="sec" data-st="-1" aria-label="меньше">−</button>'
           +'<input id="cbDone" inputmode="decimal" autocomplete="off" value="'+(tot?String(tot).replace('.',','):'')+'"><button class="sec" data-st="1" aria-label="больше">＋</button></span>'
           // раскрой (владелец 27.11.2026): форматка — оплата за детали; ЧПУ — выбирают лист и число листов, оплата за листы
@@ -961,7 +966,8 @@
     // параллельная работа (владелец 29.11.2026): станок режет сам — блок встаёт полосой над остальными, их не сдвигает и часы человека не занимает
     var fOv='<label class="cb-ck" title="станок работает сам, а человек в это время делает другое: блок встанет полосой над остальными работами, не сдвинет их и не займёт часы человека"><input type="checkbox" id="cbOv"'+(t.ov?' checked':'')+'><span>Параллельно с другой работой<small>станок работает сам — блок не сдвигает остальные</small></span></label>';
     openDlg('edit',head+doneHtml+'<div class="cb-fs">'
-      +(free?('<div class="cb-fl wide"><label for="cbTitle">Что делать</label><textarea id="cbTitle" rows="1">'+esc(t.title)+'</textarea></div>'+fTime+fWho+fWith+fOv)
+      +(free?('<div class="cb-fl wide"><label for="cbTitle">Что делать</label><textarea id="cbTitle" rows="1">'+esc(t.title)+'</textarea></div>'+fTime
+          +(!canDone&&!t.dn?'<div class="cb-fl">'+sumF(t,'по часам')+'<span class="cb-hint" id="cbSumTip"></span></div>':'')+fWho+fWith+fOv)
         :('<div class="cb-fl"><label for="cbQty">Количество, шт</label><input id="cbQty" inputmode="decimal" value="'+String(t.qty).replace('.',',')+'"></div>'+fTime
           +'<div class="cb-calc"><span id="cbDur"></span><button class="gho sm" id="cbAuto" title="поставить длину по расчёту из количества и расценки">↺ поставить</button></div>'
           +fWho+fWith
@@ -992,6 +998,10 @@
         else if(e.key==='Enter'){ e.preventDefault(); e.stopPropagation(); swapPick(d.sel>=0?d.sel:0); } });
     }
     $('cbTo').addEventListener('input',function(){ S.dlg.auto=false; S.dlg.touched=true; });
+    if($('cbSum')){ var sumUpd=function(){ var a=tm($('cbFrom').value), b=tm($('cbTo').value), e=$('cbSum'); if(a==null||b==null) return; if(b<=a) b+=1440;
+        var au=hourSum(b-a); if(!S.dlg.sumT&&!t.sumSet) e.value=numS(au);
+        $('cbSumTip').textContent=e.disabled?'сумму ставит тот, кто одобряет наряды':(String(e.value).trim()&&num(e.value)!==au?'по часам было бы '+numS(au)+' р. · сотрите — снова по часам':'по часам: '+durS(b-a)+' × '+numS(cfg().hourRate)+' р.'); };
+      $('cbSum').addEventListener('input',function(){ S.dlg.sumT=true; sumUpd(); }); $('cbFrom').addEventListener('input',sumUpd); $('cbTo').addEventListener('input',sumUpd); sumUpd(); }
     if($('cbMat')) cutFill(t);
     if($('cbWith')&&!pk) $('cbWith').addEventListener('change',withTip);
     if(!pk&&$('cbWho')) $('cbWho').addEventListener('change',whoTip);
@@ -1044,7 +1054,7 @@
         else if(m){ var ns=num($('cbSh').value); if(!(ns>0)){ dlgErr('Укажите, сколько листов раскроили'); return; } p.mat=m; p.sheets=String(ns); what+=' · листов '+qtyS(ns); }
         else if(t.pay==='за лист'){ dlgErr('Эта деталь оплачивается за лист — выберите лист ЧПУ'); return; }
         store('tw_cb_mat|'+t.detail,m==='-'?'':m); } }
-    else { var sv=$('cbSum')?String($('cbSum').value).trim():''; if(sv&&!/^\d+([.,]\d+)?$/.test(sv.replace(/\s/g,''))){ dlgErr('Сумма — число (пусто — без оплаты)'); return; } p.sum=sv?String(num(sv)):''; what=t.title; }
+    else { var sv=$('cbSum')&&!$('cbSum').disabled?String($('cbSum').value).trim():''; if(sv&&!/^\d+([.,]\d+)?$/.test(sv.replace(/\s/g,''))){ dlgErr('Сумма — число (пусто — без оплаты)'); return; } p.sum=sv?String(num(sv)):''; what=t.title; }
     doneBusy(true);
     send(p,function(r){
       closeDlg(); merge(r.rows);
@@ -1076,6 +1086,7 @@
     if(d.auto) patch.auto=true; else if(b-a!==t.dur&&(d.touched||(patch.qty==null&&!d.ref)||t.manual)) patch.dur=b-a;
     var to=$('cbWho').value; if(to!==f.p.name){ patch.to=to; if(patch.start==null&&isToday()) patch.at='after'; }   // сегодня — после его текущей работы
     if($('cbOv')&&$('cbOv').checked!==!!t.ov) patch.ov=$('cbOv').checked;
+    if(d.sumT&&$('cbSum')&&!$('cbSum').disabled){ var sv=String($('cbSum').value).replace(/\s/g,''); if(sv&&!/^\d+([.,]\d+)?$/.test(sv)){ dlgErr('Сумма — число (пусто — по часам)'); return; } patch.sum=sv?String(num(sv)):''; }
     var withP=$('cbWith')?$('cbWith').value:'', id=t.id; if(withP===to) withP='';
     closeDlg(); if(!Object.keys(patch).length&&!withP) return;
     remember();
