@@ -298,6 +298,9 @@
     S.over=null; hideTip();
     if(S.pr) fitPrint(); else { fitNames(); fitShort(); fitRows(); }
     drawActions(); fitBox();
+    // высоту окна доски (.tbl-wrap.fill) ставит tw-theme.js через 30 мс после правки DOM; без неё окно не прокручивается,
+    // и возврат прокрутки падал в 0 — при чужой правке (опрос раз в 3 с) экран прыгал в начало (владелец 29.11.2026). Ставим сразу.
+    if(window.twFitTables) try{ twFitTables(); }catch(e){}
     var w=$('cbWrap'); if(keep){ w.scrollLeft=keep.x; w.scrollTop=keep.y; }
     S.el.style.minHeight=''; if(window.pageYOffset!==py) window.scrollTo(0,py);
     S.lastX=w.scrollLeft; S.lastY=w.scrollTop;
