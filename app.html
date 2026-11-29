@@ -222,7 +222,7 @@ var GROUPS=[
   { key:'catalog', title:'Каталог и расценки',     items:['products','catalog','ops','cost'] },
   { key:'prod',    title:'Производство',           items:['boss','plan','prodplan','transfer','contractors','wipstore','vyrab','vcheck','otk','tabel','stats','myteam'] },
   { key:'supply',  title:'Снабжение и материалы',  items:['indocs','materials','snab'] },
-  { key:'hr',      title:'Кадры',                 items:['hr'] },
+  { key:'hr',      title:'Кадры',                 items:['hr','contacts'] },   // «📞 Контакты» — телефоны сотрудников (29.11.2026)
   { key:'admin',   title:'Администрирование',      items:['dash','company','access','users'] }
 ];
 // внешние (открываются новой вкладкой, не встраиваются): прайс — Google-таблица; снаб — отдельное приложение со своим входом
@@ -258,6 +258,7 @@ function load(){
     // («откройте сервис из бота»): новый сотрудник не мог зарегистрироваться (29.09.2026)
     if(m.token){ TW_TOK_MEM=m.token; try{ localStorage.setItem('tw_tok', m.token); }catch(e){} }
     if(!m.registered) return register();
+    if(m.needPhone && !m.blocked && !PHONE_LATER) return phoneAsk();   // свой номер — один раз, чтобы до человека дозвонились (29.11.2026)
     if(m.tgId){ TGID=String(m.tgId); try{localStorage.setItem('tw_tgid',TGID);}catch(e){} }   // код опознал сотрудника → его tgId для встроенных панелей
     // ⚠ ТОКЕН — доказательство личности для встроенных панелей: без него прямая ссылка
     // vyrab.html?tgid=<чужой> открывала бы чужой экран мимо входа в сервис.
@@ -288,13 +289,37 @@ function identify(m){
 }
 function loginCode(){ var el=document.getElementById('acode'); var v=(el&&el.value||'').trim(); if(!v) return; CODE=v; try{localStorage.setItem('tw_code',v);}catch(e){} load(); }
 function register(){
-  app.innerHTML='<div class="plain"><div class="box"><div class="logo" style="margin-bottom:var(--s-4)">T</div><div class="hi">Добро пожаловать в Тигервуд</div><p class="muted">Вы ещё не в системе. Введите <b>Фамилию и Имя</b> — администратор назначит вам роль.</p><input id="fio" placeholder="Иванов Иван"><button class="big block" style="margin-top:var(--s-3)" onclick="doReg()">Зарегистрироваться</button> <span class="msg" id="rmsg"></span></div></div>';
+  app.innerHTML='<div class="plain"><div class="box"><div class="logo" style="margin-bottom:var(--s-4)">T</div><div class="hi">Добро пожаловать в Тигервуд</div><p class="muted">Вы ещё не в системе. Введите <b>Фамилию и Имя</b> — администратор назначит вам роль.</p><input id="fio" placeholder="Иванов Иван">'+phoneField('rph','')+'<button class="big block" style="margin-top:var(--s-3)" onclick="doReg()">Зарегистрироваться</button> <span class="msg" id="rmsg"></span></div></div>';
 }
 function doReg(){
   var fio=document.getElementById('fio').value.trim(), m=document.getElementById('rmsg');
   if(fio.length<3){ m.innerHTML='<span class="err">Укажите фамилию и имя</span>'; return; }
+  var ph=document.getElementById('rph').value.trim();
+  if(ph.replace(/\D/g,'').length<9){ m.innerHTML='<span class="err">Укажите номер телефона</span>'; return; }
   m.textContent='…';
-  api({vapi:'register',tgid:TGID,fio:fio}).then(function(r){ if(r&&r.ok){ load(); } else m.innerHTML='<span class="err">'+esc((r&&r.error)||'ошибка')+'</span>'; });
+  api({vapi:'register',tgid:TGID,fio:fio,phone:ph}).then(function(r){ if(r&&r.ok){ load(); } else m.innerHTML='<span class="err">'+esc((r&&r.error)||'ошибка')+'</span>'; });
+}
+// ─── свой телефон (29.11.2026): поле + «взять из Telegram» (requestContact, Bot API 6.9) ───
+var PHONE_LATER=false;
+function canTgContact(){ try{ return !!(Telegram.WebApp.requestContact && Telegram.WebApp.isVersionAtLeast && Telegram.WebApp.isVersionAtLeast('6.9')); }catch(e){ return false; } }
+function phoneField(id,val){
+  return '<span class="fl" style="margin-top:var(--s-3)">Номер телефона</span><input id="'+id+'" type="tel" inputmode="tel" autocomplete="tel" placeholder="+375 29 123-45-67" value="'+esc(val||'')+'">'
+    +(canTgContact()?'<button class="sec block" style="margin-top:var(--s-2)" onclick="tgContact(\''+id+'\')">📱 Взять номер из Telegram</button>':''); }
+function tgContact(id){ try{ Telegram.WebApp.requestContact(function(ok,ev){ var c=ev&&ev.responseUnsafe&&ev.responseUnsafe.contact; var el=document.getElementById(id); if(ok&&c&&c.phone_number&&el) el.value=c.phone_number; }); }catch(e){} }
+function phoneAsk(own){
+  var cur=(ME&&ME.phone)||'';
+  app.innerHTML='<div class="plain"><div class="box"><div class="hi">'+(cur?'Мой телефон':'Укажите свой телефон')+'</div>'
+    +'<p class="muted">Номер увидят руководители: директор, бухгалтер, мастер — чтобы быстро с вами связаться. Сменили номер — поменяйте здесь, нажав на своё имя в меню.</p>'
+    +phoneField('mph',cur)
+    +'<button class="big block" style="margin-top:var(--s-3)" onclick="phoneSave()">Сохранить</button>'
+    +'<button class="sec block" style="margin-top:var(--s-2)" onclick="PHONE_LATER=true;load()">'+(own?'Отмена':'Позже')+'</button> <span class="msg" id="pmsg"></span></div></div>';
+}
+function phoneSave(){
+  var v=document.getElementById('mph').value.trim(), m=document.getElementById('pmsg');
+  if(v.replace(/\D/g,'').length<9){ m.innerHTML='<span class="err">Укажите номер телефона</span>'; return; }
+  m.textContent='…';
+  api({vapi:'myphone',tgid:TGID,phone:v}).then(function(r){ if(r&&r.ok){ PHONE_LATER=true; load(); } else m.innerHTML='<span class="err">'+esc((r&&r.error)||'ошибка')+'</span>'; })
+    .catch(function(){ m.innerHTML='<span class="err">нет связи — попробуйте ещё раз</span>'; });
 }
 
 // ─── каркас с навигацией ───
@@ -331,7 +356,7 @@ function shell(){
     +'<div class="shell">'
     +'<div class="backdrop" onclick="drawer(false)"></div>'
     +'<aside class="side">'
-      +'<div class="sbrand"><div class="logo">T</div><div class="who"><div class="n">'+esc(first)+'</div><div class="r">'+esc(roleText(ME.roleTitle||ROLE))+'</div></div></div>'
+      +'<div class="sbrand"><div class="logo">T</div><div class="who" onclick="phoneAsk(1)" style="cursor:pointer" title="мой телефон: '+esc(ME.phone||'не указан')+'"><div class="n">'+esc(first)+'</div><div class="r">'+esc(roleText(ME.roleTitle||ROLE))+'</div></div></div>'
       +'<nav class="snav">'+groupsHtml+'</nav>'
       +'<div class="sfoot"><div class="seg" id="themeseg">'
         +'<button data-m="day" onclick="setTheme(\'day\')" title="всегда светлая">'+twTheme.icon('sun')+'День</button>'
@@ -424,9 +449,9 @@ function framePage(f){ try{ return pageOf(f.contentWindow.location.pathname); }c
 function showView(id){
   var home=HOME; HOME=false;
   hideAllViews();
-  if(id==='users'||id==='myteam'||id==='access'||id==='company'){
+  if(id==='users'||id==='myteam'||id==='access'||id==='company'||id==='contacts'){
     var n=nativeBox(); n.style.display='';
-    if(id==='access') accessView(n); else if(id==='company') companyView(n); else usersView(n);
+    if(id==='access') accessView(n); else if(id==='company') companyView(n); else if(id==='contacts') contactsView(n); else usersView(n);
     return;
   }
   var url=withTid(ITEMS[id].url);
@@ -576,6 +601,7 @@ function renderUsers(box,r){
     }
     var acts='';
     if(canManage) acts+='<button class="sm" title="переименовать (Фамилия Имя)" onclick="renameWorker('+i+',\''+esc(tg)+'\',\''+esc(nm)+'\')">✎</button> ';
+    if(canManage) acts+='<button class="sm" title="телефон сотрудника" onclick="phoneEdit('+i+',\''+esc(tg)+'\',\''+esc(nm)+'\',\''+esc(u.phone||'')+'\')">📞</button> ';
     if(canManage&&u.tgId) acts+='<button class="sm" title="сменить код входа" onclick="setCode('+i+',\''+esc(tg)+'\')">🔑</button> ';
     if(canEdit&&!self) acts+='<button class="sm" title="сохранить роль/участок" onclick="saveUser('+i+',\''+esc(tg)+'\')">💾</button> ';
     if(canManage&&!self){ acts+= pending
@@ -593,8 +619,9 @@ function renderUsers(box,r){
       if(canManage&&PXOK) TWPICK['px'+i]={ val:'pxw'+i, allLabel:'— никто —', rows:pxRows, done:function(){ setProxy(nm, pxTg(document.getElementById('pxw'+i).value), i); } };
       proxyCell='<br><span class="small">📝 отчёты вносит: '+(canManage?(PXOK?'<span style="display:inline-block;vertical-align:middle;min-width:200px">'+pkHtml('px'+i,'🔎 никто — имя или фамилия',pn)+'</span>'
         :'<select onchange="setProxy(\''+nm+'\',this.value,'+i+')">'+proxyOpts(u.proxy)+'</select>'):'<b>'+esc(pn||'никто')+'</b>')+'</span>'; }
+    var phoneCell='<br><span class="small">📞 '+(u.phone?'<a href="tel:'+esc(u.phone.replace(/[^\d+]/g,''))+'" class="num">'+esc(u.phone)+'</a>':'<span class="muted">нет телефона</span>')+'</span>';
     var codeCell=u.tgId?'<br><span class="muted small">код: <b class="num">'+esc(u.code||(u.codeSet?'выдан (скрыт)':'—'))+'</b></span>':'';
-    return '<tr data-wn="'+esc(u.name)+'"'+(archived?' style="opacity:.6"':'')+'><td><b>'+esc(u.name)+'</b><br><span class="muted small num">'+esc(u.tgId||'')+'</span>'+codeCell+proxyCell+'</td><td>'+roleCell+'</td><td>'+masterCell+'</td><td>'+cutCell+'</td><td>'+otkCell+'</td><td>'+apprCell+'</td><td>'+snabCell+'</td><td>'+reg+'</td><td><span class="msg" id="um'+i+'"></span> '+acts+'</td></tr>';
+    return '<tr data-wn="'+esc(u.name)+'"'+(archived?' style="opacity:.6"':'')+'><td><b>'+esc(u.name)+'</b><br><span class="muted small num">'+esc(u.tgId||'')+'</span>'+phoneCell+codeCell+proxyCell+'</td><td>'+roleCell+'</td><td>'+masterCell+'</td><td>'+cutCell+'</td><td>'+otkCell+'</td><td>'+apprCell+'</td><td>'+snabCell+'</td><td>'+reg+'</td><td><span class="msg" id="um'+i+'"></span> '+acts+'</td></tr>';
   }
   // архивные — из общего списка вон, отдельным свёрнутым блоком внизу.
   // ⚠ индекс i сквозной по ulist: на нём завязаны id полей (ro/ma/cu/um) и saveUser(i,…)
@@ -912,6 +939,32 @@ function issueCode(i,tgId){
   }).catch(function(){ for(var k=0;k<btns.length;k++) btns[k].disabled=false; m.insertAdjacentHTML('beforeend','<div class="err small">сеть недоступна</div>'); });
 }
 // подтверждение и ошибки — прямо в строке: confirm()/alert() в Telegram не работают (08.11.2026)
+function phoneEdit(i,tgId,name,cur){
+  rowAsk(i,'<input id="pe'+i+'" type="tel" inputmode="tel" value="'+esc(cur)+'" placeholder="+375 29 123-45-67" style="width:170px">'
+    +'<button class="sm" onclick="phoneEditSave('+i+',\''+esc(tgId)+'\',\''+esc(name)+'\')">Сохранить</button>');
+  var inp=document.getElementById('pe'+i); if(inp) inp.focus();
+}
+function phoneEditSave(i,tgId,name){ var inp=document.getElementById('pe'+i); if(!inp) return; rowBusy(i);
+  api({vapi:'setworkerphone',tgid:TGID,target:tgId,name:name,phone:inp.value.trim()}).then(function(r){ if(r&&r.ok) reloadUsers(); else rowErr(i,r&&r.error); }).catch(function(){ rowErr(i,'сеть недоступна'); });
+}
+// ─── «📞 Контакты» (29.11.2026): телефоны действующих сотрудников, поиск, нажатие — звонок ───
+function contactsView(box){
+  box.innerHTML='<div class="pad"><div class="center">Загрузка…</div></div>';
+  api({vapi:'contacts',tgid:TGID}).then(function(r){
+    if(!r||!r.ok){ box.innerHTML='<div class="pad err">'+esc((r&&r.error)||'нет прав')+'</div>'; return; }
+    var ppl=r.people||[], noPh=ppl.filter(function(p){ return !p.phone; }).length;
+    box.innerHTML='<div class="pad"><div class="toolbar" style="margin-bottom:var(--s-2)"><input id="ctq" type="search" placeholder="🔎 Имя, роль или участок" oninput="ctFilter()" style="flex:1 1 220px;max-width:360px">'
+      +'<span class="meta">'+ppl.length+' сотр.'+(noPh?' · без номера: '+noPh:'')+'</span></div>'
+      +'<div class="box tbwrap" style="padding:var(--s-2) 0"><table class="tbl"><tbody>'
+      +ppl.map(function(p){ var k=(p.name+' '+(p.roleTitle||'')+' '+(p.site||'')).toLowerCase();
+        return '<tr data-k="'+esc(k)+'"><td><b>'+esc(p.name)+'</b><br><span class="muted small">'+esc(roleText(p.roleTitle||p.role))+(p.site?' · '+esc(p.site):'')+'</span></td>'
+          +'<td style="text-align:right;white-space:nowrap">'+(p.tel?'<a class="num" href="tel:'+esc(p.tel)+'" style="font-weight:600">'+esc(p.phone)+'</a>':'<span class="muted small">нет номера</span>')+'</td></tr>'; }).join('')
+      +'</tbody></table></div>'
+      +(noPh?'<p class="muted small">У кого нет номера — сервис попросит его при следующем входе; руководитель может вписать сам в «Сотрудниках» кнопкой 📞.</p>':'')+'</div>';
+  }).catch(function(){ box.innerHTML='<div class="pad err">Нет связи с сервером — обновите страницу.</div>'; });
+}
+function ctFilter(){ var q=(document.getElementById('ctq').value||'').toLowerCase().trim(), rows=document.querySelectorAll('#nativeview tr[data-k]');
+  for(var i=0;i<rows.length;i++) rows[i].style.display=(!q||rows[i].getAttribute('data-k').indexOf(q)>=0)?'':'none'; }
 function rowAsk(i,html){ var m=document.getElementById('um'+i); if(!m) return null;
   m.innerHTML='<span style="display:inline-flex;gap:var(--s-1);flex-wrap:wrap;align-items:center;min-width:18em">'+html
     +'<button class="sm sec" onclick="document.getElementById(\'um'+i+'\').innerHTML=\'\'">×</button></span>'; return m; }
