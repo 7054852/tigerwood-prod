@@ -29,9 +29,12 @@
   // лупа на телефоне (владелец 29.11.2026): «−» — весь день на экране, как на компьютере (блоки — компактно); «＋» — обратно к шести часам
   function isZoom(){ return narrow()&&store('tw_cb_zoom')==='1'; }
   function zoom(){ store('tw_cb_zoom',isZoom()?'0':'1'); draw(); follow(true); }
+  function viewSeg(det){ return '<span class="seg cb-vseg" role="group" aria-label="вид доски"><button class="'+(det?'on':'')+'" onclick="twCrewBoard._view(1)" title="текст задач целиком, строки выше">Подробно</button>'
+    +'<button class="'+(det?'':'on')+'" onclick="twCrewBoard._view(0)" title="строка на человека — вся бригада на экране">'+(narrow()?'Кратко':'Компактно')+'</button></span>'; }
+  function setView(v){ if(!v&&isZoom()) return; store('tw_cb_zoom','0'); store('tw_cb_det',v?'1':'0'); draw(); }
   function zoomBtn(){ if(S.pr||!narrow()) return ''; var z=isZoom();
-    return '<button class="cb-zoom" onclick="twCrewBoard._zoom()" aria-label="'+(z?'крупнее: шесть часов на экран':'мельче: весь день на экране')+'" title="'+(z?'крупнее':'весь день')+'">'
-      +'<svg viewBox="0 0 24 24" width="24" height="24" aria-hidden="true"><circle cx="10.5" cy="10.5" r="6.5" fill="none" stroke="currentColor" stroke-width="2"/><path d="M15.5 15.5L21 21M7.5 10.5h6'+(z?'M10.5 7.5v6':'')+'" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg></button>'; }
+    return '<div class="cb-fab">'+viewSeg(isDet())+'<button class="cb-zoom" onclick="twCrewBoard._zoom()" aria-label="'+(z?'крупнее: шесть часов на экран':'мельче: весь день на экране')+'" title="'+(z?'крупнее':'весь день')+'">'
+      +'<svg viewBox="0 0 24 24" width="24" height="24" aria-hidden="true"><circle cx="10.5" cy="10.5" r="6.5" fill="none" stroke="currentColor" stroke-width="2"/><path d="M15.5 15.5L21 21M7.5 10.5h6'+(z?'M10.5 7.5v6':'')+'" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg></button></div>'; }
   // состояние работы в блоке (владелец 29.11.2026): один знак вместо линий по краям. plan — день впереди или отметок ещё нет, no — день прошёл,
   // а работа не начата, part / done / over — по сданному, nack — рабочий не согласен с записью. Один расчёт на блок, раскрытие и легенду.
   function stateOf(t){
@@ -498,7 +501,8 @@
     }
     // на телефоне кнопки короткие и без печати — доска должна начинаться как можно выше
     var n=narrow(), det=isDet();
-    a.innerHTML='<button class="sec sm" onclick="twCrewBoard._det()" title="'+(det?'сейчас подробно: текст задач целиком, строки выше — нажмите, чтобы вернуть компактный вид':'сейчас компактно: все люди на экране — нажмите, чтобы показать текст задач целиком')+'">'+(n?(det?'▤':'☰'):(det?'▤ Подробно':'☰ Компактно'))+'</button>'
+    // вид (владелец 29.11.2026: «▤» был непонятен и незаметен): две подписанные половинки, выбранная подсвечена; на телефоне — в углу рядом с лупой
+    a.innerHTML=(n?'':viewSeg(det))
       +'<button class="sec sm" onclick="twCrewBoard.addPerson()" title="добавить человека на этот день">'+(n?'＋👤':'＋ Человек')+'</button>'
       +'<button class="sec sm" onclick="twCrewBoard.carry()" title="показать, что не доделали в прошлый раз, и выбрать, что перенести на этот день'+(S.carryN?': '+S.carryN+(S.carryFrom?' — с '+dmy(S.carryFrom):''):'')+'">'+(n?'↪':'↪ Недоделанное')+(S.carryN?'<b class="cb-cn">'+S.carryN+'</b>':'')+'</button>'
       +'<button class="sec sm" onclick="twCrewBoard.sendAll()" title="разослать задания в Telegram">'+(n?'📨':'📨 Разослать')+'</button>'
@@ -1211,6 +1215,6 @@
     // оболочка просит обновиться при возврате на вкладку: день подтягиваем на месте (прокрутка и «↶» остаются), а не собираем доску заново
     refresh:function(){ if(S.d&&S.el.querySelector('.cb')) poll(); else load(true); },
     undo:undo, addPerson:addPerson, carry:carry, _carryGo:carryGo, sendAll:sendAll, print:print, _printOn:printOn, _printOff:printOff,
-    _help:function(){ S.help=!S.help; draw(); }, _det:function(){ if(isZoom()){ store('tw_cb_zoom','0'); store('tw_cb_det','1'); } else store('tw_cb_det',isDet()?'0':'1'); draw(); }, _back:back, _addPicked:addPicked, _save:saveEdit, _edit:openEdit, _done:doneSend, _undone:doneUndo, _del:delEdit, _copy:function(){ var d=S.dlg; if(!d) return; var id=d.id; closeDlg(); copyBlk(id); }, _clipOff:clipOff, _rebase:rebase, _close:closeDlg, _shift:setShift, _remove:removePerson, _sendOne:sendOne, _new:newTask, _mvOff:mvOff, _zoom:zoom
+    _help:function(){ S.help=!S.help; draw(); }, _det:function(){ if(isZoom()){ store('tw_cb_zoom','0'); store('tw_cb_det','1'); } else store('tw_cb_det',isDet()?'0':'1'); draw(); }, _back:back, _addPicked:addPicked, _save:saveEdit, _edit:openEdit, _done:doneSend, _undone:doneUndo, _del:delEdit, _copy:function(){ var d=S.dlg; if(!d) return; var id=d.id; closeDlg(); copyBlk(id); }, _clipOff:clipOff, _rebase:rebase, _close:closeDlg, _shift:setShift, _remove:removePerson, _sendOne:sendOne, _new:newTask, _mvOff:mvOff, _zoom:zoom, _view:setView
   };
 })();
