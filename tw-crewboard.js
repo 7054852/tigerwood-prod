@@ -35,7 +35,7 @@
     return { k:t.nack?'nack':(pct>=100?(over?'over':'done'):(pct?'part':(past?'no':'plan'))), pct:pct, left:left, over:over };
   }
   var GT={ no:'не начато', part:'сделана часть', done:'сделано', over:'сделано сверх плана', nack:'рабочий не согласен с записью' };
-  var GL={ no:'<circle cx="7" cy="7" r="5.5" fill="none" stroke="currentColor" stroke-width="1.5" opacity=".55"/>',
+  var GL={ no:'<circle cx="7" cy="7" r="5.5" fill="none" stroke="currentColor" stroke-width="1.5"/>',
     done:'<circle cx="7" cy="7" r="6.4" fill="currentColor"/><path d="M4 7.2l2.1 2.1L10 5.1" fill="none" stroke="var(--card)" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"/>',
     nack:'<circle cx="7" cy="7" r="6.4" fill="currentColor"/><path d="M7 3.7v4M7 10.1v.2" fill="none" stroke="var(--card)" stroke-width="1.7" stroke-linecap="round"/>' };
   function glyph(st){
@@ -43,7 +43,7 @@
     var b=GL[st.k==='over'?'done':st.k], a;
     if(st.k==='part'){ a=st.pct/100*2*Math.PI;
       b='<circle cx="7" cy="7" r="5.5" fill="none" stroke="currentColor" stroke-width="1.5"/><path d="M7 7V3A4 4 0 '+(st.pct>50?1:0)+' 1 '+(7+4*Math.sin(a)).toFixed(2)+' '+(7-4*Math.cos(a)).toFixed(2)+'Z" fill="currentColor"/>'; }
-    return '<svg class="cb-g'+(st.k==='nack'?' bad':'')+'" width="12" height="12" viewBox="0 0 14 14"><title>'+GT[st.k]+'</title>'+b+'</svg>';
+    return '<svg class="cb-g'+(st.k==='nack'?' bad':(st.k==='no'?' no':''))+'" width="12" height="12" viewBox="0 0 14 14"><title>'+GT[st.k]+'</title>'+b+'</svg>';
   }
   function closest(t,cls){ while(t&&t!==document){ if(t.classList&&t.classList.contains(cls)) return t; t=t.parentNode; } return null; }
 
@@ -271,7 +271,7 @@
     S.el.innerHTML='<div class="cb-msg" id="cbMsg">'+msgHtml()+'</div>'+nackHtml(ps)+sumHtml(ps)
       +'<div class="note hint'+(S.help?' show':'')+'" data-hb="1">Щёлкните по пустому месту в строке — добавить работу: начните писать (деталь, операция, заказ) и выберите из списка, или просто впишите текст и нажмите Enter. '
       +'Блок тянется мышью — по времени и на другого человека; за правый край растягивается. К работе можно дописать примечание — оно видно на блоке (✎), в раскрытии при наведении и уходит рабочему вместе с заданием. Скопировать блок: наведите на него и нажмите Ctrl+C (или щёлкните по блоку → «⧉ Копировать»), затем щёлкните по месту, куда вставить, — у другого человека, на другое время или в другом дне; Esc — убрать из буфера. Назначили не ту деталь — щёлкните по блоку и нажмите «✎ заменить»: блок, время и человек останутся. Потяните нижний край блока на соседние строки — работа разделится между этими людьми, количество и время поровну. Людей переставляют за ⋮⋮. Длина блока считается из количества и расценки при темпе '
-      +String(Math.round(c.efficiency*100))+' % от '+String(c.hourRate).replace('.',',')+' ₽/час; растянутый вручную блок помнит свою длину. ⚠ — перед операцией сейчас лежит меньше, чем задано (это подсказка, а не запрет). Наведите на блок — подсветится цепочка этой детали на день: номера шагов по техпорядку, синим — что делается до, серым — после, красным — шаг, стоящий по времени не на своём месте; внизу та же цепочка словами. Если текст в блок не помещается, наведите на него — блок раскроется и покажет текст целиком; кнопка «Компактно / Подробно» переносит текст задач в блоках целиком. Кружок в начале блока — состояние работы: пустой — день прошёл, а работа не начата; с сектором — сделана часть (в блоке написано, сколько осталось); с галочкой — сделана; красный — рабочий не согласен с записью. Светлая часть блока — то, что уже сдано нарядами. Число на кнопке «Недоделанное» — сколько работ с прошлого дня можно перенести на этот. Сумма в ₽ у человека — сколько он заработает по расценкам, если сделает весь план (до налогов, без премий).</div>'
+      +String(Math.round(c.efficiency*100))+' % от '+String(c.hourRate).replace('.',',')+' ₽/час; растянутый вручную блок помнит свою длину. ⚠ — перед операцией сейчас лежит меньше, чем задано (это подсказка, а не запрет). Наведите на блок — подсветится цепочка этой детали на день: номера шагов по техпорядку, синим — что делается до, серым — после, красным — шаг, стоящий по времени не на своём месте; внизу та же цепочка словами. Если текст в блок не помещается, наведите на него — блок раскроется и покажет текст целиком; кнопка «Компактно / Подробно» переносит текст задач в блоках целиком. Кружок в начале блока — состояние работы: пустой — день прошёл, а работа не начата; с сектором — сделана часть (в блоке написано, сколько осталось); с галочкой — сделана; красный — рабочий не согласен с записью. Зелёная часть блока — то, что уже сдано нарядами. Число на кнопке «Недоделанное» — сколько работ с прошлого дня можно перенести на этот; по нажатию откроется список — отметьте, что нести. Сумма в ₽ у человека — сколько он заработает по расценкам, если сделает весь план (до налогов, без премий).</div>'
       +(ps.length?'':'<div class="empty">На '+dmy(S.d.date)+' в табеле никого нет — добавьте людей кнопкой «＋ Человек».</div>')
       +(S.pr?'<div class="cb-ph"><b>План на '+ruD(S.d.date)+'</b> ('+WD[new Date(S.d.date+'T00:00:00').getDay()]+') · '+ps.length+' чел · занято '+n1(tot/60)+' из '+n1(ps.length*cap)+' ч</div>':'')
       +'<div class="cb-wrap'+(S.pr?' pr':(narrow()?' tbl-wrap':' tbl-wrap fill'))+'" id="cbWrap"><div class="cb'+(S.pr||isDet()?' det':'')+(S.clip&&!S.pr?' paste':'')+'" style="--cb-hours:'+sc.hours+(S.nameW&&!narrow()?';--cb-name:'+S.nameW+'px':'')+'">'
@@ -491,7 +491,7 @@
     var n=narrow(), det=isDet();
     a.innerHTML='<button class="sec sm" onclick="twCrewBoard._det()" title="'+(det?'сейчас подробно: текст задач целиком, строки выше — нажмите, чтобы вернуть компактный вид':'сейчас компактно: все люди на экране — нажмите, чтобы показать текст задач целиком')+'">'+(n?(det?'▤':'☰'):(det?'▤ Подробно':'☰ Компактно'))+'</button>'
       +'<button class="sec sm" onclick="twCrewBoard.addPerson()" title="добавить человека на этот день">'+(n?'＋👤':'＋ Человек')+'</button>'
-      +'<button class="sec sm" onclick="twCrewBoard.carry()" title="перенести на этот день работу, которую не доделали в прошлый раз'+(S.carryN?': '+S.carryN+(S.carryFrom?' — с '+dmy(S.carryFrom):''):'')+'">'+(n?'↪':'↪ Недоделанное')+(S.carryN?'<b class="cb-cn">'+S.carryN+'</b>':'')+'</button>'
+      +'<button class="sec sm" onclick="twCrewBoard.carry()" title="показать, что не доделали в прошлый раз, и выбрать, что перенести на этот день'+(S.carryN?': '+S.carryN+(S.carryFrom?' — с '+dmy(S.carryFrom):''):'')+'">'+(n?'↪':'↪ Недоделанное')+(S.carryN?'<b class="cb-cn">'+S.carryN+'</b>':'')+'</button>'
       +'<button class="sec sm" onclick="twCrewBoard.sendAll()" title="разослать задания в Telegram">'+(n?'📨':'📨 Разослать')+'</button>'
       +(n?'':'<button class="sec sm" onclick="twCrewBoard.print()" title="печать: подробный вид на один альбомный лист A4">🖨</button>')
       +'<button class="sec sm" onclick="twCrewBoard.undo()"'+(S.undo.length?'':' disabled')+' title="отменить последнее действие (Ctrl+Z)">↶</button>'
@@ -957,8 +957,54 @@
     q.addEventListener('keydown',function(e){ var f=e.key==='Enter'&&$('cbPL').querySelector('.cb-li'); if(f) f.click(); });
     drawL(); q.focus();
   }
-  function carry(){ remember(); send({ vapi:'crewcarry', date:S.date },function(r){ S.carryN=0; if(r.added){ merge(r.rows); say('Перенесено с '+dmy(r.from)+': '+r.added+(r.noShift?' · не перенесено '+r.noShift+' — человек сегодня не в смене':'')); }
-    else { S.undo.pop(); drawActions(); say(r.from?('С '+dmy(r.from)+' переносить нечего'+(r.noShift?' ('+r.noShift+' не перенесено — человек сегодня не в смене)':'')):'За прошлую неделю заданий не было'); } }); }
+  // «Недоделанное» (владелец 29.11.2026): перед переносом — список с галочками, что нести на этот день. Раньше всё вставало разом,
+  // а несделанное за последний день человека — это десятки блоков (на понедельник 30.11 выходил 51).
+  function carry(){
+    S.o.api({ vapi:'crewcarry', date:S.date, dry:'1' }).then(function(r){
+      if(!r||!r.ok){ say(esc((r&&r.error)||'Не загрузилось'),1); return; }
+      S.carryN=r.count||0; S.carryFrom=r.from||''; drawActions();
+      if(!r.items||!r.items.length){ say(r.from?('С '+dmy(r.from)+' переносить нечего'+(r.noShift?' ('+r.noShift+' не перенесено — человек в этот день не в смене)':'')):'За прошлую неделю заданий не было'); return; }
+      openCarry(r);
+    }).catch(function(){ say('Связь оборвалась — список не загрузился',1); });
+  }
+  function openCarry(r){
+    var by={}, names=[];
+    r.items.forEach(function(it){ if(!by[it.name]){ by[it.name]=[]; names.push(it.name); } by[it.name].push(it); });
+    var h=names.map(function(n){
+      return '<div class="cb-cp" data-n="'+esc(n)+'" title="нажмите — отметить или снять все работы человека"><b>'+esc(shortName(n))+'</b><i>'+by[n].length+'</i></div>'
+        +by[n].map(function(it){ var part=!!it.op&&it.qty<it.of;
+          return '<label class="cb-ci"><input type="checkbox" checked data-id="'+esc(it.id)+'" data-n="'+esc(n)+'" data-p="'+(part?1:0)+'"><span><b>'+esc(it.op||it.title)+'</b>'+(it.op&&it.detail?' · '+esc(it.detail):'')
+            +'<small>'+(it.op?(part?'ост. '+qtyS(it.qty)+' из '+qtyS(it.of):qtyS(it.qty)+' шт · не начато'):'работа текстом')+(it.order?' · '+esc(it.order):'')+(it.from!==r.from?' · с '+dmy(it.from):'')+'</small></span></label>'; }).join('');
+    }).join('');
+    openDlg('carry','<div class="cb-dh"><b>Недоделанное — на '+dmy(S.date)+'</b> · с '+dmy(r.from)+'</div>'
+      +'<div class="cb-cf"><button class="sec sm" data-set="all">Все</button><button class="sec sm" data-set="part">Только начатые</button><button class="sec sm" data-set="none">Ничего</button></div>'
+      +'<div class="cb-cl">'+h+'</div>'
+      +(r.noShift?'<div class="cb-hint">Ещё '+r.noShift+' в списке нет: человек в этот день не в смене.</div>':'')
+      +'<div class="dlg-btns"><button class="sec" onclick="twCrewBoard._close()">Отмена</button><button id="cbCGo" onclick="twCrewBoard._carryGo()"></button></div><div id="cbErr"></div>',{});
+    var bg=S.dlg.bg;
+    var upd=function(){ var n=bg.querySelectorAll('.cb-ci input:checked').length, b=$('cbCGo'); b.textContent=n?'Перенести '+n:'Выберите работы'; b.disabled=!n; };
+    bg.addEventListener('change',upd);
+    bg.addEventListener('click',function(e){
+      var set=e.target.getAttribute&&e.target.getAttribute('data-set'), p=closest(e.target,'cb-cp'), bx=bg.querySelectorAll('.cb-ci input'), i, n, mine=[], on=false;
+      if(set){ for(i=0;i<bx.length;i++) bx[i].checked=set==='all'||(set==='part'&&bx[i].getAttribute('data-p')==='1'); upd(); return; }
+      if(!p) return;
+      n=p.getAttribute('data-n');
+      for(i=0;i<bx.length;i++) if(bx[i].getAttribute('data-n')===n){ mine.push(bx[i]); if(!bx[i].checked) on=true; }
+      for(i=0;i<mine.length;i++) mine[i].checked=on;
+      upd();
+    });
+    upd();
+  }
+  function carryGo(){
+    var bx=S.dlg&&S.dlg.kind==='carry'?S.dlg.bg.querySelectorAll('.cb-ci input:checked'):[], ids=[], i;
+    if(!bx.length) return;
+    for(i=0;i<bx.length;i++) ids.push(bx[i].getAttribute('data-id'));
+    closeDlg(); remember();
+    send({ vapi:'crewcarry', date:S.date, ids:JSON.stringify(ids) },function(r){
+      if(r.added){ merge(r.rows); say('Перенесено работ: '+r.added); } else { S.undo.pop(); drawActions(); say('Переносить нечего'); }
+      carryCount();
+    });
+  }
 
   var wired=false;
   window.twCrewBoard={
@@ -980,7 +1026,7 @@
     reload:function(){ return load(true); },
     // оболочка просит обновиться при возврате на вкладку: день подтягиваем на месте (прокрутка и «↶» остаются), а не собираем доску заново
     refresh:function(){ if(S.d&&S.el.querySelector('.cb')) poll(); else load(true); },
-    undo:undo, addPerson:addPerson, carry:carry, sendAll:sendAll, print:print, _printOn:printOn, _printOff:printOff,
+    undo:undo, addPerson:addPerson, carry:carry, _carryGo:carryGo, sendAll:sendAll, print:print, _printOn:printOn, _printOff:printOff,
     _help:function(){ S.help=!S.help; draw(); }, _det:function(){ store('tw_cb_det',isDet()?'0':'1'); draw(); }, _back:back, _addPicked:addPicked, _save:saveEdit, _edit:openEdit, _done:doneSend, _undone:doneUndo, _del:delEdit, _copy:function(){ var d=S.dlg; if(!d) return; var id=d.id; closeDlg(); copyBlk(id); }, _clipOff:clipOff, _rebase:rebase, _close:closeDlg, _shift:setShift, _remove:removePerson, _sendOne:sendOne
   };
 })();
