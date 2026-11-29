@@ -71,7 +71,7 @@
     }).catch(function(){});
   }
   function loadRefs(){
-    return S.o.api({ vapi:'crewrefs' }).then(function(r){ if(r&&r.ok){ S.refs=r.rows||[]; S.refsAt=Date.now(); draw(); if(S.dlg&&S.dlg.kind==='add') dlgList(); } }).catch(function(){});
+    return S.o.api({ vapi:'crewrefs' }).then(function(r){ if(r&&r.ok){ S.refs=r.rows||[]; S.freq=r.freq||{}; S.refsAt=Date.now(); draw(); if(S.dlg&&S.dlg.kind==='add') dlgList(); } }).catch(function(){});
   }
   // ответ записи несёт строки затронутых людей — подменяем их на месте, без перезагрузки дня
   function merge(rows){
@@ -187,7 +187,7 @@
     var s2=free?'':(t.nack?('записано '+qtyS(t.done)+(t.nackNote?', он пишет: «'+esc(t.nackNote)+'»':' — рабочий не согласен')+ord)
       :(st.k==='part'?('<b class="cb-left">ост. '+qtyS(left)+'</b> из '+qtyS(t.qty)+ord)
       :(qtyS(t.qty)+' шт'+(over?' <b class="cb-left">+'+qtyS(over)+'</b>':'')+ord)));
-    return '<div class="cb-blk'+col+(free?' free':'')+(h&&h.warn?' warn':'')+(noted?' noted':'')+(pct>=100?' done':(pct?' part':''))+(t.nack?' nack':'')+(t.ov?' ov':'')+'" data-id="'+esc(t.id)+'" data-k="'+esc(lc(t.order+'|'+t.detail))+'"'
+    return '<div class="cb-blk'+col+(free?' free':'')+(h&&h.warn?' warn':'')+(noted?' noted':'')+(pct>=100?' done':(pct?' part':''))+(t.nack?' nack':'')+(t.ov?' ov':'')+(S.mv&&S.mv.id===t.id?' lifted':'')+'" data-id="'+esc(t.id)+'" data-k=""'+esc(lc(t.order+'|'+t.detail))+'"'
       +' style="left:'+l.toFixed(3)+'%;width:'+w.toFixed(3)+'%">'
       // заливка — первым ребёнком: текст и знак лежат поверх неё и не бледнеют
       +(pct?'<i class="cb-fill" style="width:'+(pct>=100?'100%':'min('+pct+'%, calc(100% - 9px))')+'"></i>':'')
@@ -620,7 +620,12 @@
   function splitWith(id,names){ remember(); send({ vapi:'crewsplit', date:S.date, id:id, to:JSON.stringify(names) },function(r){ merge(r.rows); say('Работа разделена на '+(names.length+1)+' чел. — количество и время поровну'); }); }
   // телефон: тап по блоку — окно, тап по пустому месту — добавить
   function onClick(e){
+    if(S.lpEnd&&Date.now()-S.lpEnd<600) return;   // палец отпустили после «зажать» — это не нажатие
     var t=e.target, add=t.getAttribute&&t.getAttribute('data-add'); if(add){ addHour(add); return; }
+    if(S.mv){ var mb=closest(t,'cb-blk'), ml=closest(t,'cb-lane'), mid=S.mv.id;
+      if(mb&&mb.getAttribute('data-id')===mid){ mvOff(); return; }
+      if(ml&&!ml.classList.contains('cb-hours')){ var mt=mb&&taskBy(mb.getAttribute('data-id')); dropAt(mid,ml.getAttribute('data-w'),mt?mt.t.start:minAt(ml,e.clientX,scale())); }
+      mvOff(); return; }
     var nm=closest(t,'cb-nm'); if(nm){ openPerson(closest(nm,'cb-row').getAttribute('data-w')); return; }
     if(!S.touch) return;
     var blk=closest(t,'cb-blk'), lane=closest(t,'cb-lane');
@@ -708,11 +713,16 @@
   }
   function openAdd(name,start){
     var p=person(name); if(!p) return;
-    openDlg('add','<div class="cb-dh"><b>'+esc(shortName(name))+'</b> · с '+hm(start)+'</div>'
-      +'<input id="cbQ" autocomplete="off" placeholder="деталь, операция, заказ — или просто текст задания">'
-      +'<div class="cb-list" id="cbList"></div><div id="cbPick"></div><div class="cb-hint" id="cbTip">Enter — записать текстом · ↓ и Enter — выбрать работу из списка</div><div id="cbErr"></div>',
-      { name:name, start:start, sel:-1, list:[], pick:null });
-    var q=$('cbQ'); q.focus();
+    var opts=start==null?whenOpts(p):[], o0=opts[0]||null;
+    openDlg('add','<div class="cb-dh"><b>'+(start==null?'Новое задание · ':'')+esc(shortName(name))+'</b>'+(start!=null?' · с '+hm(start):'')+'</div>'
+      +(opts.length?'<div class="cb-when" id="cbWhen">'+opts.map(function(o){ return '<button class="chip'+(o===o0?' on':'')+'" data-k="'+o.k+'">'+o.l+' · '+hm(o.at)+'</button>'; }).join('')+'</div><div id="cbCut"></div><div class="cb-hint" id="cbWhenTip"></div>':'')
+      +'<input id="cbQ" type="search" autocomplete="off" placeholder="🔎 деталь, операция, заказ — или текст задания">'
+      +'<div class="cb-list" id="cbList"></div><div id="cbPick"></div><div class="cb-hint" id="cbTip">'+addTip()+'</div><div id="cbErr"></div>',
+      { name:name, start:start, sel:-1, list:[], pick:null, opts:opts, opt:o0, fam:null });
+    var q=$('cbQ'); if(!narrow()) q.focus();   // телефон: сначала квадратики операций, клавиатура закрыла бы их
+    var wb=$('cbWhen'); if(wb) wb.addEventListener('click',function(e){ var b=closest(e.target,'chip'); if(!b) return; var d=S.dlg, k=b.getAttribute('data-k');
+      d.opt=d.opts.filter(function(o){ return o.k===k; })[0]; var bs=wb.querySelectorAll('.chip'); for(var i=0;i<bs.length;i++) bs[i].classList.toggle('on',bs[i]===b); whenDraw(); });
+    whenDraw();
     q.addEventListener('input',function(){ S.dlg.sel=-1; S.dlg.pick=null; $('cbPick').innerHTML=''; dlgList(); });
     q.addEventListener('keydown',function(e){
       var d=S.dlg; if(!d) return;
@@ -728,6 +738,7 @@
   }
   function dlgList(keep){
     var d=S.dlg; if(!d||d.kind!=='add'||d.pick) return;
+    if(!$('cbQ').value.trim()&&S.refs){ tilesDraw(); return; }   // пустой поиск — частые операции квадратиками (владелец 29.11.2026)
     if(!keep) d.list=matches($('cbQ').value,person(d.name));
     $('cbList').innerHTML=!S.refs?'<div class="muted cb-li0">список работ загружается…</div>'
       :(d.list.length?d.list.map(function(r,i){
@@ -739,8 +750,8 @@
     var d=S.dlg, r=d.list[i]; if(!r) return;
     d.pick=r;
     // сколько предложить: что лежит перед операцией, но не больше, чем помещается до следующего блока (или конца дня)
-    var c=cfg(), p=person(d.name), end=Math.max(c.to,d.start+60); p.tasks.forEach(function(t){ if(t.start>d.start&&t.start<end) end=t.start; });
-    var fit=r.rate>0?Math.floor((end-d.start)/60*c.hourRate*c.efficiency/r.rate):0, have=r.avail>0?r.avail:r.left, q0=!(have>0)?'':(fit>0?Math.min(have,fit):have);
+    var c=cfg(), p=person(d.name), s0=d.start!=null?d.start:0, end=Math.max(c.to,s0+60); p.tasks.forEach(function(t){ if(t.start>s0&&t.start<end) end=t.start; });
+    var fit=r.rate>0&&d.start!=null?Math.floor((end-s0)/60*c.hourRate*c.efficiency/r.rate):0, have=r.avail>0?r.avail:r.left, q0=!(have>0)?'':(fit>0?Math.min(have,fit):have);
     $('cbList').innerHTML='';
     $('cbTip').innerHTML='';
     $('cbPick').innerHTML='<div class="cb-picked"><span class="cb-dot'+colorOf(r.group)+'"></span><span><b>'+esc(r.op)+'</b> · '+esc(r.level==='изделие'?(r.model||r.eq):r.detail)
@@ -749,11 +760,11 @@
       +(fit>0&&(fit<have||!(have>0))?'<div class="cb-hint">до '+hm(end)+' помещается '+qtyS(fit)+' шт</div>':'')
       +'<div class="cb-f"><label>Примечание</label><textarea id="cbNote" rows="1" placeholder="необязательно: что учесть"></textarea></div>'
       +'<div class="dlg-btns"><button class="sec" onclick="twCrewBoard._back()">← другая работа</button><button onclick="twCrewBoard._addPicked()">Поставить</button></div>';
-    var qi=$('cbQty'), upd=function(){ $('cbDur').textContent='≈ '+durS(calcDur(num(qi.value),r.rate))+durWhy(num(qi.value),r.rate); };
+    var qi=$('cbQty'), upd=function(){ d.dur=calcDur(num(qi.value),r.rate); $('cbDur').textContent='≈ '+durS(d.dur)+durWhy(num(qi.value),r.rate); whenDraw(); };
     qi.addEventListener('input',upd); qi.addEventListener('keydown',function(e){ if(e.key==='Enter'){ e.preventDefault(); addPicked(); } }); upd(); qi.focus(); qi.select();
     $('cbNote').addEventListener('keydown',function(e){ if(e.key==='Enter'){ e.preventDefault(); addPicked(); } }); grow($('cbNote'));
   }
-  function back(){ var d=S.dlg; if(!d) return; d.pick=null; $('cbPick').innerHTML=''; $('cbTip').innerHTML='Enter — записать текстом · ↓ и Enter — выбрать работу из списка'; dlgList(); $('cbQ').focus(); }
+  function back(){ var d=S.dlg; if(!d) return; d.pick=null; d.dur=0; whenDraw(); $('cbPick').innerHTML=''; $('cbTip').innerHTML=addTip(); dlgList(); $('cbQ').focus(); }
   function addPicked(){
     var d=S.dlg, r=d&&d.pick; if(!r) return;
     var q=num($('cbQty').value); if(!(q>0)){ dlgErr('Укажите количество'); return; }
@@ -761,7 +772,134 @@
     create(d.name,{ op:r.op, detail:r.detail, order:r.order, eq:r.eq, model:r.model, rate:r.rate, qty:q, start:d.start, title:note });
   }
   function addText(){ var d=S.dlg, v=$('cbQ').value.trim(); if(!v){ dlgErr('Напишите, что делать, или выберите работу'); return; } create(d.name,{ title:v, start:d.start }); }
-  function create(name,patch){ closeDlg(); remember(); send({ vapi:'crewtask', date:S.date, worker:name, patch:JSON.stringify(patch) },function(r){ merge(r.rows); }); }
+  // «когда» (без времени): after/now — сервер ставит по минскому времени; now прерывает текущую: сначала сделанное по ней — в наряд
+  // (владелец 29.11.2026: бригадир принимает по количеству, рабочий сразу видит заработок), остаток встаёт после нового
+  function create(name,patch){
+    var d=S.dlg, o=d&&d.opt, cutN=null, cur=o&&o.k==='now'?o.cur:null;
+    if(patch.start==null){ delete patch.start; if(o&&o.k!=='end') patch.at=o.k; }
+    if(cur){ patch.cut=cur.id; var ci=$('cbCutN'); if(ci&&String(ci.value).trim()!==''){ cutN=num(ci.value); if(!(cutN>=0)){ dlgErr('Сколько сделано — число'); return; } } }
+    if(d&&d.busy) return; if(d) d.busy=true;
+    closeDlg(); remember();
+    var who=shortName(name), go=function(){ send({ vapi:'crewtask', date:S.date, worker:name, patch:JSON.stringify(patch) },function(r){ merge(r.rows);
+      if(patch.at) say((cur?'⚡ '+esc(who)+': новое задание сейчас, «'+esc(tLabel(cur))+'» продолжится после него':'＋ '+esc(who)+': задание поставлено, несделанное сдвинулось')+(isToday()?' · рабочему придёт сообщение, если задание дня ему уже отправляли':'')); }); };
+    if(cur&&cutN>0&&cutN!==cur.done) send({ vapi:'crewdone', date:S.date, id:cur.id, total:String(cutN) },function(r){ merge(r.rows); go(); },function(e){ say('Не записал сделанное по текущей: '+esc(e)+' — новое задание не поставлено',1); });
+    else go();
+  }
+
+  // ─── телефон бригадира (владелец 29.11.2026): день человека списком, «＋ Новое задание», «когда», частые операции квадратиками ───
+  function mskNow(){ var d=new Date(); return ((d.getUTCHours()+3)%24)*60+d.getUTCMinutes(); }   // Минск, не часы телефона
+  function isToday(){ return !!(S.d&&S.d.date===S.d.today); }
+  function mainTasks(p){ return p.tasks.filter(function(t){ return !t.ov; }).sort(function(a,b){ return a.start-b.start; }); }
+  function running(p){ if(!isToday()) return null; var n=mskNow(); return mainTasks(p).filter(function(t){ return t.start<n&&t.start+t.dur>n; })[0]||null; }
+  function busyTo(p){ var e=0; mainTasks(p).forEach(function(t){ e=Math.max(e,t.start+t.dur); }); return e; }
+  function tLabel(t){ return t.op?(t.op+((t.model||t.detail)?' · '+(t.model||t.detail):'')+(t.qty?' · '+qtyS(t.qty)+' шт':'')):t.title; }
+  function whenOpts(p){
+    var c=cfg(), end=Math.max(c.from,busyTo(p)), out=[];
+    if(isToday()){ var n=Math.ceil(mskNow()/c.snap)*c.snap, cur=running(p);
+      if(n<c.to+240){ out.push({ k:'after', l:cur?'после текущей':(n<c.from?'первым':'сейчас'), at:cur?cur.start+cur.dur:Math.max(c.from,n) });
+        if(cur) out.push({ k:'now', l:'⚡ срочно', at:Math.max(c.from,n), cur:cur }); } }
+    if(!out.length||out[0].at<end) out.push({ k:'end', l:'в конец', at:end });
+    return out;
+  }
+  function whenDraw(){
+    var d=S.dlg; if(!d||d.kind!=='add'||!d.opt) return; var o=d.opt, p=person(d.name), c=cfg(), box=$('cbCut'), tip=$('cbWhenTip'); if(!p||!tip) return;
+    if(box&&box.getAttribute('data-k')!==o.k){ box.setAttribute('data-k',o.k); var cur=o.cur;
+      box.innerHTML=o.k!=='now'||!cur?'':!cur.op?'<div class="cb-hint">«'+esc(cur.title)+'» прервётся сейчас и продолжится после нового задания</div>'
+        :cur.cut||!(S.d&&S.d.can)?'<div class="cb-hint">«'+esc(tLabel(cur))+'» прервётся и продолжится после нового задания. Сделанное по раскрою отметьте в окне блока</div>'
+        :'<div class="cb-donebox"><label for="cbCutN">Сделал по «'+esc(cur.op+(cur.model||cur.detail?' · '+(cur.model||cur.detail):''))+'» из '+qtyS(cur.qty)+'</label><span class="cb-step"><button class="sec" data-st="-1" aria-label="меньше">−</button>'
+          +'<input id="cbCutN" inputmode="decimal" autocomplete="off" value="'+(cur.done?String(cur.done).replace('.',','):'')+'"><button class="sec" data-st="1" aria-label="больше">＋</button></span>'
+          +'<div class="cb-hint wide">запишется ему в наряд — заработок он увидит сразу; остаток встанет после нового задания</div></div>';
+      var st=box.querySelectorAll('.cb-step button'); for(var i=0;i<st.length;i++) st[i].addEventListener('click',function(){ var e=$('cbCutN'), v=num(e.value); e.value=String(Math.max(0,r2((v>0?v:0)+(+this.getAttribute('data-st'))))).replace('.',','); }); }
+    var after=mainTasks(p).filter(function(t){ return t.start>=o.at&&stateOf(t).pct<100; }).length+(o.k==='now'?1:0), end=Math.max(busyTo(p),o.at)+(d.dur||0);
+    tip.innerHTML='встанет в <b>'+hm(o.at)+'</b>'+(o.k!=='end'&&after?' · сдвинется работ: '+after:'')+(d.dur&&end>c.to?' · <span class="err">день кончится в '+hm(end)+' — на '+durS(end-c.to)+' позже смены</span>':'');
+  }
+  // семейства операций: «Шлифовка финиш» и «Шлифовка торцов» — один квадратик; масло, лак и цвет — «Покрытие»
+  var FAM={ 'грунтовка':'Покрытие', 'покраска':'Покрытие', 'покрытие':'Покрытие', 'шпатлевка':'Шпатлёвка', 'шпатлёвка':'Шпатлёвка' };
+  function famOf(op){ var w=lc(op).split(/\s+/)[0]||''; return FAM[w]||(w.charAt(0).toUpperCase()+w.slice(1)); }
+  function fams(){
+    var m={}, fq=S.freq||{};
+    (S.refs||[]).forEach(function(r){ if(!(r.left>0)) return; var f=famOf(r.op), x=m[f]||(m[f]={ name:f, ops:[], n:0, avail:0, fq:0 });
+      if(x.ops.indexOf(r.op)<0){ x.ops.push(r.op); x.fq+=fq[r.op]||0; } x.n++; if(r.avail>0) x.avail++; });
+    return Object.keys(m).map(function(k){ return m[k]; }).sort(function(a,b){ return b.fq-a.fq||b.avail-a.avail; });
+  }
+  function tilesDraw(){
+    var d=S.dlg, L=$('cbList'), fs=fams(), TOP=7; d.list=[]; d.sel=-1;
+    if(d.fam&&d.fam.all){   // «Другие операции» — все операции списком
+      var ops=[]; fs.forEach(function(f){ f.ops.forEach(function(op){ ops.push(op); }); }); ops.sort(function(a,b){ return a.localeCompare(b,'ru'); });
+      L.innerHTML='<button class="gho sm cb-fb" data-b="1">← частые операции</button>'+ops.map(function(op){ var n=(S.refs||[]).filter(function(r){ return r.op===op&&r.avail>0; }).length;
+        return '<div class="cb-li" data-op="'+esc(op)+'"><span class="cb-lt"><b>'+esc(op)+'</b></span><span class="cb-ln">'+(n?'можно сейчас: '+n:'')+'</span></div>'; }).join('');
+    } else if(d.fam){   // операция выбрана — детали: сначала то, что лежит перед ней, потом участок человека
+      var p=person(d.name), home=(p&&p.home)||'', sub=d.fam.sub||'';
+      d.list=(S.refs||[]).filter(function(r){ return r.left>0&&(sub?r.op===sub:d.fam.ops.indexOf(r.op)>=0); })
+        .sort(function(a,b){ return (b.avail>0?1:0)-(a.avail>0?1:0)||(a.group===home?0:1)-(b.group===home?0:1)||b.avail-a.avail||b.left-a.left; }).slice(0,40);
+      L.innerHTML='<button class="gho sm cb-fb" data-b="1">← '+esc(d.fam.name)+'</button>'
+        +(d.fam.ops.length>1?'<div class="cb-when cb-sub"><button class="chip'+(sub?'':' on')+'" data-s="">все</button>'+d.fam.ops.map(function(op){ return '<button class="chip'+(op===sub?' on':'')+'" data-s="'+esc(op)+'">'+esc(op)+'</button>'; }).join('')+'</div>':'')
+        +(d.list.length?d.list.map(function(r,i){ return refRow(r,i,-1); }).join(''):'<div class="muted cb-li0">по открытым заказам этой работы нет — найдите поиском или напишите текстом</div>');
+    } else L.innerHTML='<div class="cb-tiles">'+fs.slice(0,TOP).map(function(f){ return '<button class="cb-tile sec" data-f="'+esc(f.name)+'"><b>'+esc(f.name)+'</b><i>'+(f.avail?'можно сейчас: '+f.avail:'по заказам: '+f.n)+'</i></button>'; }).join('')
+      +'<button class="cb-tile sec oth" data-f="*"><b>Другие операции</b><i>все '+fs.reduce(function(a,f){ return a+f.ops.length; },0)+' — списком</i></button></div>';
+    var it=L.querySelectorAll('[data-f],[data-op],[data-s],[data-b],.cb-li[data-i]');
+    for(var i=0;i<it.length;i++) it[i].addEventListener('click',function(){ var x=this, dd=S.dlg; if(!dd) return;
+      if(x.hasAttribute('data-i')){ pick(+x.getAttribute('data-i')); return; }
+      if(x.hasAttribute('data-b')) dd.fam=dd.fam&&!dd.fam.all&&dd.fam.from?dd.fam.from:null;
+      else if(x.hasAttribute('data-s')) dd.fam.sub=x.getAttribute('data-s');
+      else if(x.hasAttribute('data-op')) dd.fam={ name:x.getAttribute('data-op'), ops:[x.getAttribute('data-op')], from:dd.fam };
+      else { var fn=x.getAttribute('data-f'); dd.fam=fn==='*'?{ all:true }:fs.filter(function(f){ return f.name===fn; })[0]; }
+      tilesDraw(); });
+  }
+  function addTip(){ return narrow()?'нет нужного — впишите текстом и нажмите ввод на клавиатуре':'Enter — записать текстом · ↓ и Enter — выбрать работу из списка'; }
+  function newTask(){ var d=S.dlg; if(!d) return; openAdd(d.name,null); }
+
+  // ─── телефон: зажать блок — поднять; тянуть пальцем или нажать, куда положить (владелец 29.11.2026) ───
+  function lpStart(e){
+    if(S.dlg||!S.d||S.pr||e.touches.length!==1) return; var blk=closest(e.target,'cb-blk'); if(!blk||blk.classList.contains('ghost')) return;
+    var t0=e.touches[0]; lpStop(); S.lp={ blk:blk, id:blk.getAttribute('data-id'), x:t0.clientX, y:t0.clientY, cx:t0.clientX, cy:t0.clientY, on:false, moved:false };
+    S.lp.timer=setTimeout(lift,450);
+  }
+  function lift(){
+    var g=S.lp; if(!g) return; g.on=true; S.mv={ id:g.id }; g.blk.classList.add('lifted'); mvBar();
+    try{ if(navigator.vibrate) navigator.vibrate(20); }catch(e){}
+    S.lpT=setInterval(function(){ var gg=S.lp, w=$('cbWrap'); if(!gg||!gg.moved||!w) return; var r=w.getBoundingClientRect(),
+      dx=gg.cx<r.left+110?-14:gg.cx>r.right-36?14:0, dy=gg.cy<70?-14:gg.cy>window.innerHeight-70?14:0;
+      if(dx) w.scrollLeft+=dx; if(dy){ w.scrollTop+=dy; window.scrollBy(0,dy); } if(dx||dy) lpOver(); },40);
+  }
+  function lpMove(e){
+    var g=S.lp; if(!g) return; var t0=e.touches[0];
+    if(!g.on){ if(Math.abs(t0.clientX-g.x)>10||Math.abs(t0.clientY-g.y)>10) lpStop(); return; }   // повёл сразу — это прокрутка
+    e.preventDefault(); g.moved=true; g.cx=t0.clientX; g.cy=t0.clientY; lpOver();
+  }
+  function laneAt(x,y){ var el=document.elementFromPoint(x,y), ln=el&&closest(el,'cb-lane'); return ln&&!ln.classList.contains('cb-hours')?ln:null; }
+  function lpOver(){
+    var g=S.lp, ln=laneAt(g.cx,g.cy), rows=S.el.querySelectorAll('.cb-row.drop'); for(var i=0;i<rows.length;i++) rows[i].classList.remove('drop');
+    var f=S.lpF||(S.lpF=document.createElement('div')); f.className='cb-lpf'; if(!f.parentNode) document.body.appendChild(f);
+    if(!ln){ f.textContent='отпустите на строке человека'; } else { var rw=closest(ln,'cb-row'); if(rw) rw.classList.add('drop'); f.textContent=shortName(ln.getAttribute('data-w'))+' · '+hm(minAt(ln,g.cx,scale())); }
+    f.style.left=Math.max(8,g.cx-60)+'px'; f.style.top=Math.max(8,g.cy-64)+'px';
+  }
+  function lpEnd(){
+    var g=S.lp; lpStop(); if(!g||!g.on) return;   // короткое нажатие — обычный click
+    S.lpEnd=Date.now();
+    if(!g.moved) return;   // зажали и отпустили — ждём нажатия, куда положить (S.mv остаётся)
+    var ln=laneAt(g.cx,g.cy); if(ln) dropAt(g.id,ln.getAttribute('data-w'),minAt(ln,g.cx,scale())); else say('Отпустили мимо строки — блок остался на месте');
+    mvOff();
+  }
+  function lpStop(){ var g=S.lp; if(g) clearTimeout(g.timer); S.lp=null; clearInterval(S.lpT); if(S.lpF&&S.lpF.parentNode) S.lpF.parentNode.removeChild(S.lpF);
+    var rows=S.el?S.el.querySelectorAll('.cb-row.drop'):[]; for(var i=0;i<rows.length;i++) rows[i].classList.remove('drop'); }
+  function mvOff(){ if(!S.mv) return; S.mv=null; var b=S.el.querySelectorAll('.cb-blk.lifted'); for(var i=0;i<b.length;i++) b[i].classList.remove('lifted'); mvBar(); }
+  // подсказка «поднят» — плашкой внизу экрана: строка над доской сдвинула бы доску под пальцем
+  function mvBar(){ var b=S.mvB, f=S.mv&&taskBy(S.mv.id);
+    if(!f){ if(b&&b.parentNode) b.parentNode.removeChild(b); return; }
+    if(!b){ b=S.mvB=document.createElement('div'); b.className='cb-mvbar'; }
+    b.innerHTML='<span>✋ <b>'+esc(tLabel(f.t))+'</b> — тяните пальцем или нажмите на строку и время, куда положить</span><button class="sec sm" onclick="twCrewBoard._mvOff()">Отмена</button>';
+    if(!b.parentNode) document.body.appendChild(b); }
+  // положить блок: время и человек; параллельность на телефоне не меняется (её ставят галочкой в окне блока)
+  function dropAt(id,to,start){
+    var f=taskBy(id); if(!f) return; var t=f.t, from=f.p.name; start=Math.max(0,start);
+    if(start===t.start&&to===from) return;
+    if(to!==from&&t.op&&t.qty>0&&t.done>=t.qty){ say('«'+esc(tLabel(t))+'» уже сделана — передавать нечего',1); return; }
+    var patch={ start:start }; if(to!==from) patch.to=to;
+    remember();
+    send({ vapi:'crewtask', date:S.date, id:id, worker:from, patch:JSON.stringify(patch) },function(r){ merge(r.rows);
+      say(to!==from?'↪ '+esc(shortName(to))+': '+esc(t.op||t.title)+(t.op&&t.done>0?' — остаток; сделанное ('+qtyS(t.done)+' шт) осталось у '+esc(shortName(from)):'')+' · «↶» вернёт':'Блок перенесён на '+hm(start)+' · «↶» вернёт'); });
+  }
 
   // блок: количество, время, кому, удалить
   function openEdit(id){
@@ -769,10 +907,15 @@
     var opts=people().map(function(p){ return '<option'+(p.name===f.p.name?' selected':'')+'>'+esc(p.name)+'</option>'; }).join('');
     // 26.11.2026: «Кому» и «Вместе с» — то же поле поиска, что в выработке и зарплате (tw-pick.js); имя лежит в скрытых cbWho / cbWith, сохранение не меняется.
     // Файл поиска не загрузился — остаются обычные списки.
-    var pk=!!(window.pkHtml&&window.TWPICK), names=function(skip){ return people().filter(function(p){ return p.name!==skip; }).map(function(p){ return { name:p.name, n:p.home||'' }; }); },
+    var pk=!!(window.pkHtml&&window.TWPICK), names=function(skip){ var now=mskNow(), td=isToday(), fr=function(p){ return Math.max(busyTo(p),td?now:0); };
+        return people().filter(function(p){ return p.name!==skip; }).sort(function(a,b){ return td?fr(a)-fr(b):0; })
+          .map(function(p){ return { name:p.name, n:[p.home||'',td?(busyTo(p)<=now?'свободен':'свободен с '+hm(busyTo(p))):''].filter(Boolean).join(' · ') }; }); },
+      whoTip=function(){ var w=$('cbWho'), e=$('cbWhoTip'); if(!w||!e) return; var to=w.value; e.className='cb-hint';
+        e.textContent=!to||to===f.p.name?'':t.op&&t.qty>0&&t.done>=t.qty?'работа уже сделана — передавать нечего'
+          :(t.op&&t.done>0?'у '+shortName(f.p.name)+' останется сделанное ('+qtyS(t.done)+' шт), '+shortName(to)+' уйдёт остаток '+qtyS(t.qty-t.done)+' шт':'')+(isToday()?(t.op&&t.done>0?' — ':'')+'встанет после его текущей работы':''); },
       withTip=function(){ var w=$('cbWith'), sh=shareOf(t,2); if(w) $('cbWithTip').textContent=w.value?(sh.bad?'не делится: всего '+qtyS(t.qty)+' шт':('каждому'+(t.op?' по '+qtyS(sh.qty)+' шт,':'')+' '+durS(sh.dur))):''; };
     if(pk){
-      TWPICK.cbw={ val:'cbWho', must:true, rows:function(){ return names(); }, done:function(){} };
+      TWPICK.cbw={ val:'cbWho', must:true, rows:function(){ return names(); }, done:whoTip };
       TWPICK.cbv={ val:'cbWith', allLabel:'— делает один —', rows:function(){ return names($('cbWho').value); }, done:withTip };
     }
     // «✓ Выполнено» (владелец 27.11.2026): отметка — строка наряда за рабочего; количество может отличаться от плана.
@@ -802,7 +945,7 @@
         +'<span class="cb-sp"></span><button class="gho sm" id="cbSwapBtn" title="назначили не ту деталь или операцию — выбрать другую, не удаляя блок: время, человек и количество останутся">✎ заменить</button></div>'
         +'<div id="cbSwap" hidden><input id="cbQ2" autocomplete="off" placeholder="деталь, операция, заказ"><div class="cb-list" id="cbList2"></div></div>');
     var fTime='<div class="cb-fl"><label for="cbFrom">Время</label><span class="cb-tm"><input type="time" id="cbFrom" step="900" value="'+hm2(t.start)+'"><span>—</span><input type="time" id="cbTo" step="900" value="'+hm2(t.start+t.dur)+'"></span></div>';
-    var fWho='<div class="cb-fl who"><label for="cbwq">Кому</label>'+(pk?pkHtml('cbw','🔎 имя или фамилия',f.p.name):'<select id="cbWho">'+opts+'</select>')+'</div>';
+    var fWho='<div class="cb-fl who"><label for="cbwq">Кому</label>'+(pk?pkHtml('cbw','🔎 имя или фамилия',f.p.name):'<select id="cbWho">'+opts+'</select>')+'<span class="cb-hint" id="cbWhoTip"></span></div>';
     var fWith=people().length>1?('<div class="cb-fl who"><label for="cbvq">Вместе с</label>'+(pk?pkHtml('cbv','— делает один —','')
         :'<select id="cbWith"><option value="">— делает один —</option>'+people().filter(function(p){ return p.name!==f.p.name; }).map(function(p){ return '<option>'+esc(p.name)+'</option>'; }).join('')+'</select>')+'<span class="cb-hint" id="cbWithTip"></span></div>'):'';
     // параллельная работа (владелец 29.11.2026): станок режет сам — блок встаёт полосой над остальными, их не сдвигает и часы человека не занимает
@@ -841,6 +984,7 @@
     $('cbTo').addEventListener('input',function(){ S.dlg.auto=false; S.dlg.touched=true; });
     if($('cbMat')) cutFill(t);
     if($('cbWith')&&!pk) $('cbWith').addEventListener('change',withTip);
+    if(!pk&&$('cbWho')) $('cbWho').addEventListener('change',whoTip);
     // Enter в поле поиска выбирает человека из списка, а не сохраняет окно
     S.dlg.bg.addEventListener('keydown',function(e){ if(e.key==='Enter'&&e.target.tagName!=='BUTTON'&&!(e.target.closest&&e.target.closest('.pick'))){ e.preventDefault(); if(e.target.id==='cbDone'||e.target.id==='cbSum'||e.target.id==='cbSh') doneSend(); else saveEdit(); } });
     if($('cbNote')) grow($('cbNote'));
@@ -920,7 +1064,7 @@
     // работу заменили: новая деталь, операция, заказ и расценка — блок, время и человек те же; длину пересчитает сервер, если её не задавали руками
     if(d.ref){ patch.op=d.ref.op; patch.detail=d.ref.detail; patch.order=d.ref.order; patch.eq=d.ref.eq; patch.model=d.ref.model; patch.rate=d.ref.rate; }
     if(d.auto) patch.auto=true; else if(b-a!==t.dur&&(d.touched||(patch.qty==null&&!d.ref)||t.manual)) patch.dur=b-a;
-    var to=$('cbWho').value; if(to!==f.p.name) patch.to=to;
+    var to=$('cbWho').value; if(to!==f.p.name){ patch.to=to; if(patch.start==null&&isToday()) patch.at='after'; }   // сегодня — после его текущей работы
     if($('cbOv')&&$('cbOv').checked!==!!t.ov) patch.ov=$('cbOv').checked;
     var withP=$('cbWith')?$('cbWith').value:'', id=t.id; if(withP===to) withP='';
     closeDlg(); if(!Object.keys(patch).length&&!withP) return;
@@ -933,11 +1077,23 @@
 
   // человек: смена, отправить задание, убрать с доски
   function openPerson(name){
-    var p=person(name); if(!p) return;
-    var sh=[['день','☀️ 1-я'],['2 смена','🌇 2-я'],['ночь','🌙 ночь']].map(function(x){ return '<button class="'+(p.shift===x[0]?'':'sec')+' sm" onclick="twCrewBoard._shift(\''+x[0]+'\')">'+x[1]+'</button>'; }).join('');
-    openDlg('person','<div class="cb-dh"><b>'+esc(name)+'</b>'+(p.home?' · '+esc(p.home):'')+'</div>'
-      +'<div class="cb-f"><label>Смена</label>'+sh+'</div>'
-      +'<div class="dlg-btns"><button class="sec" onclick="twCrewBoard._sendOne()">📨 Отправить задание</button><span class="cb-sp"></span><button class="sec danger" id="cbRm" onclick="twCrewBoard._remove()">Убрать с доски</button></div><div id="cbErr"></div>',{ name:name, sure:false });
+    // день человека списком (владелец 29.11.2026, телефон бригадира): по порядку, линия «сейчас» по Минску, нажал работу — её окно
+    var p=person(name); if(!p) return; var c=cfg(), today=isToday(), now=mskNow(), cur=running(p), put=!today, rows='', end=busyTo(p);
+    var nowL='<div class="cb-pnow">'+hm(now)+' — сейчас</div>';
+    p.tasks.slice().sort(function(a,b){ return a.start-b.start||(a.ov?1:0)-(b.ov?1:0); }).forEach(function(t){
+      if(!put&&!t.ov&&t.start>=now){ rows+=nowL; put=true; }
+      var st=stateOf(t), on=cur&&cur.id===t.id;
+      rows+='<div class="cb-pt'+(on?' cur':'')+'" data-id="'+esc(t.id)+'"><span class="cb-ptm">'+hm(t.start)+'–'+hm(t.start+t.dur)+'</span><span class="cb-ptg">'+(glyph(st)||(t.group?'<span class="cb-dot'+colorOf(t.group)+'"></span>':''))+'</span>'
+        +'<span class="cb-ptl">'+(on?'<b>идёт сейчас</b> · ':'')+esc(tLabel(t))+'<i>'+[t.ov?'параллельно':'',st.k==='part'?'осталось '+qtyS(st.left)+' из '+qtyS(t.qty):'',st.k==='done'||st.k==='over'?'сделано '+qtyS(t.done):'',t.order].filter(Boolean).map(esc).join(' · ')+'</i></span></div>';
+    });
+    if(!put&&now<c.to+240&&p.tasks.length) rows+=nowL;
+    var sh=[['день','☀️ 1-я'],['2 смена','🌇 2-я'],['ночь','🌙 ночь']].map(function(x){ return '<button class="chip'+(p.shift===x[0]?' on':'')+'" onclick="twCrewBoard._shift(\''+x[0]+'\')">'+x[1]+'</button>'; }).join('');
+    openDlg('person','<div class="cb-dh"><b>'+esc(name)+'</b>'+(p.home?' · '+esc(p.home):'')+'</div><div class="cb-when">'+sh+'</div>'
+      +'<div class="cb-plist">'+(rows||'<div class="muted cb-li0">заданий на этот день нет</div>')+'</div>'
+      +(p.tasks.length?'<div class="cb-hint">занят до <b>'+hm(end)+'</b> · смена до '+hm(c.to)+(end>c.to?' · <span class="err">не влезает на '+durS(end-c.to)+'</span>':'')+'</div>':'')
+      +'<button class="big block" onclick="twCrewBoard._new()">＋ Новое задание</button>'
+      +'<div class="dlg-btns"><button class="sec sm" onclick="twCrewBoard._sendOne()">📨 '+(p.sent?'Отправить заново':'Отправить задание')+'</button><span class="cb-sp"></span><button class="gho sm del" id="cbRm" onclick="twCrewBoard._remove()">Убрать с доски</button></div><div id="cbErr"></div>',{ name:name, sure:false });
+    var li=S.dlg.bg.querySelectorAll('.cb-pt'); for(var i=0;i<li.length;i++) li[i].addEventListener('click',function(){ openEdit(this.getAttribute('data-id')); });
   }
   function setShift(v){ var d=S.dlg; if(!d) return; var n=d.name; closeDlg(); send({ vapi:'planset', date:ruD(S.date), worker:n, patch:JSON.stringify({ shift:v }) },function(){ load(true); }); }
   function removePerson(){
@@ -1032,7 +1188,9 @@
       S.el=el; S.o=o; S.date=o.date; S.d=null; S.undo=[]; S.msg=''; S.actAt=0;
       el.innerHTML='<div class="center muted">Загрузка…</div>';
       if(!el._cb){ el._cb=1; el.addEventListener('pointerdown',onDown); el.addEventListener('click',onClick); el.addEventListener('mouseover',onOver); el.addEventListener('mousemove',function(e){ S.pt={ x:e.clientX, y:e.clientY }; });
-        el.addEventListener('mouseleave',function(){ S.over=null; unrelate(); hideTip(); }); el.addEventListener('scroll',onScroll,true); }
+        el.addEventListener('mouseleave',function(){ S.over=null; unrelate(); hideTip(); }); el.addEventListener('scroll',onScroll,true);
+        el.addEventListener('touchstart',lpStart,{ passive:true }); el.addEventListener('touchmove',lpMove,{ passive:false }); el.addEventListener('touchend',lpEnd); el.addEventListener('touchcancel',function(){ lpStop(); });
+        el.addEventListener('contextmenu',function(e){ if(closest(e.target,'cb-blk')) e.preventDefault(); }); }
       if(!wired){ wired=true; document.addEventListener('keydown',onKey); document.addEventListener('visibilitychange',poll); window.addEventListener('focus',poll); window.addEventListener('beforeprint',printOn); window.addEventListener('afterprint',printOff);
         window.addEventListener('resize',function(){ if(S.d&&narrow()) fitBox(); }); setInterval(nowTick,30000); document.addEventListener('visibilitychange',nowTick);
         // раздел в оболочке мог отрисоваться скрытым (высота окна 0) — когда его показали, высоту доски и место линии считаем заново
@@ -1047,6 +1205,6 @@
     // оболочка просит обновиться при возврате на вкладку: день подтягиваем на месте (прокрутка и «↶» остаются), а не собираем доску заново
     refresh:function(){ if(S.d&&S.el.querySelector('.cb')) poll(); else load(true); },
     undo:undo, addPerson:addPerson, carry:carry, _carryGo:carryGo, sendAll:sendAll, print:print, _printOn:printOn, _printOff:printOff,
-    _help:function(){ S.help=!S.help; draw(); }, _det:function(){ store('tw_cb_det',isDet()?'0':'1'); draw(); }, _back:back, _addPicked:addPicked, _save:saveEdit, _edit:openEdit, _done:doneSend, _undone:doneUndo, _del:delEdit, _copy:function(){ var d=S.dlg; if(!d) return; var id=d.id; closeDlg(); copyBlk(id); }, _clipOff:clipOff, _rebase:rebase, _close:closeDlg, _shift:setShift, _remove:removePerson, _sendOne:sendOne
+    _help:function(){ S.help=!S.help; draw(); }, _det:function(){ store('tw_cb_det',isDet()?'0':'1'); draw(); }, _back:back, _addPicked:addPicked, _save:saveEdit, _edit:openEdit, _done:doneSend, _undone:doneUndo, _del:delEdit, _copy:function(){ var d=S.dlg; if(!d) return; var id=d.id; closeDlg(); copyBlk(id); }, _clipOff:clipOff, _rebase:rebase, _close:closeDlg, _shift:setShift, _remove:removePerson, _sendOne:sendOne, _new:newTask, _mvOff:mvOff
   };
 })();
