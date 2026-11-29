@@ -174,6 +174,8 @@
     return { qty:q, dur:dur, bad:!free&&whole&&t.qty<n };
   }
   // работа текстом: сумма по часам (длина × ставка часа); поле суммы окна блока
+  // сколько стоит блок: работа с операцией — шт × расценка, серая (текстом) — её сумма (по часам или поправленная)
+  function tRub(t){ return t.op?t.qty*t.rate:(t.sum||0); }
   function hourSum(min){ return Math.round(min/60*cfg().hourRate*100)/100; }
   function numS(v){ return String(v).replace('.',','); }
   function sumF(t,ph,off){ return '<label for="cbSum">Сумма, р.</label><input id="cbSum" inputmode="decimal" autocomplete="off" placeholder="'+ph+'" value="'+(t.sum?numS(t.sum):'')+'"'+(off?' disabled':'')+'>'; }
@@ -252,7 +254,7 @@
   }
   function rowHtml(p,sc){
     // параллельная работа (станок режет сам) часов человека не занимает: он в это время делает другое; деньги по расценке — считаются
-    var c=cfg(), cap=(c.to-c.from)/60, busy=0, rub=0, hasOv=false; p.tasks.forEach(function(t){ if(t.ov) hasOv=true; else busy+=t.dur; rub+=t.qty*t.rate; }); busy=busy/60;
+    var c=cfg(), cap=(c.to-c.from)/60, busy=0, rub=0, hasOv=false; p.tasks.forEach(function(t){ if(t.ov) hasOv=true; else busy+=t.dur; rub+=tRub(t); }); busy=busy/60;
     var cls=busy>cap+0.01?' over':(busy>=cap*0.9?' full':'');
     // на листе линии часов — настоящие элементы: фоновая сетка (градиент) в PDF ложится размытыми полосами не на своих местах
     var rp=S.pr?'':repOf(p), nar=narrow();
@@ -261,7 +263,7 @@
     return '<div class="cb-row'+(p.status==='не вышел'?' off':'')+(!S.pr&&S.find===p.name?' find':'')+(hasOv?' hasov':'')+'" data-w="'+esc(p.name)+'">'
       +'<div class="cb-name"><span class="cb-grip" title="перетащите, чтобы переставить человека">⋮⋮</span>'
       +'<span class="cb-nm" title="'+esc(p.name)+(p.home?' · участок: '+esc(p.home):'')+(p.sent?' · задание отправлено':'')+repT+'">'+(rp==='no'?'<i class="cb-nr"></i>':'')+shIco(p.shift)+esc(nar?shortName(p.name):p.name)+(p.sent&&!nar?' <span class="cb-sent">✓</span>':'')+'</span>'
-      +(rub>0?'<span class="cb-rub" title="заработает по расценкам, если сделает всё, что стоит в плане: '+money(rub)+' ₽ (до налогов, без премий)">'+Math.round(rub).toLocaleString('ru-RU')+' ₽</span>':'')
+      +(rub>0?'<span class="cb-rub" title="заработает, если сделает всё, что стоит в плане (по расценкам; серая работа — по часам или поправленной сумме): '+money(rub)+' ₽ (до налогов, без премий)">'+Math.round(rub).toLocaleString('ru-RU')+' ₽</span>':'')
       +'<span class="cb-ld'+cls+'" title="занято часов из '+n1(cap)+'">'+(busy?n1(busy):'—')+'<i>/'+n1(cap)+'</i></span>'
       // на телефоне «✓ отправлено» — у правого края второй строки (место задаёт тема): в строке имени оно съедало место у фамилии
       +(p.sent&&nar?'<span class="cb-sent" title="задание отправлено">✓</span>':'')+pgHtml(p)+'</div>'
@@ -272,7 +274,7 @@
     // найденного в этом дне нет (сменили дату, убрали из смены) — поле поиска очищается, а не показывает имя без строки
     if(S.find&&!person(S.find)) S.find='';
     var sc=scale(), c=cfg(), ps=people(), cap=(c.to-c.from)/60, tot=0;
-    var rubAll=0; ps.forEach(function(p){ p.tasks.forEach(function(t){ if(!t.ov) tot+=t.dur; rubAll+=t.qty*t.rate; }); });
+    var rubAll=0; ps.forEach(function(p){ p.tasks.forEach(function(t){ if(!t.ov) tot+=t.dur; rubAll+=tRub(t); }); });
     var hours=''; for(var h=sc.from;h<sc.to;h+=60) hours+='<span class="cb-h" style="left:'+((h-sc.from)/sc.span*100).toFixed(3)+'%;width:'+(60/sc.span*100).toFixed(3)+'%">'+(Math.floor(h/60)%24)+'</span>';
     var nf=nowFrac(sc), now=nf<0?'':'<i class="cb-now" style="left:'+nowLeft(nf)+'"></i>';
     if(S.pr) printChains();
