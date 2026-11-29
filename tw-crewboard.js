@@ -280,7 +280,7 @@
     if(S.pr) printChains();
     var noRep=S.pr?[]:ps.filter(function(p){ return repOf(p)==='no'; }).map(function(p){ return p.name; });
     var legend=((S.d.sites)||[]).filter(function(s){ return s.name!=='Прочее'; }).map(function(s){ return '<span class="cb-lg'+colorOf(s.name)+'">'+esc(s.name)+'</span>'; }).join('');
-    var sc0=$('cbWrap'), keep=sc0?{ x:sc0.scrollLeft, y:sc0.scrollTop }:null, py=window.pageYOffset;
+    var sc0=$('cbWrap'), keep=sc0?{ x:sc0.scrollLeft, y:sc0.scrollTop, mh:sc0.style.maxHeight }:null, py=window.pageYOffset;
     if(sc0) touched(sc0);
     // высоту держим на время перерисовки: пока строки не домерены, страница короче — Safari сразу поджимает прокрутку, и экран прыгал в начало (владелец 27.11.2026)
     S.el.style.minHeight=S.el.offsetHeight+'px';
@@ -300,10 +300,18 @@
     drawActions(); fitBox();
     // высоту окна доски (.tbl-wrap.fill) ставит tw-theme.js через 30 мс после правки DOM; без неё окно не прокручивается,
     // и возврат прокрутки падал в 0 — при чужой правке (опрос раз в 3 с) экран прыгал в начало (владелец 29.11.2026). Ставим сразу.
+    // Новое окно сразу получает высоту прежнего, затем её уточняет tw-theme.js; и ещё раз возвращаем прокрутку чуть позже —
+    // если браузер (Safari, окно в фоне) поджал её, пока шла домерка, а человек сам за это время не крутил.
+    var w=$('cbWrap');
+    if(keep&&keep.mh&&!narrow()) w.style.maxHeight=keep.mh;
     if(window.twFitTables) try{ twFitTables(); }catch(e){}
-    var w=$('cbWrap'); if(keep){ w.scrollLeft=keep.x; w.scrollTop=keep.y; }
+    if(keep){ w.scrollLeft=keep.x; w.scrollTop=keep.y; }
     S.el.style.minHeight=''; if(window.pageYOffset!==py) window.scrollTo(0,py);
     S.lastX=w.scrollLeft; S.lastY=w.scrollTop;
+    // сбросило в начало — вернуть; не в начале — значит на месте или человек уже прокрутил сам
+    if(keep&&(keep.y>0||py>0)) setTimeout(function(){ var x=$('cbWrap'); if(x!==w) return;
+      if(keep.y>0&&x.scrollTop===0){ x.scrollTop=keep.y; x.scrollLeft=keep.x; S.lastX=x.scrollLeft; S.lastY=x.scrollTop; stick(); }
+      if(py>0&&window.pageYOffset===0) window.scrollTo(0,py); },120);
     // день открыли заново — сразу к линии «сейчас»; при перерисовке — только если экран давно не трогали
     follow(!keep); stick();
     if(window.twFit) try{ twFit(); }catch(e){}
