@@ -31,7 +31,7 @@ function pkDraw(k,typed){
   var r=pkRows(k), cur=sel.value;
   // подпись справа — только короткая (число нарядов, участок); длинная (должность) уходит второй строкой под имя, иначе наезжает на него
   var li=function(w){ var n=String(w.n||''), long=n.length>12, sub=[w.arch?'в архиве':'', long?n:''].filter(Boolean).join(' · ');
-    return '<div class="cb-li'+(w.name===cur?' sel':'')+'" data-n="'+pkEsc(w.name)+'"><span class="cb-lt">'+pkEsc(w.name)+(sub?'<i>'+pkEsc(sub)+'</i>':'')+'</span>'+(n&&!long?'<span class="cb-ln">'+pkEsc(n)+'</span>':'')+'</div>'; };
+    return '<div class="cb-li'+(w.name===cur?' sel':'')+'" data-n="'+pkEsc(w.name)+'"><span class="cb-lt">'+pkEsc(w.label||w.name)+(sub?'<i>'+pkEsc(sub)+'</i>':'')+'</span>'+(n&&!long?'<span class="cb-ln">'+pkEsc(n)+'</span>':'')+'</div>'; };
   var h=(r.q||TWPICK[k].must?'':'<div class="cb-li'+(cur?'':' sel')+'" data-n=""><span class="cb-lt">'+(TWPICK[k].allLabel||'👥 Все сотрудники')+'</span>'+(TWPICK[k].all?TWPICK[k].all():'')+'</div>')
     +r.act.map(li).join('')+r.arch.map(li).join('');
   box.innerHTML=h||'<div class="cb-li0">Никого не нашлось — проверьте написание</div>';

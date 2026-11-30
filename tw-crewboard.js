@@ -20,6 +20,8 @@
   var ruD=function(iso){ return iso.slice(8,10)+'.'+iso.slice(5,7)+'.'+iso.slice(0,4); };
   var shIco=function(s){ return s==='ночь'?'🌙':(s==='2 смена'?'🌇':''); };
   // «Иванов Иван Иванович» → «Иванов И.»: строка узкая, полное имя — в подсказке
+  // на доске ФИО без отчества — как у всех (владелец 30.11.2026); полное — в подсказке у имени и в кадрах
+  var nm2=function(n){ return String(n==null?'':n).trim().split(/\s+/).slice(0,2).join(' '); };
   var shortName=function(n){ var p=String(n).trim().split(/\s+/); return p.length>1?p[0]+' '+p[1].charAt(0)+'.':n; };
   var store=function(k,v){ try{ if(v===undefined) return localStorage.getItem(k); localStorage.setItem(k,v); }catch(e){} return null; };
   var $=function(id){ return document.getElementById(id); };
@@ -359,7 +361,7 @@
     var hl='', i; if(S.pr) for(i=1;i<sc.hours;i++) hl+='<i class="cb-hl" style="left:'+(i/sc.hours*100).toFixed(3)+'%"></i>';
     return '<div class="cb-row'+(p.status==='не вышел'?' off':'')+(hasOv?' hasov':'')+'" data-w="'+esc(p.name)+'">'
       +'<div class="cb-name"><span class="cb-grip" title="перетащите, чтобы переставить человека">⋮⋮</span>'
-      +'<span class="cb-nm" title="'+esc(p.name)+(p.home?' · участок: '+esc(p.home):'')+(p.sent?' · задание отправлено':'')+repT+'">'+(rp==='no'?'<i class="cb-nr"></i>':'')+shIco(p.shift)+esc(nar?(isDet()?shortName(p.name):String(p.name).trim().split(/\s+/)[0]):p.name)+(p.sent&&!nar?' <span class="cb-sent" title="задание отправлено">📨</span>':'')+'</span>'
+      +'<span class="cb-nm" title="'+esc(p.name)+(p.home?' · участок: '+esc(p.home):'')+(p.sent?' · задание отправлено':'')+repT+'">'+(rp==='no'?'<i class="cb-nr"></i>':'')+shIco(p.shift)+esc(nar?(isDet()?shortName(p.name):String(p.name).trim().split(/\s+/)[0]):nm2(p.name))+(p.sent&&!nar?' <span class="cb-sent" title="задание отправлено">📨</span>':'')+'</span>'
       +monHtml(mon)
       +'<span class="cb-ld'+cls+(mon&&mon.show?' past':'')+(busy?'':' zero')+'" title="занято часов из '+n1(cap)+'">'+(busy?n1(busy):'—')+'<i>/'+n1(cap)+'</i></span>'
       // на телефоне «✓ отправлено» — у правого края второй строки (место задаёт тема): в строке имени оно съедало место у фамилии
@@ -1110,7 +1112,7 @@
   // блок: количество, время, кому, удалить
   function openEdit(id){
     var f=taskBy(id); if(!f) return; var t=f.t, free=!t.op, h=hintOf(t);
-    var opts=people().map(function(p){ return '<option'+(p.name===f.p.name?' selected':'')+'>'+esc(p.name)+'</option>'; }).join('');
+    var opts=people().map(function(p){ return '<option value="'+esc(p.name)+'"'+(p.name===f.p.name?' selected':'')+'>'+esc(nm2(p.name))+'</option>'; }).join('');
     // 26.11.2026: «Кому» — то же поле поиска, что в выработке и зарплате (tw-pick.js); имя лежит в скрытых cbWho / cbWith, сохранение не меняется.
     // Файл поиска не загрузился — остаются обычные списки.
     var pk=!!(window.pkHtml&&window.TWPICK), names=pickNames,
@@ -1251,8 +1253,8 @@
     doneBusy(true);
     send(p,function(r){
       closeDlg(); merge(r.rows);
-      if(r.same){ say(esc(f.p.name)+': '+esc(t.op)+' — уже записано '+esc(what)+(r.cleared?'. Пометка «не согласен» снята — рабочий подтвердит запись заново':', без изменений')); return; }
-      say('✓ '+esc(f.p.name)+': '+esc(t.op?(t.op+' — '+(r.fixed?'исправлено: было '+qtyS(r.was)+' → стало ':(r.was>0?'было '+qtyS(r.was)+' → всего ':''))+what):what)+(r.sum?' · '+qtyS(r.sum)+' р.':'')
+      if(r.same){ say(esc(nm2(f.p.name))+': '+esc(t.op)+' — уже записано '+esc(what)+(r.cleared?'. Пометка «не согласен» снята — рабочий подтвердит запись заново':', без изменений')); return; }
+      say('✓ '+esc(nm2(f.p.name))+': '+esc(t.op?(t.op+' — '+(r.fixed?'исправлено: было '+qtyS(r.was)+' → стало ':(r.was>0?'было '+qtyS(r.was)+' → всего ':''))+what):what)+(r.sum?' · '+qtyS(r.sum)+' р.':'')
         +(r.dup?' — уже записано, повтор пропущен':r.status==='qc_wait'?' — ждёт приёмку ОТК':r.status==='pending'?' — на проверке у мастера':'')
         +((r.warnings||[]).length?'<br><span class="err">'+esc(r.warnings.join(' · '))+'</span>':''));
     },function(err){ doneBusy(false); dlgErr(err); });
@@ -1268,7 +1270,7 @@
   function doneUndo(){
     var d=S.dlg, f=d&&taskBy(d.id); if(!f) return closeDlg(); if(d.sending) return;
     doneBusy(true);
-    send({ vapi:'crewundone', date:S.date, id:f.t.id },function(r){ closeDlg(); merge(r.rows); say('Отметка снята: '+esc(f.p.name)+' · '+esc(f.t.op||f.t.title)); },function(err){ doneBusy(false); dlgErr(err); });
+    send({ vapi:'crewundone', date:S.date, id:f.t.id },function(r){ closeDlg(); merge(r.rows); say('Отметка снята: '+esc(nm2(f.p.name))+' · '+esc(f.t.op||f.t.title)); },function(err){ doneBusy(false); dlgErr(err); });
   }
   // запись идёт пару секунд: второе нажатие не должно создать вторую строку наряда
   function doneBusy(on){ var d=S.dlg; if(!d) return; d.sending=on; var b=d.bg.querySelectorAll('button'); for(var i=0;i<b.length;i++) b[i].disabled=on; var x=$('cbDoneBtn'); if(x) x.textContent=on?'Записываю…':(x.getAttribute('data-l')||'✓ Выполнено'); }
@@ -1295,7 +1297,7 @@
   // кто свободен раньше — выше (сегодня); участок и «свободен с» — второй строкой в списке поиска
   function pickNames(skip){ var now=mskNow(), td=isToday(), fr=function(p){ return Math.max(busyTo(p),td?now:0); };
     return people().filter(function(p){ return p.name!==skip; }).sort(function(a,b){ return td?fr(a)-fr(b):0; })
-      .map(function(p){ return { name:p.name, n:[p.home||'',td?(busyTo(p)<=now?'свободен':'свободен с '+hm(busyTo(p))):''].filter(Boolean).join(' · ') }; }); }
+      .map(function(p){ return { name:p.name, label:nm2(p.name), n:[p.home||'',td?(busyTo(p)<=now?'свободен':'свободен с '+hm(busyTo(p))):''].filter(Boolean).join(' · ') }; }); }
   // ✂ Разделить (владелец 30.11.2026: назначили 100, сделал 40 — 60 другому; «для чего две кнопки?»): своё окно — кому и сколько штук,
   // одна кнопка «Разделить» сразу делит. Сколько отдать — по умолчанию несделанный остаток, а если ничего не сдано — половина.
   // Работа текстом делится поровну по времени.
@@ -1342,7 +1344,7 @@
     });
     if(!put&&now<c.to+240&&p.tasks.length) rows+=nowL;
     var sh=[['день','☀️ 1-я'],['2 смена','🌇 2-я'],['ночь','🌙 ночь']].map(function(x){ return '<button class="chip'+(p.shift===x[0]?' on':'')+'" onclick="twCrewBoard._shift(\''+x[0]+'\')">'+x[1]+'</button>'; }).join('');
-    openDlg('person','<div class="cb-dh"><b>'+esc(name)+'</b>'+(p.home?' · '+esc(p.home):'')+'</div><div class="cb-when">'+sh+'</div>'
+    openDlg('person','<div class="cb-dh"><b>'+esc(nm2(name))+'</b>'+(p.home?' · '+esc(p.home):'')+'</div><div class="cb-when">'+sh+'</div>'
       +'<div class="cb-plist">'+(rows||'<div class="muted cb-li0">заданий на этот день нет</div>')+'</div>'
       +(p.tasks.length?'<div class="cb-hint">занят до <b>'+hm(end)+'</b> · смена до '+hm(c.to)+(end>c.to?' · <span class="err">не влезает на '+durS(end-c.to)+'</span>':'')+'</div>':'')
       +'<button class="big block" onclick="twCrewBoard._new()">＋ Новое задание</button>'
