@@ -124,14 +124,17 @@
     }).catch(function(){ S.el.innerHTML='<div class="center err">Связь оборвалась. <a href="javascript:void(0)" onclick="twCrewBoard.reload()">Повторить</a></div>'; });
   }
   // счётчик на кнопке «Недоделанное» (владелец 29.11.2026): сколько работ ждёт переноса на этот день; в прошедших днях переносить некуда.
-  // ponytail: считается при открытии дня и после переноса; правка блоков между ними число не обновляет — пересчитать после записи, если станет мешать
+  // считается при открытии дня, после переноса и после каждой записи блоков (владелец 01.12.2026: поставил работу вручную — она должна уйти из счётчика)
+  var carryT=0;
   function carryCount(){
-    var date=S.date; S.carryN=0; S.carryFrom='';
-    if(!S.d||S.d.date<S.d.today) return;
-    S.o.api({ vapi:'crewcarry', date:date, dry:'1' }).then(function(r){
-      if(!r||!r.ok||date!==S.date||!(r.count>0)) return;
-      S.carryN=r.count; S.carryFrom=r.from||''; drawActions();
-    }).catch(function(){});
+    var date=S.date; clearTimeout(carryT);
+    // другой день — число прошлого дня не показываем, пока не пришло своё
+    if(S.carryDate!==date){ S.carryDate=date; S.carryN=0; S.carryFrom=''; }
+    if(!S.d||S.d.date<S.d.today){ S.carryN=0; S.carryFrom=''; return; }
+    carryT=setTimeout(function(){ S.o.api({ vapi:'crewcarry', date:date, dry:'1' }).then(function(r){
+      if(!r||!r.ok||date!==S.date) return;
+      S.carryN=r.count>0?r.count:0; S.carryFrom=r.from||''; drawActions();
+    }).catch(function(){}); },300);
   }
   function loadRefs(){
     return S.o.api({ vapi:'crewrefs' }).then(function(r){ if(r&&r.ok){ S.refs=r.rows||[]; S.freq=r.freq||{}; S.refsAt=Date.now(); draw(); if(S.dlg&&S.dlg.kind==='add') dlgList(); } }).catch(function(){});
@@ -140,6 +143,7 @@
   function merge(rows){
     (rows||[]).forEach(function(nr){ var p=person(nr.name); if(p){ p.tasks=nr.tasks; p.sent=nr.sent; p.status=nr.status; p.shift=nr.shift; } });
     draw();
+    carryCount();
   }
   /* ── чужие правки: день перечитывается раз в 3 с и перерисовывается, только если на сервере он уже другой ── */
   var POLL_MS=3000;
