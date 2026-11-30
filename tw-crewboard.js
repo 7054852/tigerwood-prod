@@ -289,7 +289,7 @@
       +k('план',r0(m.P)+' ₽','работа в плане на всех по расценкам (серая — по часам)')
       +'<span class="k cb-mon '+m.st+' '+m.lv+'" title="сданное нарядами за день на всех, с коэффициентом мастера; разница с планом — '+MON_T[m.st]+'">сделано <b>'+r0(m.F)+(n?'':' ₽')+'</b><em>'+tag+'</em></span>'
       +(E>0&&!n?k('из них вне плана',r0(E)+' ₽','сдано нарядами, чего в плане у человека не было, и сверх количества в плане (₽ труда)'):'')
-      +(U?k(n?'<i class="cb-nr"></i>':'план без наряда',n?U+' чел':r0(Pu)+' ₽ <i>'+U+' чел</i>',(n?'план без наряда '+r0(Pu)+' ₽: ':'')+'у этих людей в плане работа, а наряда за день нет — сделано или нет, неизвестно'):'')+'</div>';
+      +(U?k(n?'<i class="cb-nr"></i>без наряда':'план без наряда',n?U:r0(Pu)+' ₽ <i>'+U+' чел</i>',(n?'план без наряда '+r0(Pu)+' ₽: ':'')+'у этих людей в плане работа, а наряда за день нет — сделано или нет, неизвестно'):'')+'</div>';
   }
   // рабочий ответил «не так» на запись с доски (владелец 27.11.2026: из сообщения и с доски было не понять, о какой работе речь) —
   // строка над доской: кто, какая работа, сколько записано и что он написал; нажатие открывает блок
@@ -359,11 +359,11 @@
     var hl='', i; if(S.pr) for(i=1;i<sc.hours;i++) hl+='<i class="cb-hl" style="left:'+(i/sc.hours*100).toFixed(3)+'%"></i>';
     return '<div class="cb-row'+(p.status==='не вышел'?' off':'')+(hasOv?' hasov':'')+'" data-w="'+esc(p.name)+'">'
       +'<div class="cb-name"><span class="cb-grip" title="перетащите, чтобы переставить человека">⋮⋮</span>'
-      +'<span class="cb-nm" title="'+esc(p.name)+(p.home?' · участок: '+esc(p.home):'')+(p.sent?' · задание отправлено':'')+repT+'">'+(rp==='no'?'<i class="cb-nr"></i>':'')+shIco(p.shift)+esc(nar?shortName(p.name):p.name)+(p.sent&&!nar?' <span class="cb-sent">✓</span>':'')+'</span>'
+      +'<span class="cb-nm" title="'+esc(p.name)+(p.home?' · участок: '+esc(p.home):'')+(p.sent?' · задание отправлено':'')+repT+'">'+(rp==='no'?'<i class="cb-nr"></i>':'')+shIco(p.shift)+esc(nar?(isDet()?shortName(p.name):String(p.name).trim().split(/\s+/)[0]):p.name)+(p.sent&&!nar?' <span class="cb-sent" title="задание отправлено">📨</span>':'')+'</span>'
       +monHtml(mon)
-      +'<span class="cb-ld'+cls+(mon&&mon.show?' past':'')+'" title="занято часов из '+n1(cap)+'">'+(busy?n1(busy):'—')+'<i>/'+n1(cap)+'</i></span>'
+      +'<span class="cb-ld'+cls+(mon&&mon.show?' past':'')+(busy?'':' zero')+'" title="занято часов из '+n1(cap)+'">'+(busy?n1(busy):'—')+'<i>/'+n1(cap)+'</i></span>'
       // на телефоне «✓ отправлено» — у правого края второй строки (место задаёт тема): в строке имени оно съедало место у фамилии
-      +(p.sent&&nar?'<span class="cb-sent" title="задание отправлено">✓</span>':'')+barHtml(mon)+'</div>'
+      +(p.sent&&nar?'<span class="cb-sent" title="задание отправлено">📨</span>':'')+barHtml(mon)+'</div>'
       +'<div class="cb-lane" data-w="'+esc(p.name)+'">'+hl+p.tasks.map(function(t){ return blkHtml(t,sc); }).join('')+(S.pr?'':(p.extra||[]).map(function(e,i){ return xpHtml(e,sc,i); }).join(''))+'</div></div>';
   }
   function draw(){
@@ -431,10 +431,14 @@
   function follow(force){
     var w=$('cbWrap'), cb=w&&w.querySelector('.cb'), nm=cb&&cb.querySelector('.cb-name'); if(!nm||S.pr||!narrow()) return;
     touched(w);
-    var f=nowFrac(scale()); if(f<0||(!force&&Date.now()-S.actAt<FOLLOW_MS)) return;
+    var sc=scale(), f=nowFrac(sc); if(f<0||(!force&&Date.now()-S.actAt<FOLLOW_MS)) return;
+    // вечером, когда работа дня уже кончилась (владелец 30.11.2026: на телефоне пустой экран после смены), — к концу работы:
+    // последние часы работы видны целиком, линия «сейчас» — за правым краем
+    var end=cfg().to, at=0.33; people().forEach(function(p){ p.tasks.forEach(function(t){ end=Math.max(end,t.start+t.dur); }); });
+    if(mskNow()>end){ f=(end-sc.from)/sc.span; at=0.9; }
     // размеры доски — без масштаба, прокрутка окна — с ним (CSS zoom)
     var name=nm.offsetWidth, z=S.z||1;
-    w.scrollLeft=Math.max(0,Math.round(z*(cb.offsetWidth-name)*f-(w.clientWidth-z*name)*0.33)); S.lastX=w.scrollLeft; stick();
+    w.scrollLeft=Math.max(0,Math.round(z*(cb.offsetWidth-name)*f-(w.clientWidth-z*name)*at)); S.lastX=w.scrollLeft; stick();
   }
   function nowTick(){
     if(!idle()) return;
