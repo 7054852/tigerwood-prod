@@ -25,13 +25,19 @@
   var $=function(id){ return document.getElementById(id); };
   var narrow=function(){ return window.innerWidth<=640; };
   // «подробно» — текст блоков переносится, строки растут под него; выбор помнится в этом браузере, на телефоне подробный вид — сразу
-  function isDet(){ if(isZoom()) return false; var v=store('tw_cb_det'); return v==null?narrow():v==='1'; }
-  // лупа на телефоне (владелец 29.11.2026): «−» — весь день на экране, как на компьютере (блоки — компактно); «＋» — обратно к шести часам
+  function isDet(){ var v=store('tw_cb_det'); return v==null?narrow():v==='1'; }
+  // лупа на телефоне: «−» — весь день на экране, «＋» — обратно к шести часам. Владелец 30.11.2026: лупа только отдаляет то, что на экране
+  // (масштаб всей доски), «Кратко / Подробно» она не трогает — раньше «−» включала компактный вид, и два переключателя спорили
   function isZoom(){ return narrow()&&store('tw_cb_zoom')==='1'; }
   function zoom(){ store('tw_cb_zoom',isZoom()?'0':'1'); draw(); follow(true); }
+  // масштаб — CSS zoom на всю доску: шрифты, строки и блоки мельчают вместе, раскладка (переносы, высоты строк) та же, что без лупы
+  function applyZoom(){
+    var w=$('cbWrap'), cb=w&&w.querySelector('.cb'); if(!cb) return; cb.style.zoom='';
+    if(!isZoom()||S.pr) return; var z=Math.min(1,(w.clientWidth-2)/cb.offsetWidth); if(z<0.98) cb.style.zoom=z.toFixed(3);
+  }
   function viewSeg(det){ return '<span class="seg cb-vseg" role="group" aria-label="вид доски"><button class="'+(det?'on':'')+'" onclick="twCrewBoard._view(1)" title="текст задач целиком, строки выше">Подробно</button>'
     +'<button class="'+(det?'':'on')+'" onclick="twCrewBoard._view(0)" title="строка на человека — вся бригада на экране">'+(narrow()?'Кратко':'Компактно')+'</button></span>'; }
-  function setView(v){ if(!v&&isZoom()) return; store('tw_cb_zoom','0'); store('tw_cb_det',v?'1':'0'); draw(); }
+  function setView(v){ store('tw_cb_det',v?'1':'0'); draw(); }
   function zoomBtn(){ if(S.pr||!narrow()) return ''; var z=isZoom();
     return '<div class="cb-fab">'+viewSeg(isDet())+'<button class="cb-zoom" onclick="twCrewBoard._zoom()" aria-label="'+(z?'крупнее: шесть часов на экран':'мельче: весь день на экране')+'" title="'+(z?'крупнее':'весь день')+'">'
       +'<svg viewBox="0 0 24 24" width="24" height="24" aria-hidden="true"><circle cx="10.5" cy="10.5" r="6.5" fill="none" stroke="currentColor" stroke-width="2"/><path d="M15.5 15.5L21 21M7.5 10.5h6'+(z?'M10.5 7.5v6':'')+'" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg></button></div>'; }
@@ -91,7 +97,8 @@
   var POLL_MS=3000;
   function dayKey(d){ return JSON.stringify([d.people,d.rest,d.cfg,d.today]); }
   // не трогаем экран, пока человек тянет блок, держит открытое окно, идёт запись или печать, а также когда доску не видно
-  function idle(){ return !!(S.d&&!S.busy&&!S.drag&&!S.dlg&&!S.pr&&document.visibilityState!=='hidden'&&S.el.offsetWidth>0&&S.el.querySelector('.cb')); }
+  // блок поднят пальцем (S.lp / S.mv) — тоже не перерисовываем: перерисовка подменяла поднятый блок, и доска «дёргалась» под пальцем
+  function idle(){ return !!(S.d&&!S.busy&&!S.drag&&!S.lp&&!S.mv&&!S.dlg&&!S.pr&&document.visibilityState!=='hidden'&&S.el.offsetWidth>0&&S.el.querySelector('.cb')); }
   function poll(){
     clearTimeout(S.pollT); S.pollT=setTimeout(poll,POLL_MS);
     if(S.polling||!idle()) return;
@@ -300,7 +307,7 @@
       +(ps.length?'':'<div class="empty">На '+dmy(S.d.date)+' в табеле никого нет — добавьте людей кнопкой «＋ Человек».</div>')
       +(S.pr?'<div class="cb-ph"><b>План на '+ruD(S.d.date)+'</b> ('+WD[new Date(S.d.date+'T00:00:00').getDay()]+') · '+ps.length+' чел · занято '+n1(tot/60)+' из '+n1(ps.length*cap)+' ч</div>':'')
     var wcls='cb-wrap'+(S.pr?' pr':(narrow()?' tbl-wrap':' tbl-wrap fill'));
-    var inner='<div class="cb'+(S.pr||isDet()?' det':'')+(S.clip&&!S.pr?' paste':'')+(isZoom()&&!S.pr?' zo':'')+'" style="--cb-hours:'+sc.hours+(S.nameW&&!narrow()?';--cb-name:'+S.nameW+'px':'')+'">'
+    var inner='<div class="cb'+(S.pr||isDet()?' det':'')+(S.clip&&!S.pr?' paste':'')+'" style="--cb-hours:'+sc.hours+(S.nameW&&!narrow()?';--cb-name:'+S.nameW+'px':'')+'">'
       +'<div class="cb-head"><div class="cb-name cb-corner"><b>'+ps.length+' чел</b>'+(noRep.length?'<span class="cb-nrc" title="нет наряда за этот день: '+esc(noRep.join(', '))+'"><i class="cb-nr"></i>'+noRep.length+'</span>':'')+(rubAll>0?'<span class="cb-rub" title="работы в плане по расценкам на всех: '+money(rubAll)+' ₽">'+Math.round(rubAll).toLocaleString('ru-RU')+' ₽</span>':'')+'<span class="cb-ld">'+n1(tot/60)+'<i>/'+n1(ps.length*cap)+' ч</i></span></div>'
       +'<div class="cb-lane cb-hours"><button class="cb-add l" title="добавить час раньше" data-add="l">＋</button>'+hours+'<button class="cb-add r" title="добавить час позже" data-add="r">＋</button></div></div>'
       +ps.map(function(p){ return rowHtml(p,sc); }).join('')+now+'</div>';
@@ -311,7 +318,7 @@
     if(sc0&&tp&&bt&&sc0.parentNode===S.el){ tp.innerHTML=top; if(sc0.className!==wcls){ sc0.className=wcls; sc0.style.maxHeight=''; } sc0.innerHTML=inner; bt.innerHTML=bot; }
     else S.el.innerHTML='<div id="cbTop">'+top+'</div><div class="'+wcls+'" id="cbWrap">'+inner+'</div><div id="cbBot">'+bot+'</div>';
     S.over=null; hideTip();
-    if(S.pr) fitPrint(); else { fitNames(); fitShort(); fitRows(); }
+    if(S.pr) fitPrint(); else { fitNames(); fitShort(); fitRows(); applyZoom(); }
     drawActions(); fitBox();
     // высоту окна доски (.tbl-wrap.fill) ставит tw-theme.js через 30 мс после правки DOM; без неё окно не прокручивается,
     // и возврат прокрутки падал в 0 — при чужой правке (опрос раз в 3 с) экран прыгал в начало (владелец 29.11.2026). Ставим сразу.
@@ -564,6 +571,42 @@
 
   /* ── мышь: перетаскивание блока, растягивание, перестановка людей; щелчок — окно ── */
   function minAt(lane,x,sc){ var r=lane.getBoundingClientRect(), c=cfg(); return Math.round((sc.from+(x-r.left)/r.width*sc.span)/c.snap)*c.snap; }
+  // натянули на другую работу человека — блок станет параллельным (владелец 29.11.2026).
+  // ponytail: «натянули» — перекрытие больше шага сетки или от половины блока; на шаг внахлёст — это неточность руки, сосед просто сдвинется
+  function parAt(to,id,start,dur){ var tp=person(to), lap=0, c=cfg();
+    if(tp) tp.tasks.forEach(function(x){ if(x.id===id||x.ov) return; lap=Math.max(lap,Math.min(start+dur,x.start+x.dur)-Math.max(start,x.start)); });
+    return lap>c.snap||lap>=dur/2; }
+  // куда блок встанет на самом деле — тот же расчёт, что у сервера (packRow): блоки строки не пересекаются, кто начался раньше, тот стоит,
+  // при равном начале первым — перенесённый; параллельные — своя очередь. push — сколько работ человека сдвинется вправо
+  function landing(to,id,start,dur,par){
+    var p=person(to), ts=[], cur=[0,0], res={ start:start, push:0 };
+    if(p) p.tasks.forEach(function(x){ if(x.id!==id) ts.push({ s:x.start, d:x.dur, q:x.ov?1:0 }); });
+    ts.push({ s:start, d:dur, q:par?1:0, me:1 });
+    ts.sort(function(a,b){ return a.s-b.s||(b.me?1:0)-(a.me?1:0); });
+    ts.forEach(function(x){ var s=Math.max(x.s,cur[x.q]); cur[x.q]=s+x.d; if(x.me) res.start=s; else if(s!==x.s) res.push++; });
+    return res;
+  }
+  // владелец 30.11.2026: «не словить, куда перетягивается» — пока блок тянут, видно, где он встанет: пунктирное место в строке,
+  // линии начала и конца через всю доску, время начала на шкале часов и подпись у курсора (кому, с какого по какое время, что сдвинется)
+  function tipAt(txt,x,y){
+    var f=S.lpF||(S.lpF=document.createElement('div')); f.className='cb-lpf'; if(!f.parentNode) document.body.appendChild(f);
+    f.textContent=txt; f.style.left=Math.max(8,Math.min(window.innerWidth-f.offsetWidth-8,x-60))+'px'; f.style.top=Math.max(8,y-64)+'px';
+  }
+  function dropShow(lane,id,start,dur,par,x,y,lbl){
+    var sc=scale(), cb=S.el.querySelector('.cb'), hr=cb&&cb.querySelector('.cb-hours'), to=lane.getAttribute('data-w'), L=landing(to,id,start,dur,par);
+    if(!cb||!hr) return;
+    var sl=S.slot||(S.slot=document.createElement('div')); sl.className='cb-slot'+(par?' ov':'');
+    sl.style.left=((L.start-sc.from)/sc.span*100).toFixed(3)+'%'; sl.style.width=(dur/sc.span*100).toFixed(3)+'%'; if(sl.parentNode!==lane) lane.appendChild(sl);
+    if(!S.guides||S.guides[0].parentNode!==cb) S.guides=[0,1].map(function(){ var g=document.createElement('i'); g.className='cb-guide'; cb.appendChild(g); return g; });
+    var f0=Math.max(0,(L.start-sc.from)/sc.span), f1=Math.min(1,(L.start+dur-sc.from)/sc.span);
+    S.guides[0].style.left=nowLeft(f0); S.guides[1].style.left=nowLeft(f1);
+    var gt=S.gt||(S.gt=document.createElement('span')); gt.className='cb-gt'; gt.textContent=hm(L.start); gt.style.left=(f0*100).toFixed(3)+'%'; if(gt.parentNode!==hr) hr.appendChild(gt);
+    tipAt((lbl||shortName(to))+' · '+hm(L.start)+'–'+hm(L.start+dur)+(par?' · параллельно':'')+(L.start!==start?' · после соседней работы':'')+(L.push?' · сдвинет '+L.push:''),x,y);
+  }
+  function dropHide(){
+    [S.slot,S.gt,S.lpF].concat(S.guides||[]).forEach(function(e){ if(e&&e.parentNode) e.parentNode.removeChild(e); });
+    var rows=S.el?S.el.querySelectorAll('.cb-row.drop'):[]; for(var i=0;i<rows.length;i++) rows[i].classList.remove('drop');
+  }
   function onDown(e){
     S.touch=(e.pointerType==='touch'); S.actAt=Date.now(); hideTip(); unrelate(); S.over=null;
     if(S.touch||e.button||S.dlg) return;
@@ -607,14 +650,16 @@
       return;
     }
     var dm=Math.round(dx/g.w*g.sc.span/c.snap)*c.snap;
-    if(g.mode==='rz'){ g.dur=Math.max(c.snap,g.d0+dm); g.el.style.width=(g.dur/g.sc.span*100)+'%'; var s=g.el.querySelector('.cb-sx, .cb-t2'); if(s&&!g.lbl) g.lbl=s; if(g.lbl) g.lbl.textContent=hm(g.start)+'–'+hm(g.start+g.dur)+' · '+durS(g.dur); return; }
+    if(g.mode==='rz'){ g.dur=Math.max(c.snap,g.d0+dm); g.el.style.width=(g.dur/g.sc.span*100)+'%'; var s=g.el.querySelector('.cb-sx, .cb-t2'); if(s&&!g.lbl) g.lbl=s; if(g.lbl) g.lbl.textContent=hm(g.start)+'–'+hm(g.start+g.dur)+' · '+durS(g.dur);
+      dropShow(g.el.parentNode,g.id,g.start,g.dur,!!g.task.ov,e.clientX,e.clientY,durS(g.dur)); return; }
     g.start=Math.max(g.sc.from,Math.min(g.sc.to-c.snap,g.s0+dm)); g.el.style.left=((g.start-g.sc.from)/g.sc.span*100)+'%';
     var lanes=S.el.querySelectorAll('.cb-row .cb-lane');
     for(var k=0;k<lanes.length;k++){ var q=lanes[k].getBoundingClientRect(); if(e.clientY>=q.top&&e.clientY<q.bottom){ if(g.el.parentNode!==lanes[k]){ lanes[k].appendChild(g.el); g.to=lanes[k].getAttribute('data-w'); } break; } }
+    dropShow(g.el.parentNode,g.id,g.start,g.dur,parAt(g.to,g.id,g.start,g.dur),e.clientX,e.clientY);
   }
   function onUp(e){
     window.removeEventListener('pointermove',onMove); window.removeEventListener('pointerup',onUp);
-    var g=S.drag; S.drag=null; if(!g) return;
+    var g=S.drag; S.drag=null; dropHide(); if(!g) return;
     if(g.el) g.el.classList.remove('drag');
     if(!g.moved){
       if(g.mode==='new'){ var w0=g.lane.getAttribute('data-w'), m0=minAt(g.lane,e.clientX,g.sc); if(S.clip) pasteAt(w0,m0); else openAdd(w0,m0); }
@@ -637,10 +682,7 @@
     else { if(g.start===g.s0&&g.to===g.from){ draw(); return; } patch.start=g.start; if(g.to!==g.from) patch.to=g.to;
       // владелец 29.11.2026: натянули блок на другую работу человека — он становится параллельным (та же галочка, что в окне блока);
       // стянули на свободное время — снова обычным. Создание и растягивание по-прежнему ставят блоки друг за другом.
-      // ponytail: «натянули» — перекрытие больше шага сетки или от половины блока; на шаг внахлёст — это неточность руки, сосед просто сдвинется
-      var tp=person(g.to), lap=0, cs=cfg();
-      if(tp) tp.tasks.forEach(function(x){ if(x.id===g.id||x.ov) return; lap=Math.max(lap,Math.min(g.start+g.dur,x.start+x.dur)-Math.max(g.start,x.start)); });
-      var par=lap>cs.snap||lap>=g.dur/2;
+      var par=parAt(g.to,g.id,g.start,g.dur);
       if(par!==!!g.task.ov) patch.ov=par;
     }
     remember(); g.el.classList.add('saving');
@@ -901,10 +943,10 @@
   }
   function laneAt(x,y){ var el=document.elementFromPoint(x,y), ln=el&&closest(el,'cb-lane'); return ln&&!ln.classList.contains('cb-hours')?ln:null; }
   function lpOver(){
-    var g=S.lp, ln=laneAt(g.cx,g.cy), rows=S.el.querySelectorAll('.cb-row.drop'); for(var i=0;i<rows.length;i++) rows[i].classList.remove('drop');
-    var f=S.lpF||(S.lpF=document.createElement('div')); f.className='cb-lpf'; if(!f.parentNode) document.body.appendChild(f);
-    if(!ln){ f.textContent='отпустите на строке человека'; } else { var rw=closest(ln,'cb-row'); if(rw) rw.classList.add('drop'); f.textContent=shortName(ln.getAttribute('data-w'))+' · '+hm(minAt(ln,g.cx,scale())); }
-    f.style.left=Math.max(8,g.cx-60)+'px'; f.style.top=Math.max(8,g.cy-64)+'px';
+    var g=S.lp, ln=laneAt(g.cx,g.cy), f=taskBy(g.id); dropHide(); if(!f) return;
+    if(!ln){ tipAt('отпустите на строке человека',g.cx,g.cy); return; }
+    var rw=closest(ln,'cb-row'); if(rw) rw.classList.add('drop');
+    dropShow(ln,g.id,minAt(ln,g.cx,scale()),f.t.dur,!!f.t.ov,g.cx,g.cy);
   }
   function lpEnd(){
     var g=S.lp; lpStop(); if(!g||!g.on) return;   // короткое нажатие — обычный click
@@ -913,8 +955,7 @@
     var ln=laneAt(g.cx,g.cy); if(ln) dropAt(g.id,ln.getAttribute('data-w'),minAt(ln,g.cx,scale())); else say('Отпустили мимо строки — блок остался на месте');
     mvOff();
   }
-  function lpStop(){ var g=S.lp; if(g) clearTimeout(g.timer); S.lp=null; clearInterval(S.lpT); if(S.lpF&&S.lpF.parentNode) S.lpF.parentNode.removeChild(S.lpF);
-    var rows=S.el?S.el.querySelectorAll('.cb-row.drop'):[]; for(var i=0;i<rows.length;i++) rows[i].classList.remove('drop'); }
+  function lpStop(){ var g=S.lp; if(g) clearTimeout(g.timer); S.lp=null; clearInterval(S.lpT); dropHide(); }
   function mvOff(){ if(!S.mv) return; S.mv=null; var b=S.el.querySelectorAll('.cb-blk.lifted'); for(var i=0;i<b.length;i++) b[i].classList.remove('lifted'); mvBar(); }
   // подсказка «поднят» — плашкой внизу экрана: строка над доской сдвинула бы доску под пальцем
   function mvBar(){ var b=S.mvB, f=S.mv&&taskBy(S.mv.id);
@@ -1244,6 +1285,6 @@
     // оболочка просит обновиться при возврате на вкладку: день подтягиваем на месте (прокрутка и «↶» остаются), а не собираем доску заново
     refresh:function(){ if(S.d&&S.el.querySelector('.cb')) poll(); else load(true); },
     undo:undo, addPerson:addPerson, carry:carry, _carryGo:carryGo, sendAll:sendAll, print:print, _printOn:printOn, _printOff:printOff,
-    _help:function(){ S.help=!S.help; draw(); }, _det:function(){ if(isZoom()){ store('tw_cb_zoom','0'); store('tw_cb_det','1'); } else store('tw_cb_det',isDet()?'0':'1'); draw(); }, _back:back, _addPicked:addPicked, _save:saveEdit, _edit:openEdit, _done:doneSend, _undone:doneUndo, _del:delEdit, _copy:function(){ var d=S.dlg; if(!d) return; var id=d.id; closeDlg(); copyBlk(id); }, _clipOff:clipOff, _rebase:rebase, _close:closeDlg, _shift:setShift, _remove:removePerson, _sendOne:sendOne, _new:newTask, _mvOff:mvOff, _zoom:zoom, _view:setView
+    _help:function(){ S.help=!S.help; draw(); }, _det:function(){ setView(!isDet()); }, _back:back, _addPicked:addPicked, _save:saveEdit, _edit:openEdit, _done:doneSend, _undone:doneUndo, _del:delEdit, _copy:function(){ var d=S.dlg; if(!d) return; var id=d.id; closeDlg(); copyBlk(id); }, _clipOff:clipOff, _rebase:rebase, _close:closeDlg, _shift:setShift, _remove:removePerson, _sendOne:sendOne, _new:newTask, _mvOff:mvOff, _zoom:zoom, _view:setView
   };
 })();
