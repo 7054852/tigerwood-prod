@@ -2564,6 +2564,10 @@ function sheetDets(sd){
   for(var j=0;j<sd.items.length;j++){ var it=sd.items[j]; if(it.detail) out.push({ det:it.detail, made:n0(it.qty), bad:n0(it.bad) }); }
   return out;
 }
+// лист в наряде — только тот, в котором что-то выбрали: карта раскроя или деталь, или лист трогали руками (материал, число листов).
+// Пустая карточка листа (материал по умолчанию, 1 лист) появляется сама — раньше она считалась «1 лист · 3 р.» в каждом наряде,
+// а при отправке требовала карту раскроя, и наряд без раскроя было не подать (владелец 30.11.2026).
+function sheetUsed(sd){ return !!(sd.mat&&sd.qty>0&&(sd.touched||sd.layout||sd.items.some(function(it){ return it.detail&&(n0(it.qty)||n0(it.bad)); }))); }
 function sheetPaid(sd){ var ds=sheetDets(sd); if(!ds.length) return true; for(var i=0;i<ds.length;i++) if(detPayMode(ds[i].det)!=='за деталь') return true; return false; }
 // ── ЧПУ: карточка листа ──
 function sheetCardHtml(sd){
@@ -2682,7 +2686,7 @@ function recalcCut(){
     ds.forEach(function(x){ var g=Math.max(0,x.made-x.bad); good+=g; bad+=x.bad; if(detPaid(x.det)) dsum+=Math.round(g*detRateOf(x.det)*100)/100; });
     sd.items.forEach(function(it){ var g=Math.max(0,n0(it.qty)-n0(it.bad)), pd=detPaid(it.detail), s=pd?Math.round(g*detRateOf(it.detail)*100)/100:0;
       txt('d'+sd.uid+'-'+it.uid+'-sum', it.detail?('годных '+g+(pd?(s?' · '+s+' р.':''):' · оплачено листом')):''); });
-    total+=ss+dsum; if(sd.mat&&sd.qty>0) cs++; cd+=good;
+    if(sheetUsed(sd)){ total+=ss+dsum; cs++; cd+=good; }
     txt('s-lbl-'+sd.uid,'Лист '+(i+1)+(L?' · '+L.name:'')); txt('s-sum-'+sd.uid, sp?(Math.round((ss+dsum)*100)/100+' р.'):'0 р. · оплачено деталями');
     txt('s-out-'+sd.uid, 'годных '+good+(bad?' · брак '+bad:''));
   });
@@ -2725,8 +2729,8 @@ function cutFileDl(id, a){
   }).catch(function(e){ if(a) a.textContent=was; alert('не скачать: '+(e&&e.message||e)); });
 }
 function setSheetLayout(u,v){ var sd=findS(u); if(!sd) return; sd.layout=v; sd.bad={}; fillSheetDom(sd); recalcCut(); }
-function setSheetMat(u,v){ var sd=findS(u); if(sd){ sd.mat=v; recalcCut(); } }
-function setSheetQty(u,v){ var sd=findS(u); if(sd){ sd.qty=n0(v); recalcCut(); } }
+function setSheetMat(u,v){ var sd=findS(u); if(sd){ sd.mat=v; sd.touched=1; recalcCut(); } }
+function setSheetQty(u,v){ var sd=findS(u); if(sd){ sd.qty=n0(v); sd.touched=1; recalcCut(); } }
 function setLayBad(u,i,v){ var sd=findS(u); if(!sd) return; var L=layOf(sd); if(!L||!L.items[i]) return; sd.bad=sd.bad||{}; sd.bad[L.items[i].detail]=n0(v); recalcCut(); }
 function addCutItem(u){ var sd=findS(u); if(!sd) return; var it={uid:++UID, detail:'', qty:0, bad:0}; sd.items.push(it);
   var box=document.getElementById('s-items-'+u); if(box){ box.insertAdjacentHTML('beforeend', detRowHtml('d',u,it)); fillDetDom('d',u,it); } recalcCut(); }
@@ -2763,7 +2767,7 @@ function loadOffs(){ OFFS=OFFS||null; api({vapi:'offcuts'}).then(function(r){ OF
 function cutPayload(){
   var sheets=[], saw=[];
   for(var i=0;i<SHEETS.length;i++){
-    var sd=SHEETS[i]; if(!sd.mat||!(sd.qty>0)) continue;
+    var sd=SHEETS[i]; if(!sheetUsed(sd)) continue;
     var its=sd.items.filter(function(it){ return it.detail&&(n0(it.qty)>0||n0(it.bad)>0); }).map(function(it){ return {detail:it.detail, qty:n0(it.qty), bad:n0(it.bad)}; });
     if(!sd.layout && !its.length) return { error:'Лист «'+sd.mat+'»: выберите карту раскроя или укажите, какие детали вышли — кнопка «＋ деталь»' };
     var L=layOf(sd); if(L) for(var j=0;j<L.items.length;j++){ var x=L.items[j]; if(n0((sd.bad||{})[x.detail])>x.qty*sd.qty) return { error:'Лист «'+sd.mat+'»: брак «'+x.detail+'» больше, чем вышло' }; }
