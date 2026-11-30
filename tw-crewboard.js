@@ -338,7 +338,7 @@
     S.el.style.minHeight=S.el.offsetHeight+'px';
     var top='<div class="cb-msg" id="cbMsg">'+msgHtml()+'</div>'+nackHtml(ps)+sumHtml(ps)
       +'<div class="note hint'+(S.help?' show':'')+'" data-hb="1">Щёлкните по пустому месту в строке — добавить работу: начните писать (деталь, операция, заказ) и выберите из списка, или просто впишите текст и нажмите Enter. '
-      +'Блок тянется мышью — по времени и на другого человека; за правый край растягивается. К работе можно дописать примечание — оно видно на блоке (✎), в раскрытии при наведении и уходит рабочему вместе с заданием. Скопировать блок: наведите на него и нажмите Ctrl+C (или щёлкните по блоку → «⧉ Копировать»), затем щёлкните по месту, куда вставить, — у другого человека, на другое время или в другом дне; Esc — убрать из буфера. Назначили не ту деталь — щёлкните по блоку и нажмите «✎ заменить»: блок, время и человек останутся. Потяните нижний край блока на соседние строки — работа разделится между этими людьми, количество и время поровну. Людей переставляют за ⋮⋮. Длина блока считается из количества и расценки при темпе '
+      +'Блок тянется мышью — по времени и на другого человека; за правый край растягивается. К работе можно дописать примечание — оно видно на блоке (✎), в раскрытии при наведении и уходит рабочему вместе с заданием. Скопировать блок: наведите на него и нажмите Ctrl+C (или щёлкните по блоку → «⧉ Копировать»), затем щёлкните по месту, куда вставить, — у другого человека, на другое время или в другом дне; Esc — убрать из буфера. Назначили не ту деталь — щёлкните по блоку и нажмите «✎ заменить»: блок, время и человек останутся. Отдать часть работы другому: щёлкните по блоку → «✂ Разделить» → кому и сколько штук → «Разделить». Потяните нижний край блока на соседние строки — работа разделится между этими людьми поровну. Людей переставляют за ⋮⋮. Длина блока считается из количества и расценки при темпе '
       +String(Math.round(c.efficiency*100))+' % от '+String(c.hourRate).replace('.',',')+' ₽/час; растянутый вручную блок помнит свою длину. ⚠ — перед операцией сейчас лежит меньше, чем задано (это подсказка, а не запрет). Наведите на блок — подсветится цепочка этой детали на день: номера шагов по техпорядку, синим — что делается до, серым — после, красным — шаг, стоящий по времени не на своём месте; внизу та же цепочка словами. Если текст в блок не помещается, наведите на него — блок раскроется и покажет текст целиком; кнопка «Компактно / Подробно» переносит текст задач в блоках целиком. Работа, которая идёт сама (станок режет, человек занят другим): натяните её блок мышью на другую работу человека (или откройте блок и отметьте «Параллельно с другой работой») — он встанет узкой полосой над остальными, не сдвинет их и не займёт часы человека; стянете на свободное время — снова встанет в общую очередь. Кружок в начале блока — состояние работы: пустой — день прошёл, а работа не начата; с сектором — сделана часть (в блоке написано, сколько осталось); с галочкой — сделана; красный — рабочий не согласен с записью. Зелёная часть блока — то, что уже сдано нарядами. Число на кнопке «Недоделанное» — сколько работ с прошлого дня можно перенести на этот; по нажатию откроется список — отметьте, что нести. Сумма в ₽ у человека — сколько он заработает по расценкам, если сделает весь план (до налогов, без премий). Серая работа (текстом, без расценки) оплачивается по часам: длина блока × '+String(c.hourRate).replace('.',',')+' ₽/час — сумма видна на блоке; поправить её можно в окне блока. Если человек сдал нарядом работу из плана другого, она сама переходит в его план: у того, у кого стояла, остаётся несделанное (или блок убирается), у сделавшего встаёт блок на то же время, а если оно занято — сразу после его работы. Зелёный блок с пунктирной рамкой «вне плана» — сдано нарядом (штуки и ₽), а в плане ни у кого такой работы не было.</div>'
       +(ps.length?'':'<div class="empty">На '+dmy(S.d.date)+' в табеле никого нет — добавьте людей кнопкой «＋ Человек».</div>')
       +(S.pr?'<div class="cb-ph"><b>План на '+ruD(S.d.date)+'</b> ('+WD[new Date(S.d.date+'T00:00:00').getDay()]+') · '+ps.length+' чел · занято '+n1(tot/60)+' из '+n1(ps.length*cap)+' ч</div>':'')
@@ -1015,26 +1015,14 @@
   function openEdit(id){
     var f=taskBy(id); if(!f) return; var t=f.t, free=!t.op, h=hintOf(t);
     var opts=people().map(function(p){ return '<option'+(p.name===f.p.name?' selected':'')+'>'+esc(p.name)+'</option>'; }).join('');
-    // 26.11.2026: «Кому» и «Вместе с» — то же поле поиска, что в выработке и зарплате (tw-pick.js); имя лежит в скрытых cbWho / cbWith, сохранение не меняется.
+    // 26.11.2026: «Кому» — то же поле поиска, что в выработке и зарплате (tw-pick.js); имя лежит в скрытых cbWho / cbWith, сохранение не меняется.
     // Файл поиска не загрузился — остаются обычные списки.
-    var pk=!!(window.pkHtml&&window.TWPICK), names=function(skip){ var now=mskNow(), td=isToday(), fr=function(p){ return Math.max(busyTo(p),td?now:0); };
-        return people().filter(function(p){ return p.name!==skip; }).sort(function(a,b){ return td?fr(a)-fr(b):0; })
-          .map(function(p){ return { name:p.name, n:[p.home||'',td?(busyTo(p)<=now?'свободен':'свободен с '+hm(busyTo(p))):''].filter(Boolean).join(' · ') }; }); },
+    var pk=!!(window.pkHtml&&window.TWPICK), names=pickNames,
       whoTip=function(){ var w=$('cbWho'), e=$('cbWhoTip'); if(!w||!e) return; var to=w.value; e.className='cb-hint';
         e.textContent=!to||to===f.p.name?'':t.op&&t.qty>0&&t.done>=t.qty?'работа уже сделана — передавать нечего'
-          :(t.op&&t.done>0?'у '+shortName(f.p.name)+' останется сделанное ('+qtyS(t.done)+' шт), '+shortName(to)+' уйдёт остаток '+qtyS(t.qty-t.done)+' шт':'')+(isToday()?(t.op&&t.done>0?' — ':'')+'встанет после его текущей работы':''); },
-      // разделить с другим (владелец 30.11.2026: назначили 100, сделал 40 — 60 другому): у работы с операцией — сколько штук отдать,
-      // по умолчанию — несделанный остаток, а если ничего не сдано — половина
-      withTip=function(){ var w=$('cbWith'), tip=$('cbWithTip'), qw=$('cbWithQW'), qe=$('cbWithQ'); if(!w||!tip) return;
-        var on=!!w.value&&!!t.op, tot=($('cbQty')&&num($('cbQty').value))||t.qty;
-        if(qw){ qw.hidden=!on; if(on&&!qe.value) qe.value=String(t.done>0&&t.done<tot?r2(tot-t.done):(Math.round(tot)===tot?Math.floor(tot/2):r2(tot/2))).replace('.',','); }
-        if(!w.value){ tip.textContent=''; return; }
-        if(!t.op){ tip.textContent='каждому '+durS(shareOf(t,2).dur); return; }
-        var g=num(qe.value); tip.className='cb-hint'+(g>0&&g<tot?'':' bad');
-        tip.textContent=g>0&&g<tot?shortName(w.value)+': '+qtyS(g)+' шт · '+shortName(f.p.name)+': '+qtyS(r2(tot-g))+' шт'+(t.done>0?' (сдано '+qtyS(t.done)+')':''):'отдать можно от 1 до '+qtyS(tot-1)+' шт'; };
+          :(t.op&&t.done>0?'у '+shortName(f.p.name)+' останется сделанное ('+qtyS(t.done)+' шт), '+shortName(to)+' уйдёт остаток '+qtyS(t.qty-t.done)+' шт':'')+(isToday()?(t.op&&t.done>0?' — ':'')+'встанет после его текущей работы':''); };
     if(pk){
       TWPICK.cbw={ val:'cbWho', must:true, rows:function(){ return names(); }, done:whoTip };
-      TWPICK.cbv={ val:'cbWith', allLabel:'— делает один —', rows:function(){ return names($('cbWho').value); }, done:withTip };
     }
     // «✓ Выполнено» (владелец 27.11.2026): отметка — строка наряда за рабочего; количество может отличаться от плана.
     // Работа текстом (владелец 29.11.2026): сумма сразу предложена — часы блока × ставка часа; поправили — блок её помнит
@@ -1065,16 +1053,14 @@
         +'<div id="cbSwap" hidden><input id="cbQ2" autocomplete="off" placeholder="деталь, операция, заказ"><div class="cb-list" id="cbList2"></div></div>');
     var fTime='<div class="cb-fl"><label for="cbFrom">Время</label><span class="cb-tm"><input type="time" id="cbFrom" step="900" value="'+hm2(t.start)+'"><span>—</span><input type="time" id="cbTo" step="900" value="'+hm2(t.start+t.dur)+'"></span></div>';
     var fWho='<div class="cb-fl who"><label for="cbwq">Кому</label>'+(pk?pkHtml('cbw','🔎 имя или фамилия',f.p.name):'<select id="cbWho">'+opts+'</select>')+'<span class="cb-hint" id="cbWhoTip"></span></div>';
-    var fWith=people().length>1?('<div class="cb-fl who"><label for="cbvq">Разделить с</label>'+(pk?pkHtml('cbv','— делает один —','')
-        :'<select id="cbWith"><option value="">— делает один —</option>'+people().filter(function(p){ return p.name!==f.p.name; }).map(function(p){ return '<option>'+esc(p.name)+'</option>'; }).join('')+'</select>')+(t.op?'<span class="cb-wq" id="cbWithQW" hidden><input id="cbWithQ" inputmode="decimal" autocomplete="off" aria-label="сколько штук отдать"><span>шт отдать</span></span>':'')+'<span class="cb-hint" id="cbWithTip"></span></div>'):'';
     // параллельная работа (владелец 29.11.2026): станок режет сам — блок встаёт полосой над остальными, их не сдвигает и часы человека не занимает
     var fOv='<label class="cb-ck" title="станок работает сам, а человек в это время делает другое: блок встанет полосой над остальными работами, не сдвинет их и не займёт часы человека"><input type="checkbox" id="cbOv"'+(t.ov?' checked':'')+'><span>Параллельно с другой работой<small>станок работает сам — блок не сдвигает остальные</small></span></label>';
     openDlg('edit',head+doneHtml+'<div class="cb-fs">'
       +(free?('<div class="cb-fl wide"><label for="cbTitle">Что делать</label><textarea id="cbTitle" rows="1">'+esc(t.title)+'</textarea></div>'+fTime
-          +(!canDone&&!t.dn?'<div class="cb-fl">'+sumF(t,'по часам')+'<span class="cb-hint" id="cbSumTip"></span></div>':'')+fWho+fWith+fOv)
+          +(!canDone&&!t.dn?'<div class="cb-fl">'+sumF(t,'по часам')+'<span class="cb-hint" id="cbSumTip"></span></div>':'')+fWho+fOv)
         :('<div class="cb-fl"><label for="cbQty">Количество, шт</label><input id="cbQty" inputmode="decimal" value="'+String(t.qty).replace('.',',')+'"></div>'+fTime
           +'<div class="cb-calc"><span id="cbDur"></span><button class="gho sm" id="cbAuto" title="поставить длину по расчёту из количества и расценки">↺ поставить</button></div>'
-          +fWho+fWith
+          +fWho
           +'<div class="cb-fl wide"><label for="cbNote">Примечание</label><textarea id="cbNote" rows="1" placeholder="необязательно: что учесть">'+esc(t.title||'')+'</textarea></div>'+fOv))
       +'</div>'
       +(h?'<div class="cb-hint'+(h.warn?' warn':'')+'">'+esc(hintText(t,h))+'</div>':'')+(t.done>0&&!canDone?'<div class="cb-hint ok">сдано нарядами: '+qtyS(t.done)+' из '+qtyS(t.qty)+' шт'+(t.rate?' · '+money(t.done*t.rate)+' ₽':'')+'</div>':'')
@@ -1107,12 +1093,9 @@
         $('cbSumTip').textContent=e.disabled?'сумму ставит тот, кто одобряет наряды':(String(e.value).trim()&&num(e.value)!==au?'по часам было бы '+numS(au)+' р. · сотрите — снова по часам':'по часам: '+durS(b-a)+' × '+numS(cfg().hourRate)+' р.'); };
       $('cbSum').addEventListener('input',function(){ S.dlg.sumT=true; sumUpd(); }); $('cbFrom').addEventListener('input',sumUpd); $('cbTo').addEventListener('input',sumUpd); sumUpd(); }
     if($('cbMat')) cutFill(t);
-    if($('cbWith')&&!pk) $('cbWith').addEventListener('change',withTip);
     if(!pk&&$('cbWho')) $('cbWho').addEventListener('change',whoTip);
-    if($('cbWithQ')) $('cbWithQ').addEventListener('input',withTip);
-    if($('cbQty')) $('cbQty').addEventListener('input',function(){ if($('cbWithQ')) withTip(); });
-    // «✂ Разделить» — к полю «Разделить с»: на телефоне оно внизу окна, кнопка короче, чем искать его глазами
-    if($('cbSplitBtn')) $('cbSplitBtn').addEventListener('click',function(){ var x=$('cbvq')||$('cbWith'); if(!x) return; x.scrollIntoView({ block:'center' }); x.focus(); if(x.id==='cbvq'&&window.pkDraw) setTimeout(function(){ pkDraw('cbv'); },0); });
+    // «✂ Разделить» — своё окно со своей кнопкой (владелец 30.11.2026: «не понимаю, для чего две кнопки»)
+    if($('cbSplitBtn')) $('cbSplitBtn').addEventListener('click',function(){ openSplit(id); });
     // Enter в поле поиска выбирает человека из списка, а не сохраняет окно
     S.dlg.bg.addEventListener('keydown',function(e){ if(e.key==='Enter'&&e.target.tagName!=='BUTTON'&&!(e.target.closest&&e.target.closest('.pick'))){ e.preventDefault(); if(e.target.id==='cbDone'||e.target.id==='cbSum'||e.target.id==='cbSh') doneSend(); else saveEdit(); } });
     if($('cbNote')) grow($('cbNote'));
@@ -1195,14 +1178,44 @@
     var to=$('cbWho').value; if(to!==f.p.name){ patch.to=to; if(patch.start==null&&isToday()) patch.at='after'; }   // сегодня — после его текущей работы
     if($('cbOv')&&$('cbOv').checked!==!!t.ov) patch.ov=$('cbOv').checked;
     if(d.sumT&&$('cbSum')&&!$('cbSum').disabled){ var sv=String($('cbSum').value).replace(/\s/g,''); if(sv&&!/^\d+([.,]\d+)?$/.test(sv)){ dlgErr('Сумма — число (пусто — по часам)'); return; } patch.sum=sv?String(num(sv)):''; }
-    var withP=$('cbWith')?$('cbWith').value:'', id=t.id, give=null; if(withP===to) withP='';
-    if(withP&&t.op&&$('cbWithQ')){ var tq=patch.qty!=null?patch.qty:t.qty; give=num($('cbWithQ').value); if(!(give>0&&give<tq)){ dlgErr('Сколько штук отдать: от 1 до '+qtyS(tq-1)); return; } }
-    closeDlg(); if(!Object.keys(patch).length&&!withP) return;
+    var id=t.id; closeDlg(); if(!Object.keys(patch).length) return;
     remember();
-    // сначала правка самого блока, потом деление: делится уже исправленное количество
-    var p0=Object.keys(patch).length?send({ vapi:'crewtask', date:S.date, id:id, worker:f.p.name, patch:JSON.stringify(patch) },function(r){ merge(r.rows); }):Promise.resolve({ ok:true });
-    if(withP) p0.then(function(r){ if(!r) return; var q={ vapi:'crewsplit', date:S.date, id:id, to:JSON.stringify([withP]) }; if(give!=null) q.qty=String(give);
-      send(q,function(r2){ merge(r2.rows); say(give!=null?'✂ Разделено: '+esc(shortName(withP))+' — '+qtyS(give)+' шт, '+esc(shortName(f.p.name))+' — остальное · «↶» вернёт':'Работа разделена на двоих — время поровну'); }); });
+    send({ vapi:'crewtask', date:S.date, id:id, worker:f.p.name, patch:JSON.stringify(patch) },function(r){ merge(r.rows); });
+  }
+  // кто свободен раньше — выше (сегодня); участок и «свободен с» — второй строкой в списке поиска
+  function pickNames(skip){ var now=mskNow(), td=isToday(), fr=function(p){ return Math.max(busyTo(p),td?now:0); };
+    return people().filter(function(p){ return p.name!==skip; }).sort(function(a,b){ return td?fr(a)-fr(b):0; })
+      .map(function(p){ return { name:p.name, n:[p.home||'',td?(busyTo(p)<=now?'свободен':'свободен с '+hm(busyTo(p))):''].filter(Boolean).join(' · ') }; }); }
+  // ✂ Разделить (владелец 30.11.2026: назначили 100, сделал 40 — 60 другому; «для чего две кнопки?»): своё окно — кому и сколько штук,
+  // одна кнопка «Разделить» сразу делит. Сколько отдать — по умолчанию несделанный остаток, а если ничего не сдано — половина.
+  // Работа текстом делится поровну по времени.
+  function openSplit(id){
+    var f=taskBy(id); if(!f) return; var t=f.t, pk=!!(window.pkHtml&&window.TWPICK);
+    var def=t.done>0&&t.done<t.qty?r2(t.qty-t.done):(Math.round(t.qty)===t.qty?Math.floor(t.qty/2):r2(t.qty/2));
+    if(pk) TWPICK.cbs={ val:'cbSplitTo', must:true, rows:function(){ return pickNames(f.p.name); }, done:splitTip };
+    openDlg('split','<div class="cb-picked"><span class="cb-dot'+colorOf(t.group)+'"></span><span><b>✂ Разделить: '+esc(t.op?t.op+((t.model||t.detail)?' · '+(t.model||t.detail):''):t.title)+'</b><i>сейчас: '+esc(shortName(f.p.name))+(t.op?' · '+qtyS(t.qty)+' шт'+(t.done>0?', сдано '+qtyS(t.done):''):'')+'</i></span></div>'
+      +'<div class="cb-fs"><div class="cb-fl who"><label for="cbsq">Кому отдать часть</label>'+(pk?pkHtml('cbs','🔎 имя или фамилия',''):'<select id="cbSplitTo"><option value="">— выберите —</option>'+pickNames(f.p.name).map(function(x){ return '<option>'+esc(x.name)+'</option>'; }).join('')+'</select>')+'</div>'
+      +(t.op?'<div class="cb-fl"><label for="cbSplitQ">Сколько штук отдать</label><input id="cbSplitQ" inputmode="decimal" autocomplete="off" value="'+String(def).replace('.',',')+'"></div>':'')+'</div>'
+      +'<div class="cb-hint" id="cbSplitTip"></div><div id="cbErr"></div>'
+      +'<div class="dlg-btns"><button class="sec" id="cbSplitBack">← Назад</button><button id="cbSplitGo">✂ Разделить</button></div>',{ id:id });
+    $('cbSplitBack').addEventListener('click',function(){ openEdit(id); });
+    $('cbSplitGo').addEventListener('click',doSplit);
+    if($('cbSplitQ')) $('cbSplitQ').addEventListener('input',splitTip);
+    if(!pk) $('cbSplitTo').addEventListener('change',splitTip);
+    splitTip(); var q=$('cbsq')||$('cbSplitTo'); if(q&&!narrow()) q.focus();
+  }
+  function splitTip(){
+    var d=S.dlg, f=d&&taskBy(d.id), e=$('cbSplitTip'); if(!f||!e) return; var t=f.t, to=$('cbSplitTo').value;
+    if(!t.op){ e.className='cb-hint'; e.textContent='каждому '+durS(shareOf(t,2).dur)+' — время делится поровну'; return; }
+    var g=num($('cbSplitQ').value), ok=g>0&&g<t.qty; e.className='cb-hint'+(ok?'':' bad');
+    e.textContent=!ok?'отдать можно от 1 до '+qtyS(t.qty-1)+' шт':(to?shortName(to):'другому')+': '+qtyS(g)+' шт · '+shortName(f.p.name)+': '+qtyS(r2(t.qty-g))+' шт';
+  }
+  function doSplit(){
+    var d=S.dlg, f=d&&taskBy(d.id); if(!f) return closeDlg(); var t=f.t, to=$('cbSplitTo').value, q={ vapi:'crewsplit', date:S.date, id:t.id, to:JSON.stringify([to]) };
+    if(!to||to===f.p.name){ dlgErr('Выберите, кому отдать часть работы'); return; }
+    if(t.op){ var g=num($('cbSplitQ').value); if(!(g>0&&g<t.qty)){ dlgErr('Сколько штук отдать: от 1 до '+qtyS(t.qty-1)); return; } q.qty=String(g); }
+    closeDlg(); remember();
+    send(q,function(r){ merge(r.rows); say('✂ Разделено: '+esc(shortName(to))+(q.qty?' — '+qtyS(num(q.qty))+' шт, '+esc(shortName(f.p.name))+' — '+qtyS(r2(t.qty-num(q.qty)))+' шт':' и '+esc(shortName(f.p.name))+' — время поровну')+' · «↶» вернёт'); });
   }
   function delEdit(){ var d=S.dlg; if(!d) return; var id=d.id; closeDlg(); remember(); send({ vapi:'crewtaskdel', date:S.date, id:id },function(r){ merge(r.rows); say('Блок снят — «↶» вернёт'); }); }
 
