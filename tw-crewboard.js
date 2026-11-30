@@ -282,11 +282,14 @@
   // итог дня (владелец 30.11.2026: «сколько планировали и сколько сделано — чётко и без нагромождения»): та же пара, что у каждого
   // человека (monP) — сумма по людям, поэтому итог сходится со строками; «вне плана» — часть сделанного; «без наряда» — план тех, кто не сдал
   function sumHtml(ps){
-    var d=S.d; if(S.pr||!ps.length||!('day' in ps[0])||d.date>d.today) return '';
+    var d=S.d; if(S.pr||!ps.length||!('day' in ps[0])) return '';
     var r0=function(x){ return Math.round(x).toLocaleString('ru-RU'); }, m=teamMon(ps), E=0, U=0, Pu=0;
     ps.forEach(function(p){ var y=p.day; if(p.rep) E+=y.extra||0; else if(y.plan>0&&p.status!=='не вышел'){ U++; Pu+=y.plan; } });
-    if(!m||!m.show||!(m.P>0||m.F>0)) return '';
+    if(!m||!(m.P>0||m.F>0)) return '';
     var now=d.date===d.today, dl=m.F-m.P, n=narrow(), k=function(l,v,t){ return '<span class="k" title="'+t+'">'+l+' <b>'+v+'</b></span>'; };
+    // планируемый день (будущий или сегодня до первых нарядов) — только сумма плана (владелец 01.12.2026: «не вижу, на какую сумму запланировали»)
+    if(!m.show){ var W=0; ps.forEach(function(p){ if(p.day.plan>0&&p.status!=='не вышел') W++; });
+      return '<div class="cb-sum">'+(n?'':'<span class="k">План дня</span>')+k('план',r0(m.P)+' ₽'+(W?' <i>'+W+' чел</i>':''),'работа в плане на всех по расценкам (серая — по часам)')+'</div>'; }
     var tag=m.st==='over'?'+'+r0(dl):m.st==='under'?'−'+r0(-dl):m.st==='go'?'ещё '+r0(-dl):'✓';
     return '<div class="cb-sum">'+(n?'':'<span class="k">'+(now?'Сегодня на сейчас':'Итог дня')+'</span>')
       +k('план',r0(m.P)+' ₽','работа в плане на всех по расценкам (серая — по часам)')
