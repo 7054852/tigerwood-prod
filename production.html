@@ -906,6 +906,26 @@ function flowDetailHtml(s,di){
       +'<span class="fwho">'+x.who.map(function(w){ return esc(w.name)+' '+r1(w.qty); }).join(', ')+'</span></div>'; }).join('')+'</div>'; }).join('');
 }
 // пульс фабрики — плитками темы (те же цифры, что раньше шли строкой)
+// «Не забыли отметить отгрузку?» (владелец 30.11.2026: ПАРТ-8 уехал, а в Прохабе остался «новым», и на него легли наряды).
+// Сервер (opsRoutes.shipAsk): заказ «готово» или сделан на 95 % и 3+ дня без принятых нарядов. «Ещё нет» — неделю не спрашивать (для всех).
+function shipAskStrip(){
+  var list=(BATCHES||[]).filter(function(b){ return b.shipAsk; }); if(!list.length) return '';
+  return list.map(function(b){ var a=b.shipAsk;
+    return '<div class="note warn shipask"><div>🚚 <b>'+esc(b.num)+'</b> · '+esc(b.name)+' — '+(b.status==='готово'?'отмечен «готово»':'готов на '+Math.round(a.pct)+' %')
+      +(a.idle!=null?', принятых нарядов нет '+a.idle+' дн.'+(a.last?' (последний '+esc(a.last.slice(8,10)+'.'+a.last.slice(5,7))+')':''):'')
+      +'. Уже отгрузили? Пока заказ не отмечен отгруженным, на него можно подать наряд.</div>'
+      +'<div class="row"><button class="sm" onclick="shipAskYes(\''+esc(b.id)+'\',\''+esc(b.num)+'\')">🚚 Отгружен…</button><button class="sec sm" onclick="shipAskNo(\''+esc(b.id)+'\')">Ещё нет</button></div></div>'; }).join('');
+}
+function shipAskNo(id){ api({vapi:'shipasknot',batch:id}).then(function(r){ if(!r||!r.ok){ alert((r&&r.error)||'не сохранилось'); return; } load(); }); }
+// отгружен: день отгрузки (по умолчанию сегодня) и сразу закрыть приём нарядов — как сделали с ПАРТ-8
+function shipAskYes(id,num){
+  askDlg('Отгрузка '+num,'<label class="small">Дата отгрузки (пусто — сегодня)<br><input id="saDate" placeholder="дд.мм.гггг" style="width:100%" autocomplete="off"></label>'
+    +'<label class="small" style="display:flex;gap:8px;align-items:center;margin-top:8px"><input type="checkbox" id="saClose" checked> Закрыть приём нарядов сразу (иначе 7 дней принимается работа, сделанная до дня отгрузки)</label>'
+    +'<div class="small muted" style="margin-top:8px">Остаток деталей заказа уйдёт на склад деталей, как при обычной отгрузке.</div>',
+    function(ov, close){ var cl=ov.querySelector('#saClose').checked;
+      api({vapi:'setbstatus',batch:id,status:'отгружено',date:ov.querySelector('#saDate').value}).then(function(r){ if(!r||!r.ok){ var m=document.getElementById('pdaskM'); if(m) m.textContent=(r&&r.error)||'сервер не ответил'; return; }
+        (cl?api({vapi:'latework',batch:id,close:1}):Promise.resolve({ ok:true })).then(function(){ close(); load(); }); }); return false; }, 'Отметить');
+}
 function pulseStrip(){
   var p=PULSE; if(!p) return '';
   var tr = p.trend==='up'?'<span class="up" title="темп растёт">↑</span>':(p.trend==='down'?'<span class="down" title="темп падает">↓</span>':'<span class="muted">→</span>');
@@ -1039,7 +1059,7 @@ function renderList(){
       +'</div>';
   }).join('');
   // каркас: панель действий → плитки пульса → уведомления → группа → карточки
-  app.innerHTML=listToolbar()+recoLine()+pulseStrip()+flowStrip()
+  app.innerHTML=listToolbar()+recoLine()+shipAskStrip()+pulseStrip()+flowStrip()
     +'<div id="auditsum"></div>'
     +'<div class="note"><div>Отсортированы по приоритету: что делать первым — сверху. 🔴 в риске срока — вверху и с красной точкой. Нажмите на заказ — полное управление.</div></div>'
     +'<div class="sect">Заказы на производство</div>'
