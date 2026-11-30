@@ -1136,7 +1136,7 @@
           +(t.done>0?'<div class="cb-hint ok wide">записано '+qtyS(t.done)+' из '+qtyS(t.qty)+' шт'+(t.rate?' · '+money(t.done*t.rate*(t.koef!=null?t.koef:1))+' ₽'+(t.koef!=null&&t.koef!==1?' (коэф. '+numS(t.koef)+')':''):'')+(t.wait?' · ждёт: '+esc(t.wait):'')+' '+undoB+'</div>':'')
           // коэффициент к оплате на сделанное (владелец 30.11.2026): ставится на строки наряда блока — сумма наряда и зарплата пересчитываются
           +(t.done>0&&S.d.can&&S.d.can.approve?'<div class="cb-koef wide"><label for="cbKoef">Коэф. к оплате</label><input id="cbKoef" inputmode="decimal" autocomplete="off" value="'+numS(t.koef!=null?t.koef:1)+'">'
-            +'<button class="sec sm" onclick="twCrewBoard._koef()">Применить</button><span class="cb-hint" id="cbKoefTip">1 — как по расценке; 0,8 — минус 20 %; 0 — не платить</span></div>':'')
+            +'<button class="cb-koefgo" onclick="twCrewBoard._koef()">Применить коэф.</button><span class="cb-hint" id="cbKoefTip">1 — как по расценке; 0,8 — минус 20 %; 0 — не платить</span></div>':'')
           +(t.nack?'<div class="cb-hint bad wide">рабочий не согласен'+(t.nackNote?': «'+esc(t.nackNote)+'»':'')+'. Впишите верное количество и нажмите «Записать» — лишнее уберётся само</div>':'')+'</div>';
     }
     // окно (владелец 29.11.2026: «всё растянуто»): шапка работы → «сделано» одной строкой → поля в две колонки, подпись над полем → кнопки в один ряд
