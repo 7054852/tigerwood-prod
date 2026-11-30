@@ -333,7 +333,7 @@
      линия «сейчас» двигается раз в полминуты, и доска идёт за ней, если экран не трогали полторы минуты (иначе того, кто смотрит план
      на вечер, отбрасывало бы назад). Линия стоит на трети видимой шкалы: немного прошедшего и больше предстоящего. ── */
   var FOLLOW_MS=90000;
-  function nowFrac(sc){ if(!S.d||S.d.date!==S.d.today) return -1; var d=new Date(), m=d.getHours()*60+d.getMinutes(); return (m>sc.from&&m<sc.to)?(m-sc.from)/sc.span:-1; }
+  function nowFrac(sc){ if(!S.d||S.d.date!==S.d.today) return -1; var m=mskNow(); return (m>sc.from&&m<sc.to)?(m-sc.from)/sc.span:-1; }
   function nowLeft(f){ return 'calc(var(--cb-name) + (100% - var(--cb-name)) * '+f.toFixed(4)+')'; }
   function fitBox(){
     var w=$('cbWrap'); if(!w||S.pr||!narrow()) return;
