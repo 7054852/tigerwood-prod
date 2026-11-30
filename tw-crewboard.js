@@ -231,7 +231,8 @@
   // работа текстом: сумма по часам (длина × ставка часа); поле суммы окна блока
   // сколько стоит блок: работа с операцией — шт × расценка, серая (текстом) — её сумма (по часам или поправленная)
   // коэффициент к оплате (владелец 30.11.2026) — тот же «Коэф.» строки наряда: сумма у имени считается с ним
-  function tRub(t){ return t.op?t.qty*t.rate*(t.koef!=null?t.koef:1):(t.sum||0); }
+  // раскрой «за лист» — план по листам (сервер, planRub)
+  function tRub(t){ return t.op?(t.planRub!=null?t.planRub:t.qty*t.rate)*(t.koef!=null?t.koef:1):(t.sum||0); }
   function hourSum(min){ return Math.round(min/60*cfg().hourRate*100)/100; }
   function numS(v){ return String(v).replace('.',','); }
   function sumF(t,ph,off){ return '<label for="cbSum">Сумма, р.</label><input id="cbSum" inputmode="decimal" autocomplete="off" placeholder="'+ph+'" value="'+(t.sum?numS(t.sum):'')+'"'+(off?' disabled':'')+'>'; }
@@ -1176,6 +1177,8 @@
       var rate=function(){ return S.dlg&&S.dlg.ref?S.dlg.ref.rate:t.rate; };
       var upd=function(){ var m=calcDur(num(qi.value),rate()); $('cbDur').textContent='по расчёту '+durS(m)+durWhy(num(qi.value),rate()); if(S.dlg.auto||!t.manual) setEnd(m); };
       qi.addEventListener('input',upd); $('cbDur').textContent='по расчёту '+durS(t.calc)+durWhy(t.qty,t.rate);
+      // раскрой «за лист»: в план идут листы, а не детали (владелец 30.11.2026)
+      if(t.planRub!=null&&t.sheets!=null) $('cbDur').textContent+=' · оплата за лист: ≈ '+numS(t.sheets)+' лист. → в плане '+money(t.planRub)+' ₽';
       $('cbAuto').addEventListener('click',function(){ S.dlg.auto=true; setEnd(calcDur(num(qi.value),rate())); });
       // заменить работу: тот же поиск, что при добавлении; в поле сразу стоит операция — дописать деталь
       var q2=$('cbQ2'), swapList=function(keep){ var d=S.dlg; if(!keep){ d.list=matches(q2.value,f.p); d.sel=-1; }
