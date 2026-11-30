@@ -46,18 +46,37 @@
   function pinchStart(e){
     if(e.touches.length!==2||S.pr||!narrow()||S.dlg) return; lpStop(); mvOff();
     var w=$('cbWrap'), a=e.touches[0], b=e.touches[1]; if(!w||!w.querySelector('.cb')) return;
-    var r=w.getBoundingClientRect(), cx=(a.clientX+b.clientX)/2-r.left, cy=(a.clientY+b.clientY)/2-r.top, z0=S.z||1;
-    S.pz={ d0:Math.hypot(a.clientX-b.clientX,a.clientY-b.clientY)||1, z0:z0, cx:cx, cy:cy, px:(w.scrollLeft+cx)/z0, py:(w.scrollTop+cy)/z0 }; S.actAt=Date.now(); hideTip();
+    var r=w.getBoundingClientRect(), cbr=w.querySelector('.cb').getBoundingClientRect(), cx=(a.clientX+b.clientX)/2-r.left, cy=(a.clientY+b.clientY)/2-r.top, z0=S.z||1;
+    S.pz={ d0:Math.hypot(a.clientX-b.clientX,a.clientY-b.clientY)||1, z0:z0, cx:cx, cy:cy, px:(w.scrollLeft+cx)/z0, py:(w.scrollTop+cy)/z0,
+      sx:w.scrollLeft, sy:w.scrollTop, W:Math.max(w.scrollWidth,cbr.width)/z0, H:cbr.height/z0, cw:w.clientWidth, ch:w.clientHeight, mh:(parseFloat(getComputedStyle(w).maxHeight)||1e6)-(w.offsetHeight-w.clientHeight) }; S.actAt=Date.now(); hideTip();
   }
+  // пока пальцы на экране — только transform: scale (видеокарта, без пересчёта раскладки: CSS zoom на каждое движение
+  // перекладывал всю доску, и жест дёргался — владелец 30.11.2026); пальцы отпустили — один раз ставим настоящий масштаб (zoom)
   function pinchMove(e){
     var g=S.pz; if(!g) return; if(e.touches.length!==2){ pinchEnd(); return; } e.preventDefault();
-    var a=e.touches[0], b=e.touches[1], w=$('cbWrap'), cb=w&&w.querySelector('.cb'); if(!cb) return;
-    var z=Math.max(S.zFit||0.3,Math.min(ZMAX,g.z0*Math.hypot(a.clientX-b.clientX,a.clientY-b.clientY)/g.d0)); S.z=z;
-    cb.style.zoom=Math.abs(z-1)>0.01?z.toFixed(3):'';
-    w.scrollLeft=Math.max(0,g.px*z-g.cx); w.scrollTop=Math.max(0,g.py*z-g.cy); S.lastX=w.scrollLeft; S.lastY=w.scrollTop;
+    var a=e.touches[0], b=e.touches[1];
+    g.z=Math.max(S.zFit||0.3,Math.min(ZMAX,g.z0*Math.hypot(a.clientX-b.clientX,a.clientY-b.clientY)/g.d0));
+    if(g.raf) return;
+    g.raf=(window.requestAnimationFrame||function(f){ return setTimeout(f,16); })(function(){ g.raf=0; if(S.pz!==g) return;
+      var cb=$('cbWrap')&&$('cbWrap').querySelector('.cb'); if(!cb) return;
+      if(!g.on){ g.on=1; cb.style.willChange='transform'; }
+      // точка опоры такая, чтобы картинка жеста совпала с тем, что встанет после отпускания: прокрутка там упрётся в край доски —
+      // здесь та же граница, иначе в конце жеста доска прыгала (на 80 px по высоте)
+      var z=g.z, a=pinchAt(g,z);
+      if(Math.abs(z-g.z0)<1e-4){ cb.style.transform=''; return; }
+      cb.style.transformOrigin=((g.sx-a.x)/(g.z0-z)).toFixed(2)+'px '+((g.sy-a.y)/(g.z0-z)).toFixed(2)+'px';
+      cb.style.transform='scale('+(z/g.z0).toFixed(4)+')'; });
   }
+  // прокрутка окна после жеста: точка между пальцами на месте, но не дальше краёв доски
+  function pinchAt(g,z){ var cl=function(v,mx){ return Math.max(0,Math.min(Math.max(0,mx),v)); };
+    // короткий день: окно доски растёт вместе с ней (до своей предельной высоты) — прокрутки по высоте тогда нет
+    return { x:cl(g.px*z-g.cx,g.W*z-g.cw), y:cl(g.py*z-g.cy,g.H*z-Math.min(g.mh,Math.max(g.ch,g.H*z))) }; }
   function pinchEnd(){
-    if(!S.pz) return; S.pz=null; var z=S.z||1;
+    var g=S.pz; if(!g) return; S.pz=null;
+    var w=$('cbWrap'), cb=w&&w.querySelector('.cb'), z=g.z||g.z0; S.z=z;
+    if(cb){ cb.style.transform=''; cb.style.transformOrigin=''; cb.style.willChange='';
+      cb.style.zoom=Math.abs(z-1)>0.01?z.toFixed(3):'';
+      var at=pinchAt(g,z); w.scrollLeft=at.x; w.scrollTop=at.y; S.lastX=w.scrollLeft; S.lastY=w.scrollTop; }
     store('tw_cb_zoom',Math.abs(z-(S.zFit||1))<0.02?'1':(Math.abs(z-1)<0.02?'0':z.toFixed(3)));
     var fab=S.el.querySelector('.cb-fab'); if(fab) fab.outerHTML=zoomBtn();   // значок лупы: «−» или «＋» по новому масштабу
     stick();
@@ -233,7 +252,8 @@
     var st=stateOf(t), pct=st.pct, left=st.left, over=st.over, g=glyph(st);
     var noted=!free&&!!t.title, so=free?'':shortOp(t.op), ord=t.order?' · '+esc(t.order):'';
     // вторая строка — главное первым (режется с конца): остаток у частичной работы, «+N» у перевыполненной, спор — словами рабочего
-    var s2=free?'':(t.nack?('записано '+qtyS(t.done)+(t.nackNote?', он пишет: «'+esc(t.nackNote)+'»':' — рабочий не согласен')+ord)
+    // «вне плана» — заказ первым и жирным (владелец 30.11.2026: сразу видно, по какой партии сдали — сотрудник мог ошибиться)
+    var s2=free?'':t.unplanned&&!t.nack?((t.order?'<b class="cb-left">'+esc(t.order)+'</b>':'<b class="cb-left">без заказа</b>')+' · '+qtyS(t.done||t.qty)+' шт'):(t.nack?('записано '+qtyS(t.done)+(t.nackNote?', он пишет: «'+esc(t.nackNote)+'»':' — рабочий не согласен')+ord)
       :(st.k==='part'?('<b class="cb-left">ост. '+qtyS(left)+'</b> из '+qtyS(t.qty)+ord)
       :(qtyS(t.qty)+' шт'+(over?' <b class="cb-left">+'+qtyS(over)+'</b>':'')+ord)));
     return '<div class="cb-blk'+col+(free?' free':'')+(h&&h.warn?' warn':'')+(noted?' noted':'')+(pct>=100?' done':(pct?' part':''))+(t.nack?' nack':'')+(t.ov?' ov':'')+(t.unplanned?' unp':'')+(S.mv&&S.mv.id===t.id?' lifted':'')+'" data-id="'+esc(t.id)+'" data-k=""'+esc(lc(t.order+'|'+t.detail))+'"'
@@ -1056,7 +1076,8 @@
     // параллельная работа (владелец 29.11.2026): станок режет сам — блок встаёт полосой над остальными, их не сдвигает и часы человека не занимает
     var fOv='<label class="cb-ck" title="станок работает сам, а человек в это время делает другое: блок встанет полосой над остальными работами, не сдвинет их и не займёт часы человека"><input type="checkbox" id="cbOv"'+(t.ov?' checked':'')+'><span>Параллельно с другой работой<small>станок работает сам — блок не сдвигает остальные</small></span></label>';
     if(t.unplanned) fOv='';   // «вне плана» — уже сданная работа: параллельность ей ни к чему
-    openDlg('edit',head+doneHtml+'<div class="cb-fs">'
+    // «вне плана» — заказ из наряда сразу под названием: по нему видно, не ошибся ли сотрудник
+    openDlg('edit',head+(t.unplanned?'<div class="cb-uord">Заказ в наряде: <b>'+esc(t.order||'без заказа')+'</b><span>не тот заказ — сотрудник ошибся: поправьте строку наряда в «Выработке»</span></div>':'')+doneHtml+'<div class="cb-fs">'
       +(free?('<div class="cb-fl wide"><label for="cbTitle">Что делать</label><textarea id="cbTitle" rows="1">'+esc(t.title)+'</textarea></div>'+fTime
           +(!canDone&&!t.dn?'<div class="cb-fl">'+sumF(t,'по часам')+'<span class="cb-hint" id="cbSumTip"></span></div>':'')+fWho+fOv)
         :('<div class="cb-fl"><label for="cbQty">Количество, шт</label><input id="cbQty" inputmode="decimal" value="'+String(t.qty).replace('.',',')+'"></div>'+fTime
