@@ -287,7 +287,7 @@
     var tag=m.st==='over'?'+'+r0(dl):m.st==='under'?'−'+r0(-dl):m.st==='go'?'ещё '+r0(-dl):'✓';
     return '<div class="cb-sum">'+(n?'':'<span class="k">'+(now?'Сегодня на сейчас':'Итог дня')+'</span>')
       +k('план',r0(m.P)+' ₽','работа в плане на всех по расценкам (серая — по часам)')
-      +'<span class="k cb-mon '+m.st+'" title="сданное нарядами за день на всех, с коэффициентом мастера; разница с планом — '+MON_T[m.st]+'">сделано <b>'+r0(m.F)+(n?'':' ₽')+'</b><em>'+tag+'</em></span>'
+      +'<span class="k cb-mon '+m.st+' '+m.lv+'" title="сданное нарядами за день на всех, с коэффициентом мастера; разница с планом — '+MON_T[m.st]+'">сделано <b>'+r0(m.F)+(n?'':' ₽')+'</b><em>'+tag+'</em></span>'
       +(E>0&&!n?k('из них вне плана',r0(E)+' ₽','сдано нарядами, чего в плане у человека не было, и сверх количества в плане (₽ труда)'):'')
       +(U?k(n?'<i class="cb-nr"></i>':'план без наряда',n?U+' чел':r0(Pu)+' ₽ <i>'+U+' чел</i>',(n?'план без наряда '+r0(Pu)+' ₽: ':'')+'у этих людей в плане работа, а наряда за день нет — сделано или нет, неизвестно'):'')+'</div>';
   }
@@ -305,7 +305,9 @@
   // Будущий день — только план; сегодня — когда наряды уже есть («ещё N» — день идёт); прошедший — «−N» красным / «+N» зелёным / «✓».
   function monOf(P,F,past,started){
     var show=!S.pr&&(past||started), st=!show?'plan':(F>P+0.5?'over':(F>=P-0.5?'ok':(past?'under':'go')));
-    return { P:P, F:F, st:st, show:show };
+    // цвет — по проценту выполнения (владелец 30.11.2026: от красного к зелёному, синий не нужен)
+    var pc=P>0?F/P*100:(F>0?999:0), lv=pc>120?'lv120':pc>=99.5?'lv100':pc>=80?'lv80':pc>=60?'lv60':pc>=40?'lv40':'lv0';
+    return { P:P, F:F, st:st, show:show, lv:show?lv:'', pc:pc };
   }
   function monP(p){ var d=p.day, dd=S.d; if(!d||(p.status==='не вышел'&&!(d.pay>0))) return null;
     var F=d.pay!=null?d.pay:(d.fact||0); return monOf(d.plan||0,F,dd.date<dd.today,dd.date===dd.today&&F>0); }
@@ -319,13 +321,13 @@
       +'. План — работа в плане по расценкам; сделано — всё сданное нарядами за день с коэффициентом мастера, до налогов и премий';
     if(!m.show) return '<span class="cb-mon plan" title="'+esc(t)+'">'+r(m.P)+' ₽</span>';
     var tag=m.st==='over'?'+'+r(dl):m.st==='under'?'−'+r(-dl):m.st==='go'?'ещё '+r(-dl):'✓';
-    return '<span class="cb-mon '+m.st+'" title="'+esc(t)+'"><b>'+r(m.F)+'</b><i>/'+r(m.P)+' ₽</i><em>'+tag+'</em></span>';
+    return '<span class="cb-mon '+m.st+' '+m.lv+'" title="'+esc(t)+(m.P>0?' · '+Math.round(m.pc)+' % плана':'')+'"><b>'+r(m.F)+'</b><i>/'+r(m.P)+' ₽</i><em>'+tag+'</em></span>';
   }
   // полоска под именем — того же цвета: заполнено сделанным; перевыполнил — до конца, а риска показывает, где был план
   function barHtml(m){
     if(!m||!m.show||(!(m.P>0)&&!(m.F>0))) return '';
     var mx=Math.max(m.P,m.F)||1;
-    return '<i class="cb-pg '+m.st+'"><i style="width:'+Math.min(100,m.F/mx*100).toFixed(1)+'%"></i>'+(m.F>m.P&&m.P>0?'<b style="left:'+(m.P/mx*100).toFixed(1)+'%"></b>':'')+'</i>';
+    return '<i class="cb-pg '+m.lv+'"><i style="width:'+Math.min(100,m.F/mx*100).toFixed(1)+'%"></i>'+(m.F>m.P&&m.P>0?'<b style="left:'+(m.P/mx*100).toFixed(1)+'%"></b>':'')+'</i>';
   }
   // работа «вне плана» (владелец 30.11.2026): сдано нарядом, а в плане человека её не было — пунктиром после его работы; не двигается
   function xpTip(e){ return 'вне плана: сдано нарядом, в плане у человека этой работы не было — '+e.op+(e.detail?' · '+e.detail:'')+', '+qtyS(e.qty)+' шт, '+money(e.rub)+' ₽'; }
