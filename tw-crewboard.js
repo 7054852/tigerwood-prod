@@ -236,12 +236,12 @@
     var s2=free?'':(t.nack?('записано '+qtyS(t.done)+(t.nackNote?', он пишет: «'+esc(t.nackNote)+'»':' — рабочий не согласен')+ord)
       :(st.k==='part'?('<b class="cb-left">ост. '+qtyS(left)+'</b> из '+qtyS(t.qty)+ord)
       :(qtyS(t.qty)+' шт'+(over?' <b class="cb-left">+'+qtyS(over)+'</b>':'')+ord)));
-    return '<div class="cb-blk'+col+(free?' free':'')+(h&&h.warn?' warn':'')+(noted?' noted':'')+(pct>=100?' done':(pct?' part':''))+(t.nack?' nack':'')+(t.ov?' ov':'')+(S.mv&&S.mv.id===t.id?' lifted':'')+'" data-id="'+esc(t.id)+'" data-k=""'+esc(lc(t.order+'|'+t.detail))+'"'
+    return '<div class="cb-blk'+col+(free?' free':'')+(h&&h.warn?' warn':'')+(noted?' noted':'')+(pct>=100?' done':(pct?' part':''))+(t.nack?' nack':'')+(t.ov?' ov':'')+(t.unplanned?' unp':'')+(S.mv&&S.mv.id===t.id?' lifted':'')+'" data-id="'+esc(t.id)+'" data-k=""'+esc(lc(t.order+'|'+t.detail))+'"'
       +' style="left:'+l.toFixed(3)+'%;width:'+w.toFixed(3)+'%">'
       // заливка — первым ребёнком: текст и знак лежат поверх неё и не бледнеют
       +(pct?'<i class="cb-fill" style="width:'+(pct>=100?'100%':'min('+pct+'%, calc(100% - 9px))')+'"></i>':'')
       +(free?('<span class="cb-t cb-t2">'+g+esc(t.title)+(t.rub>0||t.sum>0?' <i class="cb-rub">'+qtyS(t.rub>0?t.rub:t.sum)+' р.</i>':'')+'</span>')
-        :('<span class="cb-t"><b>'+g+(S.pr&&S.prCh[t.id]?'<i class="cb-ch k'+S.prCh[t.id].k+'">'+S.prCh[t.id].tag+'</i>':'')+(so!==t.op?'<span class="cb-of">'+esc(t.op)+'</span><span class="cb-os">'+esc(so)+'</span>':esc(t.op))+'</b>'+((t.model||t.detail)?'<i class="cb-sep"> · </i><span class="cb-d">'+esc(t.model||t.detail)+'</span>':'')+'</span>'
+        :('<span class="cb-t">'+(t.unplanned?'<i class="cb-xpi" title="сдано нарядом, в плане не было">вне плана</i>':'')+'<b>'+g+(S.pr&&S.prCh[t.id]?'<i class="cb-ch k'+S.prCh[t.id].k+'">'+S.prCh[t.id].tag+'</i>':'')+(so!==t.op?'<span class="cb-of">'+esc(t.op)+'</span><span class="cb-os">'+esc(so)+'</span>':esc(t.op))+'</b>'+((t.model||t.detail)?'<i class="cb-sep"> · </i><span class="cb-d">'+esc(t.model||t.detail)+'</span>':'')+'</span>'
           // значок примечания — сразу после партии (владелец 22.11.2026: в правом углу блока его плохо видно); строка сжимается, значок — нет
           +'<span class="cb-s"><span class="cb-sx">'+s2+'</span>'+(t.title?'<i class="cb-nb" title="есть примечание">✎</i>':'')+'</span>'
           +(t.title?'<span class="cb-note"><i>✎</i>'+esc(t.title)+'</span>':'')))
@@ -308,7 +308,7 @@
   }
   function rowHtml(p,sc){
     // параллельная работа (станок режет сам) часов человека не занимает: он в это время делает другое; деньги по расценке — считаются
-    var c=cfg(), cap=(c.to-c.from)/60, busy=0, rub=0, hasOv=false; p.tasks.forEach(function(t){ if(t.ov) hasOv=true; else busy+=t.dur; rub+=tRub(t); }); busy=busy/60;
+    var c=cfg(), cap=(c.to-c.from)/60, busy=0, rub=0, hasOv=false; p.tasks.forEach(function(t){ if(t.unplanned) return; if(t.ov) hasOv=true; else busy+=t.dur; rub+=tRub(t); }); busy=busy/60;
     var cls=busy>cap+0.01?' over':(busy>=cap*0.9?' full':'');
     // на листе линии часов — настоящие элементы: фоновая сетка (градиент) в PDF ложится размытыми полосами не на своих местах
     var rp=S.pr?'':repOf(p), nar=narrow();
@@ -326,7 +326,7 @@
   function draw(){
     if(!S.d) return;
     var sc=scale(), c=cfg(), ps=people(), cap=(c.to-c.from)/60, tot=0;
-    var rubAll=0; ps.forEach(function(p){ p.tasks.forEach(function(t){ if(!t.ov) tot+=t.dur; rubAll+=tRub(t); }); });
+    var rubAll=0; ps.forEach(function(p){ p.tasks.forEach(function(t){ if(t.unplanned) return; if(!t.ov) tot+=t.dur; rubAll+=tRub(t); }); });
     var hours=''; for(var h=sc.from;h<sc.to;h+=60) hours+='<span class="cb-h" style="left:'+((h-sc.from)/sc.span*100).toFixed(3)+'%;width:'+(60/sc.span*100).toFixed(3)+'%">'+(Math.floor(h/60)%24)+'</span>';
     var nf=nowFrac(sc), now=nf<0?'':'<i class="cb-now" style="left:'+nowLeft(nf)+'"></i>';
     if(S.pr) printChains();
@@ -347,7 +347,7 @@
       +'<div class="cb-head"><div class="cb-name cb-corner"><b>'+ps.length+' чел</b>'+(noRep.length?'<span class="cb-nrc" title="нет наряда за этот день: '+esc(noRep.join(', '))+'"><i class="cb-nr"></i>'+noRep.length+'</span>':'')+(rubAll>0?'<span class="cb-rub" title="работы в плане по расценкам на всех: '+money(rubAll)+' ₽">'+Math.round(rubAll).toLocaleString('ru-RU')+' ₽</span>':'')+'<span class="cb-ld">'+n1(tot/60)+'<i>/'+n1(ps.length*cap)+' ч</i></span></div>'
       +'<div class="cb-lane cb-hours"><button class="cb-add l" title="добавить час раньше" data-add="l">＋</button>'+hours+'<button class="cb-add r" title="добавить час позже" data-add="r">＋</button></div></div>'
       +ps.map(function(p){ return rowHtml(p,sc); }).join('')+now+'</div>';
-    var bot=zoomBtn()+'<div class="cb-foot"><span class="cb-legend" id="cbLegend">'+legend+'<span class="cb-lg free">текстом</span>'+(ps.some(function(p){ return p.extra&&p.extra.length; })?'<span class="cb-lm"><i class="cb-xpi">вне плана</i>сдано нарядом, в плане не было — нажмите, чтобы посмотреть</span>':'')+(S.d.date<=S.d.today?['no','part','done','nack'].map(function(k){ return (k==='no'&&S.d.date===S.d.today)?'':'<span class="cb-lm">'+glyph({ k:k, pct:40 })+GT[k]+'</span>'; }).join(''):'')+(noRep.length?'<span class="cb-nrc"><i class="cb-nr"></i>нет наряда</span>':'')+(S.pr&&S.prChN?'<span class="cb-chl"><i class="cb-ch k0">А</i><i class="cb-ch k0">А</i> — одинаковый кружок: одна деталь идёт по операциям</span>':'')+'</span><span class="cb-chain" id="cbChain" hidden></span></div>';
+    var bot=zoomBtn()+'<div class="cb-foot"><span class="cb-legend" id="cbLegend">'+legend+'<span class="cb-lg free">текстом</span>'+(ps.some(function(p){ return (p.extra&&p.extra.length)||p.tasks.some(function(t){ return t.unplanned; }); })?'<span class="cb-lm"><i class="cb-xpi">вне плана</i>сдано нарядом, в плане не было — нажмите, чтобы открыть</span>':'')+(S.d.date<=S.d.today?['no','part','done','nack'].map(function(k){ return (k==='no'&&S.d.date===S.d.today)?'':'<span class="cb-lm">'+glyph({ k:k, pct:40 })+GT[k]+'</span>'; }).join(''):'')+(noRep.length?'<span class="cb-nrc"><i class="cb-nr"></i>нет наряда</span>':'')+(S.pr&&S.prChN?'<span class="cb-chl"><i class="cb-ch k0">А</i><i class="cb-ch k0">А</i> — одинаковый кружок: одна деталь идёт по операциям</span>':'')+'</span><span class="cb-chain" id="cbChain" hidden></span></div>';
     // Окно прокрутки доски не пересоздаём (владелец 29.11.2026: после любой правки экран прыгал в начало): меняем только содержимое —
     // браузер сам держит прокрутку. Целиком собираем только в первый раз; сменился вид окна (печать, телефон) — его высота заново.
     var tp=$('cbTop'), bt=$('cbBot');
@@ -611,14 +611,14 @@
   // натянули на другую работу человека — блок станет параллельным (владелец 29.11.2026).
   // ponytail: «натянули» — перекрытие больше шага сетки или от половины блока; на шаг внахлёст — это неточность руки, сосед просто сдвинется
   function parAt(to,id,start,dur){ var tp=person(to), lap=0, c=cfg();
-    if(tp) tp.tasks.forEach(function(x){ if(x.id===id||x.ov) return; lap=Math.max(lap,Math.min(start+dur,x.start+x.dur)-Math.max(start,x.start)); });
+    if(tp) tp.tasks.forEach(function(x){ if(x.id===id||x.ov||x.unplanned) return; lap=Math.max(lap,Math.min(start+dur,x.start+x.dur)-Math.max(start,x.start)); });
     return lap>c.snap||lap>=dur/2; }
   // куда блок встанет на самом деле — тот же расчёт, что у сервера (packRow): блоки строки не пересекаются, кто начался раньше, тот стоит,
   // при равном начале первым — перенесённый; параллельные — своя очередь. push — сколько работ человека сдвинется вправо
   function landing(to,id,start,dur,par){
-    var p=person(to), ts=[], cur=[0,0], res={ start:start, push:0 };
-    if(p) p.tasks.forEach(function(x){ if(x.id!==id) ts.push({ s:x.start, d:x.dur, q:x.ov?1:0 }); });
-    ts.push({ s:start, d:dur, q:par?1:0, me:1 });
+    var p=person(to), ts=[], cur=[0,0,0], res={ start:start, push:0 }, me=taskBy(id), un=!!(me&&me.t.unplanned);
+    if(p) p.tasks.forEach(function(x){ if(x.id!==id) ts.push({ s:x.start, d:x.dur, q:x.ov?1:(x.unplanned?2:0) }); });
+    ts.push({ s:start, d:dur, q:un?2:(par?1:0), me:1 });
     ts.sort(function(a,b){ return a.s-b.s||(b.me?1:0)-(a.me?1:0); });
     ts.forEach(function(x){ var s=Math.max(x.s,cur[x.q]); cur[x.q]=s+x.d; if(x.me) res.start=s; else if(s!==x.s) res.push++; });
     return res;
@@ -692,7 +692,7 @@
     g.start=Math.max(g.sc.from,Math.min(g.sc.to-c.snap,g.s0+dm)); g.el.style.left=((g.start-g.sc.from)/g.sc.span*100)+'%';
     var lanes=S.el.querySelectorAll('.cb-row .cb-lane');
     for(var k=0;k<lanes.length;k++){ var q=lanes[k].getBoundingClientRect(); if(e.clientY>=q.top&&e.clientY<q.bottom){ if(g.el.parentNode!==lanes[k]){ lanes[k].appendChild(g.el); g.to=lanes[k].getAttribute('data-w'); } break; } }
-    dropShow(g.el.parentNode,g.id,g.start,g.dur,parAt(g.to,g.id,g.start,g.dur),e.clientX,e.clientY);
+    dropShow(g.el.parentNode,g.id,g.start,g.dur,!g.task.unplanned&&parAt(g.to,g.id,g.start,g.dur),e.clientX,e.clientY);
   }
   function onUp(e){
     window.removeEventListener('pointermove',onMove); window.removeEventListener('pointerup',onUp);
@@ -720,7 +720,7 @@
       // владелец 29.11.2026: натянули блок на другую работу человека — он становится параллельным (та же галочка, что в окне блока);
       // стянули на свободное время — снова обычным. Создание и растягивание по-прежнему ставят блоки друг за другом.
       var par=parAt(g.to,g.id,g.start,g.dur);
-      if(par!==!!g.task.ov) patch.ov=par;
+      if(!g.task.unplanned&&par!==!!g.task.ov) patch.ov=par;
     }
     remember(); g.el.classList.add('saving');
     send({ vapi:'crewtask', date:S.date, id:g.id, worker:g.from, patch:JSON.stringify(patch) },function(r){ merge(r.rows);
@@ -1047,7 +1047,7 @@
           +(t.nack?'<div class="cb-hint bad wide">рабочий не согласен'+(t.nackNote?': «'+esc(t.nackNote)+'»':'')+'. Впишите верное количество и нажмите «Записать» — лишнее уберётся само</div>':'')+'</div>';
     }
     // окно (владелец 29.11.2026: «всё растянуто»): шапка работы → «сделано» одной строкой → поля в две колонки, подпись над полем → кнопки в один ряд
-    var head=free?'':('<div class="cb-picked"><span class="cb-dot'+colorOf(t.group)+'" id="cbHeadDot"></span><span id="cbHead"><b>'+esc(t.op)+'</b>'+(t.model?' · '+esc(t.model):(t.detail?' · '+esc(t.detail):''))
+    var head=free?'':('<div class="cb-picked">'+(t.unplanned?'<span class="cb-xpi">вне плана</span>':'')+'<span class="cb-dot'+colorOf(t.group)+'" id="cbHeadDot"></span><span id="cbHead"><b>'+esc(t.op)+'</b>'+(t.model?' · '+esc(t.model):(t.detail?' · '+esc(t.detail):''))
         +'<i>'+esc([t.order,t.group,t.rate?String(t.rate).replace('.',',')+' ₽/шт':''].filter(Boolean).join(' · '))+'</i></span>'
         +'<span class="cb-sp"></span><button class="gho sm" id="cbSwapBtn" title="назначили не ту деталь или операцию — выбрать другую, не удаляя блок: время, человек и количество останутся">✎ заменить</button></div>'
         +'<div id="cbSwap" hidden><input id="cbQ2" autocomplete="off" placeholder="деталь, операция, заказ"><div class="cb-list" id="cbList2"></div></div>');
@@ -1055,6 +1055,7 @@
     var fWho='<div class="cb-fl who"><label for="cbwq">Кому</label>'+(pk?pkHtml('cbw','🔎 имя или фамилия',f.p.name):'<select id="cbWho">'+opts+'</select>')+'<span class="cb-hint" id="cbWhoTip"></span></div>';
     // параллельная работа (владелец 29.11.2026): станок режет сам — блок встаёт полосой над остальными, их не сдвигает и часы человека не занимает
     var fOv='<label class="cb-ck" title="станок работает сам, а человек в это время делает другое: блок встанет полосой над остальными работами, не сдвинет их и не займёт часы человека"><input type="checkbox" id="cbOv"'+(t.ov?' checked':'')+'><span>Параллельно с другой работой<small>станок работает сам — блок не сдвигает остальные</small></span></label>';
+    if(t.unplanned) fOv='';   // «вне плана» — уже сданная работа: параллельность ей ни к чему
     openDlg('edit',head+doneHtml+'<div class="cb-fs">'
       +(free?('<div class="cb-fl wide"><label for="cbTitle">Что делать</label><textarea id="cbTitle" rows="1">'+esc(t.title)+'</textarea></div>'+fTime
           +(!canDone&&!t.dn?'<div class="cb-fl">'+sumF(t,'по часам')+'<span class="cb-hint" id="cbSumTip"></span></div>':'')+fWho+fOv)
@@ -1063,8 +1064,9 @@
           +fWho
           +'<div class="cb-fl wide"><label for="cbNote">Примечание</label><textarea id="cbNote" rows="1" placeholder="необязательно: что учесть">'+esc(t.title||'')+'</textarea></div>'+fOv))
       +'</div>'
+      +(t.unplanned?'<div class="cb-hint">Вне плана: сдано нарядом, а в плане человека этой работы не было. Правится как любой блок; в план дня не входит. Поставите ему эту работу в план — блок сольётся с ней. Убрать блок — уберите строку наряда в «Выработке».</div>':'')
       +(h?'<div class="cb-hint'+(h.warn?' warn':'')+'">'+esc(hintText(t,h))+'</div>':'')+(t.done>0&&!canDone?'<div class="cb-hint ok">сдано нарядами: '+qtyS(t.done)+' из '+qtyS(t.qty)+' шт'+(t.rate?' · '+money(t.done*t.rate)+' ₽':'')+'</div>':'')
-      +'<div id="cbErr"></div><div class="dlg-btns cb-eb"><button class="gho sm del" onclick="twCrewBoard._del()">Удалить</button><button class="gho sm" onclick="twCrewBoard._copy()" title="скопировать блок, чтобы вставить его в другом месте: у другого человека, на другое время или в другом дне">⧉<span class="cb-bx"> Копировать</span></button>'+(people().length>1?'<button class="gho sm" id="cbSplitBtn" title="отдать часть работы другому человеку: выберите, кому и сколько штук">✂<span class="cb-bx"> Разделить</span></button>':'')+'<span class="cb-sp"></span>'
+      +'<div id="cbErr"></div><div class="dlg-btns cb-eb">'+(t.unplanned?'':'<button class="gho sm del" onclick="twCrewBoard._del()">Удалить</button>')+'<button class="gho sm" onclick="twCrewBoard._copy()" title="скопировать блок, чтобы вставить его в другом месте: у другого человека, на другое время или в другом дне">⧉<span class="cb-bx"> Копировать</span></button>'+(people().length>1?'<button class="gho sm" id="cbSplitBtn" title="отдать часть работы другому человеку: выберите, кому и сколько штук">✂<span class="cb-bx"> Разделить</span></button>':'')+'<span class="cb-sp"></span>'
       +'<button class="sec" onclick="twCrewBoard._close()">Отмена</button><button onclick="twCrewBoard._save()">Сохранить</button></div>',{ id:id, auto:false, ref:null, list:[], sel:-1 });
     var qi=$('cbQty');
     if(qi){
