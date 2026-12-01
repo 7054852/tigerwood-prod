@@ -225,7 +225,7 @@
     return a.join(' · ');
   }
   // «откуда время»: сумма работы по расценке и темп, которым она делится
-  function durWhy(qty,rate){ var c=cfg(); if(!(qty>0&&rate>0)) return ''; return ' · '+(Math.round(qty*rate*100)/100).toLocaleString('ru-RU')+' ₽ по расценке при '+(Math.round(c.hourRate*c.efficiency*100)/100).toLocaleString('ru-RU')+' ₽/час'; }
+  function durWhy(qty,rate){ var c=cfg(); if(!(qty>0&&rate>0)) return ''; return '<span class="cb-why"> · '+(Math.round(qty*rate*100)/100).toLocaleString('ru-RU')+' ₽ по расценке при '+(Math.round(c.hourRate*c.efficiency*100)/100).toLocaleString('ru-RU')+' ₽/час</span>'; }
   // работа на n человек: доля первого и её длина — то же правило, что на сервере (crewsplit)
   function shareOf(t,n){
     var c=cfg(), free=!t.op, whole=Math.round(t.qty)===t.qty, q=free?0:(whole?Math.floor(t.qty/n)+(t.qty%n>0?1:0):Math.round(t.qty/n*1000)/1000);
@@ -1194,9 +1194,11 @@
           +(t.cut?'<div class="cb-cut wide"><label for="cbMat">Как резали</label><select id="cbMat"></select>'
             +'<span id="cbShW" hidden><label for="cbSh">Листов</label><input id="cbSh" inputmode="decimal" autocomplete="off"></span><div class="cb-hint" id="cbCutTip"></div></div>':'')
           +'<button class="green" id="cbDoneBtn" data-l="'+doneLbl+'" onclick="twCrewBoard._done()">'+doneLbl+'</button>'
-          +(t.done>0?'<div class="cb-hint ok wide">записано '+qtyS(t.done)+' из '+qtyS(t.qty)+' шт'+(t.rate?' · '+money(t.done*t.rate*(t.koef!=null?t.koef:1))+' ₽'+(t.koef!=null&&t.koef!==1?' (коэф. '+numS(t.koef)+')':''):'')+(t.wait?' · ждёт: '+esc(t.wait):'')+' '+undoB+'</div>':'')
+          +(t.done>0?'<div class="cb-hint ok wide">записано '+qtyS(t.done)+' из '+qtyS(t.qty)+' шт'+(t.rate?' · '+money(t.done*t.rate*(t.koef!=null?t.koef:1))+' ₽'+(t.koef!=null&&t.koef!==1?' (коэф. '+numS(t.koef)+')':''):'')+(t.wait?' · ждёт: '+esc(t.wait):'')+' '+undoB
+            // телефон: коэффициент нужен редко — раскрывается по нажатию, окно короче (владелец 01.12.2026)
+            +(S.d.can&&S.d.can.approve?'<button class="gho sm cb-tg" data-open="cbKoefBox">коэф. '+numS(t.koef!=null?t.koef:1)+'</button>':'')+'</div>':'')
           // коэффициент к оплате на сделанное (владелец 30.11.2026): ставится на строки наряда блока — сумма наряда и зарплата пересчитываются
-          +(t.done>0&&S.d.can&&S.d.can.approve?'<div class="cb-koef wide"><label for="cbKoef">Коэф. к оплате</label><input id="cbKoef" inputmode="decimal" autocomplete="off" value="'+numS(t.koef!=null?t.koef:1)+'">'
+          +(t.done>0&&S.d.can&&S.d.can.approve?'<div class="cb-koef wide cb-fold" id="cbKoefBox"><label for="cbKoef">Коэф. к оплате</label><input id="cbKoef" inputmode="decimal" autocomplete="off" value="'+numS(t.koef!=null?t.koef:1)+'">'
             +'<button class="cb-koefgo" onclick="twCrewBoard._koef()">Применить коэф.</button><span class="cb-hint" id="cbKoefTip">1 — как по расценке; 0,8 — минус 20 %; 0 — не платить</span></div>':'')
           +(t.nack?'<div class="cb-hint bad wide">рабочий не согласен'+(t.nackNote?': «'+esc(t.nackNote)+'»':'')+'. Впишите верное количество и нажмите «Записать» — лишнее уберётся само</div>':'')+'</div>';
     }
@@ -1216,24 +1218,25 @@
       +(free?('<div class="cb-fl wide"><label for="cbTitle">Что делать</label><textarea id="cbTitle" rows="1">'+esc(t.title)+'</textarea></div>'+fTime
           +(!canDone&&!t.dn?'<div class="cb-fl">'+sumF(t,'по часам')+'<span class="cb-hint" id="cbSumTip"></span></div>':'')+fWho+fOv)
         :('<div class="cb-fl"><label for="cbQty">Количество, шт</label><input id="cbQty" inputmode="decimal" value="'+String(t.qty).replace('.',',')+'"></div>'+fTime
-          +'<div class="cb-calc"><span id="cbDur"></span><button class="gho sm" id="cbAuto" title="поставить длину по расчёту из количества и расценки">↺ поставить</button></div>'
+          +'<div class="cb-calc"><span id="cbDur"></span><button class="gho sm" id="cbAuto" title="поставить длину по расчёту из количества и расценки">↺ поставить</button>'
+          +(t.title?'':'<button class="gho sm cb-tg" data-open="cbNoteBox">＋ примечание</button>')+'</div>'
           +fWho
-          +'<div class="cb-fl wide"><label for="cbNote">Примечание</label><textarea id="cbNote" rows="1" placeholder="необязательно: что учесть">'+esc(t.title||'')+'</textarea></div>'+fOv))
+          +'<div class="cb-fl wide'+(t.title?'':' cb-fold')+'" id="cbNoteBox"><label for="cbNote">Примечание</label><textarea id="cbNote" rows="1" placeholder="необязательно: что учесть">'+esc(t.title||'')+'</textarea></div>'+fOv))
       +'</div>'
       +(t.unplanned?'<div class="cb-hint">Вне плана: сдано нарядом, а в плане человека этой работы не было. Правится как любой блок; в план дня не входит. Поставите ему эту работу в план — блок сольётся с ней. Убрать блок — уберите строку наряда в «Выработке».</div>':'')
       +(h?'<div class="cb-hint'+(h.warn?' warn':'')+'">'+esc(hintText(t,h))+'</div>':'')+(t.done>0&&!canDone?'<div class="cb-hint ok">сдано нарядами: '+qtyS(t.done)+' из '+qtyS(t.qty)+' шт'+(t.rate?' · '+money(t.done*t.rate)+' ₽':'')+'</div>':'')
       // вставить работу рядом с этой (владелец 01.12.2026): блоки стоят вплотную — на шкале между ними не нажать
-      +(t.unplanned||t.ov?'':'<div class="cb-insb"><span>Вставить работу</span><button class="sec sm" id="cbInsB">← перед этой</button><button class="sec sm" id="cbInsA">после этой →</button></div>')
+      +(t.unplanned||t.ov?'':'<div class="cb-insb"><button class="sec sm" id="cbInsB">＋ работу перед</button><button class="sec sm" id="cbInsA">＋ работу после</button></div>')
       +'<div id="cbErr"></div><div class="dlg-btns cb-eb">'+(t.unplanned?'':'<button class="gho sm del" onclick="twCrewBoard._del()">Удалить</button>')+'<button class="gho sm" onclick="twCrewBoard._copy()" title="скопировать блок, чтобы вставить его в другом месте: у другого человека, на другое время или в другом дне">⧉<span class="cb-bx"> Копировать</span></button>'+(people().length>1?'<button class="gho sm" id="cbSplitBtn" title="отдать часть работы другому человеку: выберите, кому и сколько штук">✂<span class="cb-bx"> Разделить</span></button>':'')+'<span class="cb-sp"></span>'
       +'<button class="sec" onclick="twCrewBoard._close()">Отмена</button><button onclick="twCrewBoard._save()">Сохранить</button></div>',{ id:id, auto:false, ref:null, list:[], sel:-1 });
     var qi=$('cbQty');
     if(qi){
       // расценка — выбранной на замену работы, если её поменяли
       var rate=function(){ return S.dlg&&S.dlg.ref?S.dlg.ref.rate:t.rate; };
-      var upd=function(){ var m=calcDur(num(qi.value),rate()); $('cbDur').textContent='по расчёту '+durS(m)+durWhy(num(qi.value),rate()); if(S.dlg.auto||!t.manual) setEnd(m); };
-      qi.addEventListener('input',upd); $('cbDur').textContent='по расчёту '+durS(t.calc)+durWhy(t.qty,t.rate);
+      var upd=function(){ var m=calcDur(num(qi.value),rate()); $('cbDur').innerHTML='по расчёту '+durS(m)+durWhy(num(qi.value),rate()); if(S.dlg.auto||!t.manual) setEnd(m); };
+      qi.addEventListener('input',upd); $('cbDur').innerHTML='по расчёту '+durS(t.calc)+durWhy(t.qty,t.rate);
       // раскрой «за лист»: в план идут листы, а не детали (владелец 30.11.2026)
-      if(t.planRub!=null&&t.sheets!=null) $('cbDur').textContent+=' · оплата за лист: ≈ '+numS(t.sheets)+' лист. → в плане '+money(t.planRub)+' ₽';
+      if(t.planRub!=null&&t.sheets!=null) $('cbDur').innerHTML+=' · оплата за лист: ≈ '+numS(t.sheets)+' лист. → в плане '+money(t.planRub)+' ₽';
       $('cbAuto').addEventListener('click',function(){ S.dlg.auto=true; setEnd(calcDur(num(qi.value),rate())); });
       // заменить работу: тот же поиск, что при добавлении; в поле сразу стоит операция — дописать деталь
       var q2=$('cbQ2'), swapList=function(keep){ var d=S.dlg; if(!keep){ d.list=matches(q2.value,f.p); d.sel=-1; }
@@ -1258,6 +1261,9 @@
     if(!pk&&$('cbWho')) $('cbWho').addEventListener('change',whoTip);
     // «✂ Разделить» — своё окно со своей кнопкой (владелец 30.11.2026: «не понимаю, для чего две кнопки»)
     if($('cbSplitBtn')) $('cbSplitBtn').addEventListener('click',function(){ openSplit(id); });
+    // свёрнутое на телефоне (коэффициент, примечание) раскрывается по нажатию; на компьютере оно открыто всегда
+    var tg=S.dlg.bg.querySelectorAll('.cb-tg'); for(var gi=0;gi<tg.length;gi++) tg[gi].addEventListener('click',function(e){ e.preventDefault(); var bx=$(this.getAttribute('data-open')); if(!bx) return;
+      bx.classList.add('open'); this.hidden=true; var fi=bx.querySelector('input,textarea'); if(fi){ fi.focus(); if(fi.select) fi.select(); } });
     if($('cbInsB')){ var nmT='«'+(t.op||t.title||'')+'»';
       $('cbInsB').addEventListener('click',function(){ openAdd(f.p.name,t.start,'перед '+nmT); });
       $('cbInsA').addEventListener('click',function(){ openAdd(f.p.name,t.start+t.dur,'после '+nmT); }); }
@@ -1403,18 +1409,20 @@
     var last=null, nIns=0, q1=function(t){ var v=t.op||t.title||''; return '«'+(v.length>28?v.slice(0,27)+'…':v)+'»'; };
     p.tasks.slice().sort(function(a,b){ return a.start-b.start||(a.ov?1:0)-(b.ov?1:0); }).forEach(function(t){
       if(!put&&!t.ov&&t.start>=now){ rows+=nowL; put=true; }
+      // перед уже сделанной работой место вставки не нужно — список короче (владелец 01.12.2026: «не хочется, чтобы был слишком длинный»)
       if(!t.ov&&!t.unplanned){ var at=last?last.start+last.dur:t.start;
-        { nIns++; rows+='<div class="cb-pins" role="button" tabindex="0" data-at="'+at+'" data-ctx="'+esc(last?'между '+q1(last)+' и '+q1(t):'перед '+q1(t))+'" aria-label="вставить задание '+(last?'после '+esc(q1(last)):'перед '+esc(q1(t)))+'">＋ вставить</div>'; }
+        if(stateOf(t).pct<100){ nIns++; rows+='<div class="cb-pins" role="button" tabindex="0" data-at="'+at+'" data-ctx="'+esc(last?'между '+q1(last)+' и '+q1(t):'перед '+q1(t))+'" aria-label="вставить задание '+(last?'после '+esc(q1(last)):'перед '+esc(q1(t)))+'">＋ вставить</div>'; }
         last=t; }
       var st=stateOf(t), on=cur&&cur.id===t.id;
-      rows+='<div class="cb-pt'+(on?' cur':'')+'" data-id="'+esc(t.id)+'"><span class="cb-ptm">'+hm(t.start)+'–'+hm(t.start+t.dur)+'</span><span class="cb-ptg">'+(glyph(st)||(t.group?'<span class="cb-dot'+colorOf(t.group)+'"></span>':''))+'</span>'
-        +'<span class="cb-ptl">'+(on?'<b>идёт сейчас</b> · ':'')+esc(tLabel(t))+'<i>'+[t.ov?'параллельно':'',st.k==='part'?'осталось '+qtyS(st.left)+' из '+qtyS(t.qty):'',st.k==='done'||st.k==='over'?'сделано '+qtyS(t.done):'',t.order].filter(Boolean).map(esc).join(' · ')+'</i></span></div>';
+      // владелец 01.12.2026: «не вмещается всё описание» — время ушло из отдельной колонки в мелкую строку, названию — вся ширина
+      rows+='<div class="cb-pt'+(on?' cur':'')+'" data-id="'+esc(t.id)+'"><span class="cb-ptg">'+(glyph(st)||(t.group?'<span class="cb-dot'+colorOf(t.group)+'"></span>':''))+'</span>'
+        +'<span class="cb-ptl">'+(t.op?'<b>'+esc(t.op)+'</b>'+esc(((t.model||t.detail)?' · '+(t.model||t.detail):'')+(t.qty?' · '+qtyS(t.qty)+'\u00a0шт':'')):esc(t.title))+'<i>'+[hm(t.start)+'–'+hm(t.start+t.dur),on?'идёт сейчас':'',t.ov?'параллельно':'',st.k==='part'?'осталось '+qtyS(st.left)+' из '+qtyS(t.qty):'',st.k==='done'||st.k==='over'?(t.op?'сделано '+qtyS(t.done):'сделано'):'',t.order].filter(Boolean).map(esc).join(' · ')+'</i></span></div>';
     });
     if(!put&&now<c.to+240&&p.tasks.length) rows+=nowL;
     var sh=[['день','☀️ 1-я'],['2 смена','🌇 2-я'],['ночь','🌙 ночь']].map(function(x){ return '<button class="chip'+(p.shift===x[0]?' on':'')+'" onclick="twCrewBoard._shift(\''+x[0]+'\')">'+x[1]+'</button>'; }).join('');
     openDlg('person','<div class="cb-dh"><b>'+esc(nm2(name))+'</b>'+(p.home?' · '+esc(p.home):'')+'</div><div class="cb-when">'+sh+'</div>'
       +'<div class="cb-plist">'+(rows||'<div class="muted cb-li0">заданий на этот день нет</div>')+'</div>'
-      +(p.tasks.length?'<div class="cb-hint">занят до <b>'+hm(end)+'</b> · смена до '+hm(c.to)+(end>c.to?' · <span class="err">не влезает на '+durS(end-c.to)+'</span>':'')+(nIns?' · «＋ вставить» между работами ставит задание в это место, остальные сдвигаются':'')+'</div>':'')
+      +(p.tasks.length?'<div class="cb-hint">занят до <b>'+hm(end)+'</b> · смена до '+hm(c.to)+(end>c.to?' · <span class="err">не влезает на '+durS(end-c.to)+'</span>':'')+'</div>':'')
       +'<button class="big block" onclick="twCrewBoard._new()">＋ Новое задание</button>'
       +'<div class="dlg-btns"><button class="sec sm" onclick="twCrewBoard._sendOne()">📨 '+(p.sent?'Отправить заново':'Отправить задание')+'</button><span class="cb-sp"></span><button class="gho sm del" id="cbRm" onclick="twCrewBoard._remove()">Убрать с доски</button></div><div id="cbErr"></div>',{ name:name, sure:false });
     var li=S.dlg.bg.querySelectorAll('.cb-pt'); for(var i=0;i<li.length;i++) li[i].addEventListener('click',function(){ openEdit(this.getAttribute('data-id')); });
