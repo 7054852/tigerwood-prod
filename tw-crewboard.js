@@ -667,7 +667,9 @@
   function minAt(lane,x,sc){ var r=lane.getBoundingClientRect(), c=cfg(); return Math.round((sc.from+(x-r.left)/r.width*sc.span)/c.snap)*c.snap; }
   // натянули на другую работу человека — блок станет параллельным (владелец 29.11.2026).
   // ponytail: «натянули» — перекрытие больше шага сетки или от половины блока; на шаг внахлёст — это неточность руки, сосед просто сдвинется
-  function parAt(to,id,start,dur){ var tp=person(to), lap=0, c=cfg();
+  // владелец 01.12.2026: параллельным бывает только раскрой на ЧПУ (станок режет сам) — любой другой блок встаёт в общую очередь и сдвигает соседей
+  function parAt(to,id,start,dur){ var tp=person(to), lap=0, c=cfg(), me=taskBy(id);
+    if(!me||!me.t.cnc) return false;
     if(tp) tp.tasks.forEach(function(x){ if(x.id===id||x.ov||x.unplanned) return; lap=Math.max(lap,Math.min(start+dur,x.start+x.dur)-Math.max(start,x.start)); });
     return lap>c.snap||lap>=dur/2; }
   // куда блок встанет на самом деле — тот же расчёт, что у сервера (packRow): блоки строки не пересекаются, кто начался раньше, тот стоит,
@@ -879,18 +881,20 @@
     out.sort(function(a,b){ return (a.left>0?0:1)-(b.left>0?0:1) || (a.group===home?0:1)-(b.group===home?0:1) || (b.avail>0?1:0)-(a.avail>0?1:0) || b.avail*b.rate-a.avail*a.rate; });
     return out.slice(0,14);
   }
-  function openAdd(name,start){
+  // start задан — место выбрано: щелчок по пустому месту строки, «＋» между работами в дне человека, «перед / после» в окне блока
+  // (ctx — словами, куда: «между … и …»); соседей раздвигает сервер (packRow). Без start — «когда» кнопками (whenOpts, techOpt).
+  function openAdd(name,start,ctx){
     var p=person(name); if(!p) return;
-    var opts=start==null?whenOpts(p):[], o0=opts[0]||null;
+    var opts=start==null?whenOpts(p):[], o0=opts[0]||(start!=null?{ k:'at', at:start, ctx:ctx||'' }:null);
     openDlg('add','<div class="cb-dh"><b>'+(start==null?'Новое задание · ':'')+esc(shortName(name))+'</b>'+(start!=null?' · с '+hm(start):'')+'</div>'
-      +(opts.length?'<div class="cb-when" id="cbWhen">'+opts.map(function(o){ return '<button class="chip'+(o===o0?' on':'')+'" data-k="'+o.k+'">'+o.l+' · '+hm(o.at)+'</button>'; }).join('')+'</div><div id="cbCut"></div><div class="cb-hint" id="cbWhenTip"></div>':'')
+      +(opts.length?'<div class="cb-when" id="cbWhen"></div>':'')+'<div id="cbCut"></div><div class="cb-hint" id="cbWhenTip"></div>'
       +'<input id="cbQ" type="search" autocomplete="off" placeholder="🔎 деталь, операция, заказ — или текст задания">'
       +'<div class="cb-list" id="cbList"></div><div id="cbPick"></div><div class="cb-hint" id="cbTip">'+addTip()+'</div><div id="cbErr"></div>',
-      { name:name, start:start, sel:-1, list:[], pick:null, opts:opts, opt:o0, fam:null, bag:[] });
+      { name:name, start:start, sel:-1, list:[], pick:null, opts:opts, base:opts, opt:o0, fam:null, bag:[] });
     var q=$('cbQ'); if(!narrow()) q.focus();   // телефон: сначала квадратики операций, клавиатура закрыла бы их
     var wb=$('cbWhen'); if(wb) wb.addEventListener('click',function(e){ var b=closest(e.target,'chip'); if(!b) return; var d=S.dlg, k=b.getAttribute('data-k');
-      d.opt=d.opts.filter(function(o){ return o.k===k; })[0]; var bs=wb.querySelectorAll('.chip'); for(var i=0;i<bs.length;i++) bs[i].classList.toggle('on',bs[i]===b); whenDraw(); });
-    whenDraw();
+      d.opt=d.opts.filter(function(o){ return o.k===k; })[0]; d.optT=true; whenChips(); whenDraw(); });
+    whenChips(); whenDraw();
     q.addEventListener('input',function(){ S.dlg.sel=-1; S.dlg.pick=null; dlgList(); });
     q.addEventListener('keydown',function(e){
       var d=S.dlg; if(!d) return;
@@ -933,6 +937,7 @@
   function bagOrder(bag){ return bag.map(function(x,i){ return { x:x, i:i }; }).sort(function(a,b){ return (a.x.r.rank-b.x.r.rank)||(a.i-b.i); }).map(function(o){ return o.x; }); }
   function bagDraw(){
     var d=S.dlg, el=$('cbPick'); if(!d||!el) return;
+    techSync();
     if(!d.bag.length){ el.innerHTML=''; $('cbTip').innerHTML=addTip(); d.dur=0; whenDraw(); return; }
     var list=bagOrder(d.bag), tot=0;
     el.innerHTML='<div class="cb-bag"><div class="cb-bagh"><b>Выбрано: '+list.length+'</b><span>встанут подряд в таком порядке</span></div>'
@@ -969,6 +974,7 @@
   // несколько работ подряд: первая — с места, куда нажали (или «когда» на телефоне), каждая следующая — сразу после предыдущей
   function createMany(name,list){
     var d=S.dlg, o=d&&d.opt, at=d?d.start:null, i=0, made=0, who=shortName(name);
+    if(at==null&&o&&o.k==='tech') at=o.at;
     if(d&&d.busy) return; if(d) d.busy=true;
     closeDlg(); remember();
     (function next(){
@@ -980,7 +986,7 @@
         function(e){ say('Поставлено '+made+' из '+list.length+': «'+esc(r.op)+'» — '+esc(e),1); load(true); });
     })();
   }
-  function back(){ var d=S.dlg; if(!d) return; d.pick=null; d.bag=[]; d.dur=0; whenDraw(); $('cbPick').innerHTML=''; $('cbTip').innerHTML=addTip(); dlgList(); $('cbQ').focus(); }
+  function back(){ var d=S.dlg; if(!d) return; d.pick=null; d.bag=[]; d.dur=0; techSync(); whenDraw(); $('cbPick').innerHTML=''; $('cbTip').innerHTML=addTip(); dlgList(); $('cbQ').focus(); }
   function addPicked(qty){
     var d=S.dlg, r=d&&d.pick; if(!r) return;
     var q=qty!=null?qty:num($('cbQty').value); if(!(q>0)){ dlgErr('Укажите количество'); return; }
@@ -992,12 +998,15 @@
   // «когда» (без времени): after/now — сервер ставит по минскому времени; now прерывает текущую: сначала сделанное по ней — в наряд
   // (владелец 29.11.2026: бригадир принимает по количеству, рабочий сразу видит заработок), остаток встаёт после нового
   function create(name,patch){
-    var d=S.dlg, o=d&&d.opt, cutN=null, cur=o&&o.k==='now'?o.cur:null;
-    if(patch.start==null){ delete patch.start; if(o&&o.k!=='end') patch.at=o.k; }
+    var d=S.dlg, o=d&&d.opt, cutN=null, cur=o&&o.k==='now'?o.cur:null, ins=null;
+    if(patch.start==null){ delete patch.start; if(o&&o.k==='tech') patch.start=o.at; else if(o&&o.k!=='end') patch.at=o.k; }
+    // вставили между работами — сказать, куда встало и сколько сдвинулось (тот же расчёт, что у сервера)
+    if(patch.start!=null&&o&&(o.k==='tech'||o.k==='at')){ ins=landing(name,'',patch.start,patch.op?calcDur(patch.qty,patch.rate):60,false); if(!ins.push) ins=null; }
     if(cur){ patch.cut=cur.id; var ci=$('cbCutN'); if(ci&&String(ci.value).trim()!==''){ cutN=num(ci.value); if(!(cutN>=0)){ dlgErr('Сколько сделано — число'); return; } } }
     if(d&&d.busy) return; if(d) d.busy=true;
     closeDlg(); remember();
     var who=shortName(name), go=function(){ send({ vapi:'crewtask', date:S.date, worker:name, patch:JSON.stringify(patch) },function(r){ merge(r.rows);
+      if(ins) say('＋ '+esc(who)+': встало в '+hm(ins.start)+(o.k==='tech'?' по техпорядку':'')+', работ сдвинулось: '+ins.push+' · «↶» вернёт');
       if(patch.at) say((cur?'⚡ '+esc(who)+': новое задание сейчас, «'+esc(tLabel(cur))+'» продолжится после него':'＋ '+esc(who)+': задание поставлено, несделанное сдвинулось')+(isToday()?' · рабочему придёт сообщение, если задание дня ему уже отправляли':'')); }); };
     if(cur&&cutN>0&&cutN!==cur.done) send({ vapi:'crewdone', date:S.date, id:cur.id, total:String(cutN) },function(r){ merge(r.rows); go(); },function(e){ say('Не записал сделанное по текущей: '+esc(e)+' — новое задание не поставлено',1); });
     else go();
@@ -1018,6 +1027,36 @@
     if(!out.length||out[0].at<end) out.push({ k:'end', l:'в конец', at:end });
     return out;
   }
+  function whenChips(){ var d=S.dlg, wb=$('cbWhen'); if(!d||!wb) return;
+    wb.innerHTML=d.opts.map(function(o){ return '<button class="chip'+(o===d.opt?' on':'')+'" data-k="'+o.k+'">'+o.l+' · '+hm(o.at)+'</button>'; }).join(''); }
+  // «по порядку» (владелец 01.12.2026: вклинить операцию между двумя другими без выбора места): у человека уже стоят другие операции
+  // этой же детали — новая встаёт по техпорядку: сразу после предыдущей операции, а если её нет — перед следующей. Сегодня — не раньше,
+  // чем кончится идущая сейчас работа. Совпало с «в конец» или с «после текущей» — отдельной кнопки нет.
+  // ponytail: место считается по первой из выбранных работ, остальные встают следом; каждой своё место — когда понадобится
+  function sameItem(a,b){ return a.order===b.order&&a.level===b.level&&(a.level==='изделие'?lc(a.model)===lc(b.model)&&lc(a.eq)===lc(b.eq):lc(a.detail)===lc(b.detail)); }
+  function techOpt(p,r,base){
+    if(!p||!r||r.fin!=null) return null;
+    // встаёт после ВСЕХ более ранних операций детали (pe — когда кончится последняя из них), в подписи — ближайшая по техпорядку (prev);
+    // параллельный блок (раскрой на ЧПУ) — тоже шаг цепочки
+    var prev=null, next=null, pr=-1, pe=0;
+    p.tasks.forEach(function(t){ if(t.unplanned) return; var x=refOf(t); if(!x||!sameItem(x,r)) return;
+      if(x.rank<r.rank){ pe=Math.max(pe,t.start+t.dur); if(x.rank>pr||(x.rank===pr&&t.start>prev.start)){ pr=x.rank; prev=t; } }
+      else if(x.rank>r.rank){ if(!next||t.start<next.start) next=t; } });
+    if(!prev&&!next) return null;
+    var at=prev?pe:next.start, fl=base.filter(function(o){ return o.k==='after'; })[0];
+    if(fl&&at<fl.at) at=fl.at;
+    if(next&&next.start<at) next=null;   // следующая операция уже идёт или стоит раньше — «перед ней» не получится
+    if(!prev&&!next) return null;
+    if(base.some(function(o){ return o.at===at; })) return null;
+    return { k:'tech', l:'по порядку', at:at, prev:prev, next:next };
+  }
+  function techSync(){
+    var d=S.dlg; if(!d||d.kind!=='add'||d.start!=null||!d.base||!d.base.length) return;
+    var t=d.bag.length?techOpt(person(d.name),bagOrder(d.bag)[0].r,d.base):null, had=!!(d.opt&&d.opt.k==='tech');
+    d.opts=t?[t].concat(d.base):d.base;
+    if(t&&(had||!d.optT)) d.opt=t; else if(had) d.opt=d.base[0];
+    whenChips();
+  }
   function whenDraw(){
     var d=S.dlg; if(!d||d.kind!=='add'||!d.opt) return; var o=d.opt, p=person(d.name), c=cfg(), box=$('cbCut'), tip=$('cbWhenTip'); if(!p||!tip) return;
     if(box&&box.getAttribute('data-k')!==o.k){ box.setAttribute('data-k',o.k); var cur=o.cur;
@@ -1027,6 +1066,13 @@
           +'<input id="cbCutN" inputmode="decimal" autocomplete="off" value="'+(cur.done?String(cur.done).replace('.',','):'')+'"><button class="sec" data-st="1" aria-label="больше">＋</button></span>'
           +'<div class="cb-hint wide">запишется ему в наряд — заработок он увидит сразу; остаток встанет после нового задания</div></div>';
       var st=box.querySelectorAll('.cb-step button'); for(var i=0;i<st.length;i++) st[i].addEventListener('click',function(){ var e=$('cbCutN'), v=num(e.value); e.value=String(Math.max(0,r2((v>0?v:0)+(+this.getAttribute('data-st'))))).replace('.',','); }); }
+    if(o.k==='at'||o.k==='tech'){
+      var L=landing(d.name,'',o.at,d.dur||c.snap,false), e2=L.push?busyTo(p)+(d.dur||0):Math.max(busyTo(p),L.start+(d.dur||0));
+      var why=o.k==='tech'?' — по техпорядку: '+[o.prev?'после «'+esc(o.prev.op)+'»':'',o.next?'перед «'+esc(o.next.op)+'»':''].filter(Boolean).join(' и '):(o.ctx?' — '+esc(o.ctx):'');
+      tip.innerHTML=(why||L.push||L.start!==o.at?'встанет в <b>'+hm(L.start)+'</b>'+why+(L.push?' · сдвинется работ: '+L.push:''):'')
+        +(d.dur&&e2>c.to?' · <span class="err">день кончится в '+hm(e2)+' — на '+durS(e2-c.to)+' позже смены</span>':'');
+      return;
+    }
     var after=mainTasks(p).filter(function(t){ return t.start>=o.at&&stateOf(t).pct<100; }).length+(o.k==='now'?1:0), end=Math.max(busyTo(p),o.at)+(d.dur||0);
     tip.innerHTML='встанет в <b>'+hm(o.at)+'</b>'+(o.k!=='end'&&after?' · сдвинется работ: '+after:'')+(d.dur&&end>c.to?' · <span class="err">день кончится в '+hm(end)+' — на '+durS(end-c.to)+' позже смены</span>':'');
   }
@@ -1164,7 +1210,8 @@
     var fWho='<div class="cb-fl who"><label for="cbwq">Кому</label>'+(pk?pkHtml('cbw','🔎 имя или фамилия',f.p.name):'<select id="cbWho">'+opts+'</select>')+'<span class="cb-hint" id="cbWhoTip"></span></div>';
     // параллельная работа (владелец 29.11.2026): станок режет сам — блок встаёт полосой над остальными, их не сдвигает и часы человека не занимает
     var fOv='<label class="cb-ck" title="станок работает сам, а человек в это время делает другое: блок встанет полосой над остальными работами, не сдвинет их и не займёт часы человека"><input type="checkbox" id="cbOv"'+(t.ov?' checked':'')+'><span>Параллельно с другой работой<small>станок работает сам — блок не сдвигает остальные</small></span></label>';
-    if(t.unplanned) fOv='';   // «вне плана» — уже сданная работа: параллельность ей ни к чему
+    // «вне плана» — уже сданная работа: параллельность ей ни к чему; остальным работам она не положена — только раскрою на ЧПУ (владелец 01.12.2026)
+    if(t.unplanned||!t.cnc) fOv='';
     // «вне плана» — заказ из наряда сразу под названием: по нему видно, не ошибся ли сотрудник
     openDlg('edit',head+(t.unplanned?'<div class="cb-uord">Заказ в наряде: <b>'+esc(t.order||'без заказа')+'</b><span>не тот заказ — сотрудник ошибся: поправьте строку наряда в «Выработке»</span></div>':'')+doneHtml+'<div class="cb-fs">'
       +(free?('<div class="cb-fl wide"><label for="cbTitle">Что делать</label><textarea id="cbTitle" rows="1">'+esc(t.title)+'</textarea></div>'+fTime
@@ -1176,6 +1223,8 @@
       +'</div>'
       +(t.unplanned?'<div class="cb-hint">Вне плана: сдано нарядом, а в плане человека этой работы не было. Правится как любой блок; в план дня не входит. Поставите ему эту работу в план — блок сольётся с ней. Убрать блок — уберите строку наряда в «Выработке».</div>':'')
       +(h?'<div class="cb-hint'+(h.warn?' warn':'')+'">'+esc(hintText(t,h))+'</div>':'')+(t.done>0&&!canDone?'<div class="cb-hint ok">сдано нарядами: '+qtyS(t.done)+' из '+qtyS(t.qty)+' шт'+(t.rate?' · '+money(t.done*t.rate)+' ₽':'')+'</div>':'')
+      // вставить работу рядом с этой (владелец 01.12.2026): блоки стоят вплотную — на шкале между ними не нажать
+      +(t.unplanned||t.ov?'':'<div class="cb-insb"><span>Вставить работу</span><button class="sec sm" id="cbInsB">← перед этой</button><button class="sec sm" id="cbInsA">после этой →</button></div>')
       +'<div id="cbErr"></div><div class="dlg-btns cb-eb">'+(t.unplanned?'':'<button class="gho sm del" onclick="twCrewBoard._del()">Удалить</button>')+'<button class="gho sm" onclick="twCrewBoard._copy()" title="скопировать блок, чтобы вставить его в другом месте: у другого человека, на другое время или в другом дне">⧉<span class="cb-bx"> Копировать</span></button>'+(people().length>1?'<button class="gho sm" id="cbSplitBtn" title="отдать часть работы другому человеку: выберите, кому и сколько штук">✂<span class="cb-bx"> Разделить</span></button>':'')+'<span class="cb-sp"></span>'
       +'<button class="sec" onclick="twCrewBoard._close()">Отмена</button><button onclick="twCrewBoard._save()">Сохранить</button></div>',{ id:id, auto:false, ref:null, list:[], sel:-1 });
     var qi=$('cbQty');
@@ -1210,6 +1259,9 @@
     if(!pk&&$('cbWho')) $('cbWho').addEventListener('change',whoTip);
     // «✂ Разделить» — своё окно со своей кнопкой (владелец 30.11.2026: «не понимаю, для чего две кнопки»)
     if($('cbSplitBtn')) $('cbSplitBtn').addEventListener('click',function(){ openSplit(id); });
+    if($('cbInsB')){ var nmT='«'+(t.op||t.title||'')+'»';
+      $('cbInsB').addEventListener('click',function(){ openAdd(f.p.name,t.start,'перед '+nmT); });
+      $('cbInsA').addEventListener('click',function(){ openAdd(f.p.name,t.start+t.dur,'после '+nmT); }); }
     // Enter в поле поиска выбирает человека из списка, а не сохраняет окно
     S.dlg.bg.addEventListener('keydown',function(e){ if(e.key==='Enter'&&e.target.tagName!=='BUTTON'&&!(e.target.closest&&e.target.closest('.pick'))){ e.preventDefault(); if(e.target.id==='cbDone'||e.target.id==='cbSum'||e.target.id==='cbSh') doneSend(); else saveEdit(); } });
     if($('cbNote')) grow($('cbNote'));
@@ -1346,8 +1398,14 @@
     // день человека списком (владелец 29.11.2026, телефон бригадира): по порядку, линия «сейчас» по Минску, нажал работу — её окно
     var p=person(name); if(!p) return; var c=cfg(), today=isToday(), now=mskNow(), cur=running(p), put=!today, rows='', end=busyTo(p);
     var nowL='<div class="cb-pnow">'+hm(now)+' — сейчас</div>';
+    // «＋» между работами (владелец 01.12.2026: вклинить операцию между двумя другими): нажал — выбор работы, место уже задано, соседи раздвинутся.
+    // Сегодня — только там, где время ещё не прошло: в прошлое и в идущую работу ставят кнопки «после текущей» и «срочно» в «＋ Новое задание»
+    var last=null, nIns=0, q1=function(t){ var v=t.op||t.title||''; return '«'+(v.length>28?v.slice(0,27)+'…':v)+'»'; };
     p.tasks.slice().sort(function(a,b){ return a.start-b.start||(a.ov?1:0)-(b.ov?1:0); }).forEach(function(t){
       if(!put&&!t.ov&&t.start>=now){ rows+=nowL; put=true; }
+      if(!t.ov&&!t.unplanned){ var at=last?last.start+last.dur:t.start;
+        if(!(today&&at<now)){ nIns++; rows+='<div class="cb-pins" role="button" tabindex="0" data-at="'+at+'" data-ctx="'+esc(last?'между '+q1(last)+' и '+q1(t):'перед '+q1(t))+'" aria-label="вставить задание '+(last?'после '+esc(q1(last)):'перед '+esc(q1(t)))+'">＋</div>'; }
+        last=t; }
       var st=stateOf(t), on=cur&&cur.id===t.id;
       rows+='<div class="cb-pt'+(on?' cur':'')+'" data-id="'+esc(t.id)+'"><span class="cb-ptm">'+hm(t.start)+'–'+hm(t.start+t.dur)+'</span><span class="cb-ptg">'+(glyph(st)||(t.group?'<span class="cb-dot'+colorOf(t.group)+'"></span>':''))+'</span>'
         +'<span class="cb-ptl">'+(on?'<b>идёт сейчас</b> · ':'')+esc(tLabel(t))+'<i>'+[t.ov?'параллельно':'',st.k==='part'?'осталось '+qtyS(st.left)+' из '+qtyS(t.qty):'',st.k==='done'||st.k==='over'?'сделано '+qtyS(t.done):'',t.order].filter(Boolean).map(esc).join(' · ')+'</i></span></div>';
@@ -1356,10 +1414,12 @@
     var sh=[['день','☀️ 1-я'],['2 смена','🌇 2-я'],['ночь','🌙 ночь']].map(function(x){ return '<button class="chip'+(p.shift===x[0]?' on':'')+'" onclick="twCrewBoard._shift(\''+x[0]+'\')">'+x[1]+'</button>'; }).join('');
     openDlg('person','<div class="cb-dh"><b>'+esc(nm2(name))+'</b>'+(p.home?' · '+esc(p.home):'')+'</div><div class="cb-when">'+sh+'</div>'
       +'<div class="cb-plist">'+(rows||'<div class="muted cb-li0">заданий на этот день нет</div>')+'</div>'
-      +(p.tasks.length?'<div class="cb-hint">занят до <b>'+hm(end)+'</b> · смена до '+hm(c.to)+(end>c.to?' · <span class="err">не влезает на '+durS(end-c.to)+'</span>':'')+'</div>':'')
+      +(p.tasks.length?'<div class="cb-hint">занят до <b>'+hm(end)+'</b> · смена до '+hm(c.to)+(end>c.to?' · <span class="err">не влезает на '+durS(end-c.to)+'</span>':'')+(nIns?' · «＋» между работами — вставить задание туда, остальные сдвинутся':'')+'</div>':'')
       +'<button class="big block" onclick="twCrewBoard._new()">＋ Новое задание</button>'
       +'<div class="dlg-btns"><button class="sec sm" onclick="twCrewBoard._sendOne()">📨 '+(p.sent?'Отправить заново':'Отправить задание')+'</button><span class="cb-sp"></span><button class="gho sm del" id="cbRm" onclick="twCrewBoard._remove()">Убрать с доски</button></div><div id="cbErr"></div>',{ name:name, sure:false });
     var li=S.dlg.bg.querySelectorAll('.cb-pt'); for(var i=0;i<li.length;i++) li[i].addEventListener('click',function(){ openEdit(this.getAttribute('data-id')); });
+    var pi=S.dlg.bg.querySelectorAll('.cb-pins'), insGo=function(){ openAdd(name,+this.getAttribute('data-at'),this.getAttribute('data-ctx')); };
+    for(var k=0;k<pi.length;k++){ pi[k].addEventListener('click',insGo); pi[k].addEventListener('keydown',function(e){ if(e.key==='Enter'||e.key===' '){ e.preventDefault(); insGo.call(this); } }); }
   }
   function setShift(v){ var d=S.dlg; if(!d) return; var n=d.name; closeDlg(); send({ vapi:'planset', date:ruD(S.date), worker:n, patch:JSON.stringify({ shift:v }) },function(){ load(true); }); }
   function removePerson(){
