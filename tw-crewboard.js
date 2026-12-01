@@ -33,22 +33,24 @@
   // лупа на телефоне: «−» — весь день на экране, «＋» — обратно к шести часам. Владелец 30.11.2026: лупа только отдаляет то, что на экране
   // (масштаб всей доски), «Кратко / Подробно» она не трогает — раньше «−» включала компактный вид, и два переключателя спорили
   // масштаб помнится в этом браузере: '0' (или нет) — обычный, '1' — весь день на экране, число — свой масштаб после жеста двумя пальцами
-  var ZMAX=2;
-  function zoomVal(){ var v=store('tw_cb_zoom'); return v==='1'?'fit':(+v>0?+v:1); }
+  // лёжа (владелец 01.12.2026: «в горизонтальном положении не работает жест масштаба») — тот же жест: весь день и так на экране,
+  // поэтому там только крупнее (до двукратного) и обратно; масштаб лёжа помнится отдельно от вертикального
+  var ZMAX=2, touchy=function(){ return narrow()||low(); }, zKey=function(){ return narrow()?'tw_cb_zoom':'tw_cb_zoomL'; };
+  function zoomVal(){ var v=store(zKey()); return v==='1'?'fit':(+v>0?+v:1); }
   function isZoom(){ return narrow()&&(S.z||1)<0.99; }
   function zoom(){ store('tw_cb_zoom',(S.z||1)<0.99||(S.z||1)>1.01?'0':'1'); draw(); follow(true); }
   // масштаб — CSS zoom на всю доску: шрифты, строки и блоки мельчают вместе, раскладка (переносы, высоты строк) та же, что без лупы
   function applyZoom(){
     var w=$('cbWrap'), cb=w&&w.querySelector('.cb'); S.z=1; if(!cb) return; cb.style.zoom='';
-    if(S.pr||!narrow()) return;
-    S.zFit=Math.min(1,(w.clientWidth-2)/cb.offsetWidth);
+    if(S.pr||!touchy()) return;
+    S.zFit=Math.min(1,(w.clientWidth-2)/cb.offsetWidth); if(!narrow()) S.zFit=1;
     var v=zoomVal(); S.z=v==='fit'?S.zFit:Math.max(S.zFit,Math.min(ZMAX,v));
     if(Math.abs(S.z-1)>0.01) cb.style.zoom=S.z.toFixed(3);
   }
   // жест двумя пальцами (владелец 30.11.2026): развёл — крупнее, свёл — мельче, от «весь день на экране» до двукратного;
   // точка между пальцами остаётся на месте. Браузеру масштаб страницы на доске не отдаём (touch-action в теме)
   function pinchStart(e){
-    if(e.touches.length!==2||S.pr||!narrow()||S.dlg) return; lpStop(); mvOff();
+    if(e.touches.length!==2||S.pr||!touchy()||S.dlg) return; lpStop(); mvOff();
     var w=$('cbWrap'), a=e.touches[0], b=e.touches[1]; if(!w||!w.querySelector('.cb')) return;
     var r=w.getBoundingClientRect(), cbr=w.querySelector('.cb').getBoundingClientRect(), cx=(a.clientX+b.clientX)/2-r.left, cy=(a.clientY+b.clientY)/2-r.top, z0=S.z||1;
     S.pz={ d0:Math.hypot(a.clientX-b.clientX,a.clientY-b.clientY)||1, z0:z0, cx:cx, cy:cy, px:(w.scrollLeft+cx)/z0, py:(w.scrollTop+cy)/z0,
@@ -81,7 +83,7 @@
     if(cb){ cb.style.transform=''; cb.style.transformOrigin=''; cb.style.willChange='';
       cb.style.zoom=Math.abs(z-1)>0.01?z.toFixed(3):'';
       var at=pinchAt(g,z); w.scrollLeft=at.x; w.scrollTop=at.y; S.lastX=w.scrollLeft; S.lastY=w.scrollTop; }
-    store('tw_cb_zoom',Math.abs(z-(S.zFit||1))<0.02?'1':(Math.abs(z-1)<0.02?'0':z.toFixed(3)));
+    store(zKey(),Math.abs(z-1)<0.02?'0':(Math.abs(z-(S.zFit||1))<0.02?'1':z.toFixed(3)));
     var fab=S.el.querySelector('.cb-fab'); if(fab) fab.outerHTML=zoomBtn();   // значок лупы: «−» или «＋» по новому масштабу
     stick();
   }
