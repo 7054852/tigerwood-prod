@@ -6,7 +6,7 @@
 <script src="tw-theme.js"></script>
 <script src="tw-config.js"></script>
 <script src="tw-pick.js?v=2026113001"></script>
-<script src="tw-crewboard.js?v=2026120105"></script>
+<script src="tw-crewboard.js?v=2026120106"></script>
 <title>Тигервуд — планирование</title>
 <style>
   /* доска людей — tw-crewboard.js (стили в теме); печать — альбомный лист, только доска.
@@ -16,6 +16,19 @@
     #head .toolbar{ flex-wrap:nowrap; gap:var(--s-1); margin-bottom:var(--s-1); }
     #head .pnav .lbl{ min-width:0; padding:0 2px; } .pnav .dl{ display:none; } .pnav .ds{ display:inline; }
     #head .end{ margin-left:auto; flex-wrap:nowrap; gap:var(--s-1); } #head .end button.sm{ padding:0 var(--s-2); } }
+  /* кнопка меню оболочки в строке даты: оболочка на телефоне прячет свою шапку и просит раздел показать кнопку (сообщение chrome) */
+  .pburger{ display:none; flex:none; } html.twb .pburger{ display:inline-flex; }
+  #cbSumH{ flex:1 1 0; min-width:0; } #cbSumH:empty{ display:none; }
+  #cbSumH .cb-sum{ margin:0; font:var(--t-tiny); gap:0 var(--s-2); flex-wrap:nowrap; overflow-x:auto; scrollbar-width:none; } #cbSumH .cb-sum::-webkit-scrollbar{ display:none; }
+  /* телефон лёжа (владелец 01.12.2026: верх занимал пол-экрана): всё в одну строку — меню, дата, «план / сделано», кнопки; второго выбора даты нет */
+  @media (max-height:500px) and (orientation:landscape) and (any-pointer:coarse){ .toolbar input[type=date]{ display:none; }
+    #head .toolbar{ flex-wrap:nowrap; gap:var(--s-2); margin-bottom:var(--s-1); }
+    #head .pnav{ flex:none; } #head .pnav .lbl{ min-width:0; padding:0 2px; white-space:nowrap; } .pnav .dl{ display:none; } .pnav .ds{ display:inline; }
+    #head .end{ margin-left:auto; flex:none; flex-wrap:nowrap; gap:var(--s-1); }
+    html.emb body{ padding-top:var(--s-1); } }
+  /* Telegram на весь экран, лёжа: строка стоит в ряду кнопок Telegram — по краям место под них (--tg-side), высота ряда --tg-row */
+  html.tgrow.emb body{ padding-top:0; }
+  html.tgrow #head .toolbar{ min-height:var(--tg-row); padding:0 var(--tg-side); margin-bottom:var(--s-1); box-sizing:border-box; }
   @media print{ @page{ size:A4 landscape; margin:8mm; } .hi, .toolbar input, .toolbar .end, .toolbar .pnav button, .note{ display:none !important; } }
 </style>
 </head>
@@ -61,14 +74,16 @@ function defDate(){ var d=new Date(Date.now()+3*3600e3); if(d.getUTCHours()>=20)
 var DATE=defDate(), DATEAUTO=DATE;
 
 // раздел — одна доска расстановки людей (вкладки «Горизонт» и «День» убраны 30.11.2026)
-function load(){ renderHead(); twCrewBoard.mount($('pane'),{ api:api, post:apiPost, date:DATE, actions:$('cbAct') }); }
+function load(){ renderHead(); twCrewBoard.mount($('pane'),{ api:api, post:apiPost, date:DATE, actions:$('cbAct'), sum:$('cbSumH') }); }
 function setDate(v){ DATE=v; DATEAUTO=''; load(); }
 function renderHead(){
   $('head').innerHTML='<div class="toolbar">'
+    +'<button class="sec sm pburger" onclick="try{window.top.postMessage({tw:\'drawer\'},\'*\');}catch(e){}" aria-label="меню">'+((window.twTheme&&twTheme.icon)?twTheme.icon('menu'):'☰')+'</button>'
     +'<div class="pnav"><button onclick="setDate(shiftDate(DATE,-1))">‹</button>'
     +'<span class="lbl"><span class="dl">'+ruDate(DATE)+' ('+dayName(DATE)+')</span><span class="ds">'+dayName(DATE)+' '+ruDate(DATE).slice(0,5)+'</span></span>'
     +'<button onclick="setDate(shiftDate(DATE,1))">›</button></div>'
     +'<input type="date" value="'+DATE+'" onchange="setDate(this.value)">'
+    +'<span id="cbSumH"></span>'   // телефон лёжа: «план / сделано» в этой же строке (ставит tw-crewboard.js)
     +'<div class="end" id="cbAct"></div>'   // кнопки ставит tw-crewboard.js
     +'</div>';
 }
@@ -111,7 +126,12 @@ document.addEventListener('click',function(e){
 
 load();
 (function(){
-  try{ var m=/[?&]twsec=([^&]+)/.exec(location.search); window.top.postMessage({tw:'hello',sec:m?decodeURIComponent(m[1]):''},'*'); }catch(e){}
+  try{ var m=/[?&]twsec=([^&]+)/.exec(location.search); window.top.postMessage({tw:'hello',sec:m?decodeURIComponent(m[1]):'',burger:1},'*'); }catch(e){}
+  // оболочка говорит, рисовать ли кнопку меню в своей строке и сколько места оставить под кнопки Telegram (на весь экран, лёжа)
+  window.addEventListener('message',function(e){ var d=e&&e.data; if(!d||d.tw!=='chrome') return; var h=document.documentElement;
+    h.classList.toggle('twb',!!d.burger); h.classList.toggle('tgrow',d.side>0);
+    h.style.setProperty('--tg-side',(+d.side||0)+'px'); h.style.setProperty('--tg-row',(+d.row||0)+'px');
+    try{ window.dispatchEvent(new Event('resize')); }catch(x){} });
   window.addEventListener('message',function(e){ var d=e&&e.data; if(!d||d.tw!=='refresh') return;
     try{
       // день сменился, а дату руками не трогали — открыть новый день; доска «Люди» подтягивает правки на месте, без пересборки

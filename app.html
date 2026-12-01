@@ -96,7 +96,21 @@
     body.drawer .backdrop{ display:block; position:fixed; inset:0; background:var(--scrim); z-index:35; }
     .view iframe{ height:calc(100vh - 52px); height:calc(100dvh - 52px - env(safe-area-inset-top)); }
     .view .pad{ padding:var(--s-4); }
+    /* раздел сам рисует кнопку меню в своей строке (сейчас — «Планирование»): шапка оболочки не нужна (владелец 01.12.2026: «очень высокая шапка») */
+    body.ownb .topbar{ display:none; }
+    body.ownb .view{ padding-top:env(safe-area-inset-top); }
+    body.ownb .view iframe{ height:calc(100vh - env(safe-area-inset-top)); height:calc(100dvh - env(safe-area-inset-top)); }
+    /* Telegram на весь экран: полосы с названием бота нет, сверху остаются две кнопки Telegram по углам. Шапка оболочки встаёт в их ряд
+       (--fs-top — вырез и панель телефона, --fs-row — высота ряда кнопок Telegram, --fs-side — место под сами кнопки слева и справа) */
+    body.tgfs .topbar{ padding:var(--fs-top,0px) var(--fs-side,0px) 0; min-height:calc(var(--fs-top,0px) + var(--fs-row,44px)); border-bottom:0; box-sizing:border-box; }
+    body.tgfs .topbar .dtile{ display:none; }
+    body.tgfs .side{ padding-top:calc(var(--fs-top,0px) + var(--fs-row,44px)); box-sizing:border-box; }
+    body.tgfs .view iframe{ height:calc(100vh - var(--fs-top,0px) - var(--fs-row,44px)); height:calc(100dvh - var(--fs-top,0px) - var(--fs-row,44px)); }
+    body.tgfs.ownb .view{ padding-top:var(--fs-top,0px); }
+    body.tgfs.ownb .view iframe{ height:calc(100vh - var(--fs-top,0px)); height:calc(100dvh - var(--fs-top,0px)); }
+    body.tgfs .view .pad{ padding-top:var(--s-2); }
   }
+  .fsbtn{ margin-top:var(--s-2); width:100%; }
 
   /* матрица доступа */
   .rchips{ margin:var(--s-2) 0 var(--s-1); }
@@ -196,7 +210,8 @@ function api(p){ var _t=twTok(); if(_t) p.tok=_t; p.app=APP; var q=Object.keys(p
 // обращение к нему бросает, и страница умирает ещё до первой отрисовки — белый экран.
 function twLS(k){ try{ return localStorage.getItem(k)||''; }catch(e){ return ''; } }
 var INITDATA='', DEVKEY=qp('dev')||'', CODE=qp('code')||twLS('tw_code');   // подпись Telegram / dev-ключ / личный код
-try{ if(window.Telegram&&Telegram.WebApp){ Telegram.WebApp.ready(); Telegram.WebApp.expand(); INITDATA=Telegram.WebApp.initData||''; var u=Telegram.WebApp.initDataUnsafe&&Telegram.WebApp.initDataUnsafe.user; if(u) TGID=String(u.id); } }catch(e){}
+var TGW=null;
+try{ if(window.Telegram&&Telegram.WebApp){ TGW=Telegram.WebApp; Telegram.WebApp.ready(); Telegram.WebApp.expand(); INITDATA=Telegram.WebApp.initData||''; var u=Telegram.WebApp.initDataUnsafe&&Telegram.WebApp.initDataUnsafe.user; if(u) TGID=String(u.id); } }catch(e){}
 if(!TGID){ TGID=qp('tgid')||twLS('tw_tgid'); } if(TGID){ try{localStorage.setItem('tw_tgid',TGID);}catch(e){} }
 // вход в сервис: strict — сервер пускает ТОЛЬКО по подписи Telegram, личному коду или dev-ключу (чужой ?tgid= доступа не даёт)
 function meParams(){ var p={vapi:'me',tgid:TGID,strict:1}; if(INITDATA) p.initdata=INITDATA; if(DEVKEY) p.dev=DEVKEY; if(CODE) p.code=CODE; return p; }
@@ -362,7 +377,7 @@ function shell(){
         +'<button data-m="day" onclick="setTheme(\'day\')" title="всегда светлая">'+twTheme.icon('sun')+'День</button>'
         +'<button data-m="auto" onclick="setTheme(\'auto\')" title="по восходу и закату">'+twTheme.icon('auto')+'Авто</button>'
         +'<button data-m="night" onclick="setTheme(\'night\')" title="всегда тёмная">'+twTheme.icon('moon')+'Ночь</button>'
-      +'</div><div class="suntxt" id="suntxt"></div></div>'
+      +'</div><div class="suntxt" id="suntxt"></div><button class="gho sm fsbtn" id="fsbtn" onclick="fsToggle()" hidden></button></div>'
     +'</aside>'
     +'<div class="main">'
       +'<div class="topbar"><button class="burger" onclick="drawer(true)" aria-label="меню">'+twTheme.icon('menu')+'</button><span class="dtile" id="toptile"></span><span class="tt" id="topttl">Тигервуд</span></div>'
@@ -371,7 +386,7 @@ function shell(){
     +'</div>'
     +'</div>';
   window.onhashchange=route;
-  markTheme();
+  markTheme(); fsApply();
   try{ slim(localStorage.getItem('tw_slim')==='1'); }catch(e){}
   // «Оформить в Прохабе» из amoCRM (06.10.2026): app.html?lead=<ID> → раздел «Договоры», карточка договора по лиду
   // хеш ставим без события hashchange (оно приходило не всегда — раздел не открывался) и сразу route(); ?lead убираем, чтобы обновление страницы не открывало новый договор снова
@@ -405,6 +420,32 @@ function setTheme(m){
 setInterval(function(){ if(document.getElementById('suntxt')) markTheme(); }, 300000);
 function groupOf(id){ for(var i=0;i<GROUPS.length;i++){ if(GROUPS[i].items.indexOf(id)>=0) return GROUPS[i]; } return { key:'admin', title:'' }; }
 function drawer(open){ document.body.classList.toggle('drawer',!!open); }
+// ── Верх экрана на телефоне (владелец 01.12.2026: шапка занимала четверть экрана стоя и половину лёжа) ──
+// 1) Telegram на весь экран (Bot API 8.0, телефон): полоса с названием бота уходит. Пока включено по умолчанию только админу —
+//    на устройствах не проверено; любой может включить и выключить кнопкой внизу меню (выбор помнит браузер, tw_fs).
+// 2) Раздел, который сам рисует кнопку меню в своей строке (hello с burger:1), остаётся без шапки оболочки. На весь экран стоя —
+//    наоборот: шапка оболочки стоит в ряду кнопок Telegram и места не занимает, раздел кнопку не рисует.
+// ponytail: FS_SIDE — место под кнопки Telegram по углам, подобрано на глаз; Telegram их ширину не сообщает. Мерить по скриншоту владельца
+var OWNB={}, FS_SIDE=112;
+function fsOn(){ try{ return !!(TGW&&TGW.isFullscreen); }catch(e){ return false; } }
+function fsCan(){ try{ return !!(TGW&&TGW.requestFullscreen&&TGW.isVersionAtLeast&&TGW.isVersionAtLeast('8.0')&&/^(android|ios)$/.test(String(TGW.platform||''))); }catch(e){ return false; } }
+function fsWant(){ var v=twLS('tw_fs'); return v?v==='1':ROLE==='админ'; }
+function fsApply(){ if(!fsCan()) return; try{ if(fsWant()){ if(!TGW.isFullscreen) TGW.requestFullscreen(); } else if(TGW.isFullscreen) TGW.exitFullscreen(); }catch(e){} fsBtn(); }
+function fsToggle(){ var on=!fsWant(); try{ localStorage.setItem('tw_fs',on?'1':'0'); }catch(e){} fsApply(); drawer(false); }
+function fsBtn(){ var b=document.getElementById('fsbtn'); if(!b) return; b.hidden=!fsCan(); b.textContent=fsWant()?'Обычный экран (вернуть шапку Telegram)':'На весь экран (убрать шапку Telegram)'; }
+function chromeFit(){
+  var fs=fsOn(), sa=0, ca=0;
+  try{ if(fs){ sa=(TGW.safeAreaInset&&TGW.safeAreaInset.top)||0; ca=(TGW.contentSafeAreaInset&&TGW.contentSafeAreaInset.top)||0; } }catch(e){}
+  var row=Math.max(ca,44), phone=window.innerWidth<=820, land=window.innerWidth>window.innerHeight, id=(typeof NAVID==='string')?NAVID:'';
+  var own=!!(id&&OWNB[id]&&phone&&!(fs&&!land)), st=document.documentElement.style;
+  document.body.classList.toggle('tgfs',fs); document.body.classList.toggle('ownb',own);
+  st.setProperty('--fs-top',sa+'px'); st.setProperty('--fs-row',row+'px'); st.setProperty('--fs-side',(fs?FS_SIDE:0)+'px');
+  // разделу — только когда что-то изменилось: resize на телефоне приходит часто
+  var f=id&&FRAMES[id], msg={ tw:'chrome', burger:own, side:(fs&&own)?FS_SIDE:0, row:(fs&&own)?row:0 }, key=id+JSON.stringify(msg);
+  if(f&&OWNB[id]&&key!==chromeFit.last){ chromeFit.last=key; try{ (SECSRC[id]||f.contentWindow).postMessage(msg,'*'); }catch(e){} }
+}
+window.addEventListener('resize',function(){ chromeFit(); });
+try{ if(TGW&&TGW.onEvent){ ['fullscreenChanged','fullscreenFailed','safeAreaChanged','contentSafeAreaChanged'].forEach(function(ev){ TGW.onEvent(ev,function(){ chromeFit(); fsBtn(); }); }); } }catch(e){}
 // свернуть меню до значков (компьютер); без аргумента — переключить, выбор помнит браузер
 function slim(on){
   if(on===undefined){ on=!document.body.classList.contains('slim'); try{ localStorage.setItem('tw_slim', on?'1':''); }catch(e){} }
@@ -430,6 +471,7 @@ function route(){
   if(tb){ tb.setAttribute('data-g',g.key); var tl=document.getElementById('toptile'); if(tl) tl.innerHTML=twTheme.icon(id); }
   drawer(false);
   showView(id);
+  chromeFit();
 }
 // Разделы держим ЖИВЫМИ: iframe создаётся один раз и дальше просто показывается/прячется.
 // Раньше каждое переключение делало box.innerHTML=<iframe> → полная перезагрузка страницы (секунды на GAS-панелях).
@@ -482,7 +524,9 @@ function showView(id){
 // ── авто-обновление разделов: страницы шлют {tw:'hello',sec} при загрузке (даже из вложенных GAS-iframe),
 // шелл запоминает их окна и шлёт {tw:'refresh'} при каждом возврате на раздел / возврате на вкладку браузера ──
 var SECSRC={};
-window.addEventListener('message',function(e){ var d=e&&e.data; if(d&&d.tw==='hello'&&d.sec) SECSRC[d.sec]=e.source;
+window.addEventListener('message',function(e){ var d=e&&e.data; if(d&&d.tw==='hello'&&d.sec){ SECSRC[d.sec]=e.source; OWNB[d.sec]=!!d.burger; if(d.burger){ chromeFit.last=''; chromeFit(); } }
+  // раздел со своей кнопкой меню просит открыть меню оболочки
+  if(d&&d.tw==='drawer') drawer(true);
   // раздел может попросить перейти в другой раздел («документы теперь тут»)
   if(d&&d.tw==='go'&&d.id) location.hash='#/'+String(d.id).replace(/[^a-z0-9_-]/gi,''); });
 // Каждый refresh = полная перезагрузка данных раздела, а вызов Apps Script стоит 3-9 с.
