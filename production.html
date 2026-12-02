@@ -557,7 +557,12 @@ function costBadge(s){ if(s==='полностью') return '<span class="pill ok
 function nm(x){ return [x.equip,x.model].filter(Boolean).join(' · ')||x.sku||'—'; }
 
 var VIEW='list', CUR=null;
-function statusPill(st){ var m={'новая':'|','в работе':' info|ⓘ ','готово':' ok|✓ ','отгружено':' mute|'}; var p=(m[st]||'|').split('|'); return '<span class="pill'+p[0]+'">'+p[1]+esc(st)+'</span>'; }
+// значок заказа в списке (владелец 02.12.2026): открытый заказ либо «в производстве», либо «на паузе»; остальные статусы — как были
+function statusPill(st, paused){
+  if(paused) return '<span class="pill warn" title="на паузе с '+esc(paused)+': наряды по заказу не принимаются, пока не снимете с паузы">⏸ на паузе</span>';
+  if(st==='новая'||st==='в работе') return '<span class="pill info" title="наряды по заказу принимаются">▶ в производстве</span>';
+  var m={'готово':' ok|✓ ','отгружено':' mute|'}; var p=(m[st]||'|').split('|'); return '<span class="pill'+p[0]+'">'+p[1]+esc(st)+'</span>';
+}
 function statusColor(st){ var m={'новая':'var(--line2)','в работе':'var(--accent)','готово':'var(--green)','отгружено':'var(--muted)'}; return m[st]||'var(--line2)'; }
 function itemName(it){ return [it.equip,it.model].filter(Boolean).join(' · ')||it.sku||'—'; }
 function catUrl(x){ var f='find='+encodeURIComponent(x||'')+'&tok='+encodeURIComponent(twTok()||''); return (window.TW_CFG&&TW_CFG.srv!=='gas') ? 'catalog.html?'+f : BASE+'?page=catalog&'+f; }   // каталог с фокусом на изделие: через Прохаб — новый экран, иначе панель хаба
@@ -1034,12 +1039,12 @@ function renderList(){
     if(b.opsCount&&b.modelsTotal&&!its.length) flags.push('<span class="pill warn">позиций нет</span>');
     return '<div class="bcard click" onclick="openOrder(\''+b.id+'\')">'
       +'<div class="bhead">'
-      +'<span class="dot" style="background:'+(b.risk==='late'?'var(--red)':b.risk==='tight'?'var(--amber)':statusColor(b.status))+'"></span>'
+      +'<span class="dot" style="background:'+(b.paused?'var(--muted)':b.risk==='late'?'var(--red)':b.risk==='tight'?'var(--amber)':statusColor(b.status))+'"></span>'
       +(b.top?'<span class="pill warn">🎯 делать сейчас</span> ':'')
       +'<span class="bnum">'+esc(b.num)+'</span>'
       +'<span style="font-weight:600">'+esc(b.name)+'</span>'
       +dealsChips(b)
-      +statusPill(b.status)
+      +statusPill(b.status, b.paused)
       +(prio?'<span class="pill prio bad">🔥 срочно</span>':'')
       +'<span style="flex:1"></span>'
       +'<span id="aud_'+b.id+'"></span>'
@@ -1124,6 +1129,7 @@ function renderDetail(){
       +'<span class="bnum">'+esc(b.num)+'</span>'
       +'<span class="oname" title="переименовать" onclick="renameBatch(\''+b.id+'\',\''+esc(b.name).replace(/\x27/g,"")+'\')">'+esc(b.name)+'</span>'
       +'<select onchange="setStatus(\''+b.id+'\',this.value)">'+opts+'</select>'
+      +(b.paused?statusPill(b.status, b.paused):'')
       +'<span class="pill prio '+(prio?'bad':'mute')+'" onclick="togglePrio(\''+b.id+'\','+(prio?0:1)+')" title="нажми — поменять приоритет">'+(prio?'🔥 срочно':'обычный')+'</span>'
       +'<span class="meta">срок <b>'+(b.plan?esc(b.plan):'—')+'</b>'
         +' <a href="javascript:void(0)" onclick="setDeadline(\''+b.id+'\',\''+esc(b.plan||'')+'\')" title="изменить срок отгрузки">✎</a>'
@@ -1138,6 +1144,7 @@ function renderDetail(){
     +'<div class="ohrow acts">'
       +'<button class="sec" onclick="ship(\''+b.id+'\')">📦 '+((b.shipped||0)>0?'Довезти остаток':'Отгрузить')+'</button>'
       +((b.shipped||0)>0?('<button class="sec" title="что и когда увозили" onclick="shipLog(\''+b.id+'\')">🚚 История</button>'):'')
+      +(b.status==='отгружено'?'':'<button class="sec" title="'+(b.paused?'снова принимать наряды по этому заказу':'заказ в производство передан, но делать его ещё рано: пока стоит пауза, наряды по нему подать нельзя')+'" onclick="pauseOrder(\''+b.id+'\',\''+esc(b.num)+'\','+(b.paused?0:1)+')">'+(b.paused?'▶ Снять с паузы':'⏸ На паузу')+'</button>')
       +'<button class="sec" title="что делать завтра (ночью — сегодня) на каждом участке, чтобы заказ шёл к упаковке без затора" onclick="openDayPlan(\''+b.id+'\',\'\')">📋 План на день</button>'
       +'<button class="sec" title="печатный лист: пойти в цех и пересчитать детали по операциям" onclick="inventSheet(\''+b.id+'\')">📋 Переучёт</button>'
       +'<button class="sec" title="что делаем сами, что отдаём подрядчикам — по операции, с печатью" onclick="trfSheet(\''+b.id+'\')">🤝📋 Передача</button>'
@@ -2525,6 +2532,18 @@ function saveTarget(i){
   api({vapi:'settarget', sku:n.sku||'', target:v, min:'', eq:n.equip||'', mod:n.model||''}).then(function(){ load(); });
 }
 function setStatus(id,st){ api({vapi:'setbstatus', batch:id, status:st}).then(function(){ if(VIEW==='detail') reloadDetail(); else load(); }); }
+// пауза заказа (владелец 02.12.2026): пока стоит, наряды по заказу не принимаются; снять — той же кнопкой
+function pauseOrder(id,num,on){
+  function go(done){
+    api({vapi:'orderpause', batch:id, on:on?1:0}).then(function(r){
+      if(!r||!r.ok){ var m=document.getElementById(on?'pdaskM':'bm_'+id); if(m) m.textContent=(r&&r.error)||'сервер не ответил'; return; }
+      if(done) done();
+      if(VIEW==='detail') reloadDetail(); else load(true);
+    });
+  }
+  if(!on){ go(); return; }
+  askDlg('Поставить '+num+' на паузу?', '<div class="small">Пока заказ на паузе, наряды по нему подать нельзя: рабочие не увидят его в списке заказов. Уже поданные наряды останутся. Снять с паузы — этой же кнопкой.</div>', function(ov, close){ go(close); return false; }, 'На паузу');
+}
 function togglePrio(id,on){ api({vapi:'setprio', batch:id, prio:on?'срочно':'обычный'}).then(function(){ if(VIEW==='detail') reloadDetail(); else load(); }); }
 function saveDone(id,sku,mod,v){
   var m=$('bm_'+id); if(m) m.textContent='…';
