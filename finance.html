@@ -7,6 +7,8 @@
 <script src="tw-config.js"></script>
 <script src="tw-pick.js?v=2026112505"></script>
 <script src="tw-payroll.js?v=2026112502"></script>
+<script src="tw-wbcard.js?v=20261117c"></script>
+<script src="tw-vat.js?v=2026120201"></script>
 <script src="https://cdnjs.cloudflare.com/ajax/libs/xlsx/0.18.5/xlsx.full.min.js"></script>
 <title>Тигервуд — Финансы</title>
 <!-- «Финансы» (М6): замена панели «Финансовый гений». ?tab=board|statement.
@@ -163,6 +165,7 @@
   <button data-tab="invoices" onclick="setTab('invoices')">Счета поставщиков</button>
   <button data-tab="salary" onclick="setTab('salary')">Зарплата</button>
   <button data-tab="recurring" onclick="setTab('recurring')">Регулярные</button>
+  <button data-tab="vat" onclick="setTab('vat')">НДС</button>
   <button data-tab="reports" onclick="setTab('reports')">Долги и отчёты</button>
   <button data-tab="settings" onclick="setTab('settings')">Справочники</button>
 </div>
@@ -261,6 +264,8 @@
     <span class="mut">Карточки создаются сами раз в несколько часов; срок на выходной переносится на рабочий день раньше.</span></div>
   <div id="tplBox"></div><div id="tplMsg" class="msg"></div>
 </div>
+<!-- ═══ НДС ═══ -->
+<div id="tab_vat" class="hide"><div id="vatBox"></div></div>
 <!-- ═══ ДОЛГИ И ОТЧЁТЫ ═══ -->
 <div id="tab_reports" class="hide">
   <div class="sect" title="ожидаемые поступления по плану: рассрочка, остатки по счетам, графики. Долг покупателя по отгрузкам — в карточке клиента, вкладка «Акт сверки»">Ждём поступлений по плану <small id="dbRecvSum"></small></div><div id="dbRecv"></div>
@@ -327,9 +332,9 @@ function gotToggle(){ GOTOPEN=!GOTOPEN; try{ localStorage.setItem('tw_fin_got', 
 function needBoard(fn){ if(typeof B!=='undefined'&&B){ fn(); return; } get({vapi:'finboard'}).then(function(r){ if(r&&r.ok){ B=r; fn(); } else oops(errText(r)); }); }
 function setTab(t){
   TAB=t; var b=el('tabs').querySelectorAll('button'); for(var i=0;i<b.length;i++) b[i].className=b[i].getAttribute('data-tab')===t?'on':'';
-  ['board','statement','invoices','salary','recurring','reports','settings'].forEach(function(x){ el('tab_'+x).className=t===x?'':'hide'; });
+  ['board','statement','invoices','salary','recurring','vat','reports','settings'].forEach(function(x){ el('tab_'+x).className=t===x?'':'hide'; });
   try{ history.replaceState(null,'',location.pathname+'?tab='+t+(qp('embed')?'&embed=1':'')+(qp('srv')?'&srv='+qp('srv'):'')); }catch(e){}
-  if(t==='board') loadBoard(); else if(t==='statement') stRefresh(); else if(t==='invoices') invLoad(); else if(t==='salary') salLoad(); else if(t==='recurring') tplLoad(); else if(t==='reports') repLoad(); else setLoad();
+  if(t==='board') loadBoard(); else if(t==='statement') stRefresh(); else if(t==='invoices') invLoad(); else if(t==='salary') salLoad(); else if(t==='recurring') tplLoad(); else if(t==='vat') vatLoad(); else if(t==='reports') repLoad(); else setLoad();
 }
 var WCOL=['#2458C9','#2E9E5B','#D9822B','#8E44AD','#C0392B','#16A085','#B7950B','#7F8C8D'];
 /** кошелёк цветной меткой: один цвет на кошелёк, по его месту в справочнике — глаз запоминает цвет быстрее названия */
@@ -1187,6 +1192,11 @@ function unplOpen(){
 function unplPlan(i){ var x=UNPL.rows[i]; dlgClose(); expOpen(''); el('exContr').value=x.contr; el('exSum').value=String(x.gap).replace('.',','); el('exName').value='Оплата долга по документам';
   if(x.cur!=='BYN'){ var w=(REF.wallets||[]).filter(function(w){ return w.currency===x.cur; })[0]; if(w) el('exWallet').value=w.id; } }
 function cardExp(name){ dlgClose(); needBoard(function(){ expOpen(''); el('exContr').value=name; }); }
+/* отчёт по НДС (tw-vat.js): входящий документ открывается во «Входящих документах», наша накладная — карточкой на месте */
+function goDoc(id){ try{ localStorage.setItem('tw_docs_go',JSON.stringify({doc:id})); }catch(e){} try{ window.top.postMessage({tw:'go',id:'indocs'},'*'); }catch(e){} if(window.top===window) location.href='docs.html?doc='+encodeURIComponent(id)+(qp('srv')?'&srv='+qp('srv'):''); }
+function vatLoad(){ twVat.mount(el('vatBox'), { api:get, post:function(q){ return run(q,'Сохраняю…'); }, openDoc:goDoc, openWb:function(id,done){ twWbCard.open(id,{ get:get, post:post, onChange:done }); } }); }
+/* переход из другого раздела на нужную вкладку: «Финансы» уже открыты в оболочке — вкладка из tw_fin_tab ставится по сигналу оболочки */
+window.addEventListener('message',function(e){ if(!(e&&e.data&&e.data.tw==='refresh')) return; var t=''; try{ t=localStorage.getItem('tw_fin_tab')||''; localStorage.removeItem('tw_fin_tab'); }catch(x){} if(t&&el('tab_'+t)) setTab(t); });
 function goSettle(view,key,cur){ try{ localStorage.setItem('tw_docs_go',JSON.stringify({view:view||'sup',key:key||'',cur:cur||''})); }catch(e){} try{ window.top.postMessage({tw:'go',id:'indocs'},'*'); }catch(e){} if(window.top===window) location.href='docs.html'+(location.search||''); }
 /* расчёты по документам — те же цифры, что в ведомости «Расчёты с поставщиками» (один расчёт на сервере) */
 function settleHtml(r){
@@ -1389,7 +1399,7 @@ function ptSave(){ run({vapi:'finptypesave', data:JSON.stringify({ id:PE?PE.id:u
 
 get({vapi:'finrefs'}).then(function(r){
   if(!r||!r.ok){ noAccess(r); return; }
-  REF=r; var t0=qp('tab'); try{ t0=localStorage.getItem('tw_fin_tab')||t0; localStorage.removeItem('tw_fin_tab'); }catch(e){} setTab(['statement','invoices','salary','recurring','reports','settings'].indexOf(t0)>=0?t0:'board');
+  REF=r; var t0=qp('tab'); try{ t0=localStorage.getItem('tw_fin_tab')||t0; localStorage.removeItem('tw_fin_tab'); }catch(e){} setTab(['statement','invoices','salary','recurring','vat','reports','settings'].indexOf(t0)>=0?t0:'board');
 }, function(e){ el('noacc').className='note warn'; el('noacc').textContent='Сервер не ответил: '+((e&&e.message)||e); });
 </script>
 </body>
