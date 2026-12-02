@@ -12,6 +12,7 @@
   #sTb tr{ cursor:pointer; }
   .owe{ color:var(--red); font-weight:600; } .adv{ color:var(--green); font-weight:600; }
   .settle .muted b{ color:var(--fg); }
+  .settle button{ max-width:100%; height:auto; min-height:var(--h-sm); white-space:normal; text-align:left; }
   .settle{ border:1px solid var(--line); border-radius:var(--r-ctl); padding:var(--s-2) var(--s-3); margin-top:var(--s-2); font:var(--t-small); display:flex; gap:var(--s-2); flex-wrap:wrap; align-items:center; }
   html.emb .toph .hi{ display:none; }   /* в оболочке заголовок уже есть в её шапке */
   .toph{ display:flex; align-items:center; gap:var(--s-3); flex-wrap:wrap; margin:0 0 var(--s-2); } .toph .end{ margin-left:auto; display:flex; gap:var(--s-2); align-items:center; } .toph .hi{ margin:0; } .toph .chips{ margin:0; }
@@ -97,6 +98,13 @@
   .ln-sub b{ color:var(--fg); font-weight:600; }
   .ln-sum{ text-align:right; font:var(--t-strong); font-variant-numeric:tabular-nums; white-space:nowrap; }
   .ln-sum small{ display:block; font:var(--t-tiny); color:var(--muted); font-weight:400; }
+  .ln-vat{ display:inline-block; margin-top:var(--s-1); padding:1px var(--s-2); border-radius:var(--r-pill); background:var(--grey-bg); color:var(--fg2); font:var(--t-small); font-weight:600; font-variant-numeric:tabular-nums; white-space:nowrap; }
+  .ln-vat.none{ font-weight:400; color:var(--muted); }
+  .ln-vat.warn{ background:var(--amber-bg); color:var(--amber); }
+  .dvat{ margin-top:var(--s-1); font:var(--t-small); color:var(--fg2); font-variant-numeric:tabular-nums; }
+  .dvat b{ font-weight:600; color:var(--fg); }
+  .dvat .muted{ display:block; }
+  .doc .sum small{ display:block; font:var(--t-tiny); font-weight:400; color:var(--muted); text-align:right; }
   .ln-acts{ grid-column:2 / 4; display:flex; gap:var(--s-2); flex-wrap:wrap; margin-top:var(--s-1); }
   .pc-bot{ display:grid; grid-template-columns:24px minmax(0,1fr) auto; gap:var(--s-1) var(--s-3); align-items:center; padding:var(--s-2) var(--s-3); border-top:1px solid var(--line); }
   .pcard.done .pc-bot{ background:var(--green-bg); border-top-color:transparent; }
@@ -213,6 +221,8 @@ function money(n){ if(window.twMoney) return twMoney(n); n=Number(n)||0; return 
 function num(x){ return Number(String(x==null?'':x).replace(',','.'))||0; }
 
 var ROWS=[], STAT={}, CLASSES=[], CLASSMAP={}, SERVICES=[], TYPES=[], FILT='', TFILT='';
+// статьи расходов из справочника финансов (имя, направление, счёт бухучёта) и статья, под которую выбирают материал из реестра
+var CATS=[], MATST='';
 // вид документа для фильтра реестра (владелец 14.11.2026: «выбрать, что это — накладные, акты или чеки»)
 var TGROUPS=[['nakl','Накладные'],['act','Акты'],['inv','Счета'],['chek','Чеки'],['recon','Акты сверки'],['other','Прочее']];
 // выбранный вид — это и фильтр списка, и тип при загрузке: в «Чеках» загружаются чеки (накладные — ТН/ТТН/УПД — различит распознавание)
@@ -234,7 +244,7 @@ function load(quiet){
   api(p).then(function(r){
     if(!r||!r.ok){ $('list').innerHTML='<div class="center err">'+esc((r&&r.error)||'нет прав')+'</div>'; return; }
     ROWS=r.rows||[]; STAT=r.stat||{}; CLASSES=r.classes||[]; CLASSMAP=r.classMap||{};
-    SERVICES=r.services||SERVICES; TYPES=r.types||TYPES; ALERT=r.alertPct||ALERT;
+    SERVICES=r.services||SERVICES; TYPES=r.types||TYPES; ALERT=r.alertPct||ALERT; CATS=r.cats||CATS; MATST=r.matStatya||MATST;
     clearTimeout(window._poll); if(ROWS.some(function(x){ return x.recognizing; })) window._poll=setTimeout(function(){ if(!$('dbody')&&!UPQ.length) load(1); },6000);   // пока идёт распознавание — обновляем сами
     $('filters').innerHTML=[['','все — '+ROWS.length],['check','🔔 на проверке — '+(STAT.check||0)],['todo','разнести — '+(STAT.todo||0)],['done','разнесённые — '+(STAT.done||0)],['wait','ждут распознавания — '+(STAT.noscan||0)],['unpaid','не оплачены — '+(STAT.unpaid||0)]].concat(STAT.noFile?[['nofile','из 1С без скана — '+STAT.noFile]]:[])
       .map(function(f){ return '<span class="chip'+(FILT===f[0]?' on':'')+'" onclick="setFilt(\''+f[0]+'\')">'+esc(f[1])+'</span>'; }).join('');
@@ -309,7 +319,7 @@ function docCard(r){
         +(r.dup?'<span class="pill bad" title="такой контрагент и номер уже есть">✕ возможно дубль</span>':'')
         +(r.exported?'<span class="pill ok" title="выгружен в 1С '+esc(r.exported)+'">1С ✓</span>':'')
         +onecPill(r)
-        +'<span class="sum">'+money(r.sum)+' '+esc(r.cur)+'</span></div>'
+        +'<span class="sum">'+money(r.sum)+' '+esc(r.cur)+(r.positions||r.vat?'<small>'+(r.vat?'в т. ч. НДС '+money(r.vat):'без НДС')+'</small>':'')+'</span></div>'
       +'<div class="sub"><span>'+(r.type?'<span class="pill mute">'+esc(r.type)+'</span> ':esc(r.noFile?r.note1c:''))+(r.docNo?(r.type?'№ ':' № ')+esc(r.docNo):'')+'</span>'
         +(r.unp?'<span>УНП '+esc(r.unp)+'</span>':'')
         +(r.positions?'<span>позиций: '+r.positions+'</span>':'')
@@ -592,7 +602,7 @@ function openDoc(fileId, keep, fromLed){
     if(!r||!r.ok){ $('dbody').innerHTML='<button class="x ic" onclick="closeOv()">✕</button><div class="err">'+esc((r&&r.error)||'ошибка')+'</div>'; return; }
     DOC=r.header||{fileId:fileId}; DOC.fileId=fileId; SETL=r.settlement||null; INVL=r.invoice||null; RECON=r.recon||null; RETS=r.returns||[]; POS=r.positions||[]; MATS=r.mats||[]; EDIT={}; NEWM={}; FIND={}; SPLIT={}; HIST={}; ALERT=r.alertPct||ALERT;
     CLASSES=r.classes||CLASSES; CLASSMAP=r.classMap||CLASSMAP;
-    SERVICES=r.services||SERVICES; TYPES=r.types||TYPES;
+    SERVICES=r.services||SERVICES; TYPES=r.types||TYPES; CATS=r.cats||CATS; MATST=r.matStatya||MATST;
     REJ=false; if(!keep) renderView();
     renderDoc();
   }).catch(function(){ $('dbody').innerHTML='<button class="x ic" onclick="closeOv()">✕</button><div class="err">связь оборвалась — закройте и откройте документ ещё раз</div>'; });
@@ -658,6 +668,7 @@ function renderDoc(){
       +'<div class="dmeta"><span>'+typeSelect(h.type)+'</span><span><b>№ '+esc(h.docNo||'—')+'</b></span><span>от <b>'+esc(h.date?fmtD(h.date):'—')+'</b></span>'
       +(h.unp?'<span>УНП '+esc(h.unp)+'</span>':'')+(h.dogovor?'<span>'+esc(h.dogovor)+'</span>':'')+'</div></div>'
       +'<div class="dtot"><div class="l">Сумма с НДС</div><div class="v">'+money(h.sumGross)+' <span class="muted" style="font:var(--t-small)">'+esc(h.cur||'BYN')+'</span></div>'
+      +docVatHtml(act)
       +(act.length?'<div class="dprog"><i><b style="width:'+pct+'%"></b></i>разнесено '+done+' из '+act.length+'</div>':'')+'</div></div>'
     +(h.noFile
       ? '<div class="note info" style="margin-top:var(--s-2)"><div><b>'+(h.fromRecon?'Документ заведён по строке акта сверки, скана нет.':'Документ заведён из выгрузки 1С, скана нет.')+'</b> '+(h.note1c?esc(h.note1c)+'. ':'')
@@ -687,6 +698,22 @@ function renderDoc(){
       +'<span class="msg" id="dmsg"></span></div>';
   if(DMSG){ var m=$('dmsg'); m.className='msg '+DMSG.cls; m.innerHTML=DMSG.html; DMSG=null; }
   box.scrollTop=top;
+}
+// НДС документа — сумма НДС его строк (02.12.2026: бухгалтер сверяет с итогом накладной; пригодится для контроля входящего НДС).
+// Ставок несколько — каждая отдельно; строк нет (запись из 1С) — число шапки.
+function vatOf(p){ var pct=Number(p.vatPct)||0, vat=Number(p.vatSum)||0, gross=Number(p.sumGross)||0, net=Math.round((gross-vat)*100)/100;
+  var want=Math.round(net*pct)/100, off=(pct>0||vat>0)&&Math.abs(want-vat)>Math.max(0.05,Math.abs(vat)*0.01);
+  return { pct:pct, vat:vat, net:net, want:want, off:off }; }
+function docVatHtml(act){
+  var h=DOC||{}, by={}, vat=0, off=0, keys;
+  if(!act.length){ if(!h.vat) return ''; return '<div class="dvat">в т. ч. НДС <b>'+money(h.vat)+'</b> · без НДС '+money((Number(h.sumGross)||0)-h.vat)+'</div>'; }
+  act.forEach(function(p){ var x=vatOf(p); vat+=x.vat; by[x.pct]=(by[x.pct]||0)+x.vat; if(x.off) off++; });
+  vat=Math.round(vat*100)/100; keys=Object.keys(by).map(Number).sort(function(a,b){ return b-a; });
+  var lines=act.reduce(function(s,p){ return s+(Number(p.sumGross)||0); },0);
+  var parts=keys.length>1?keys.map(function(k){ return k?(k+'\u00a0% — '+money(by[k])):'без НДС — строк: '+act.filter(function(p){ return !(Number(p.vatPct)||0); }).length; }).join(' · '):'';
+  return '<div class="dvat">'+(vat?'в т. ч. НДС'+(keys.length===1&&keys[0]?' '+keys[0]+'\u00a0%':'')+' <b>'+money(vat)+'</b> · без НДС '+money(lines-vat):'<b>без НДС</b>')
+    +(parts?'<span class="muted">'+parts+'</span>':'')
+    +(off?'<span class="warn" title="в этих строках сумма НДС не равна «сумма без НДС × ставка» — сверьте с накладной, поправьте «✎»">⚠ НДС не сходится со ставкой — строк: '+off+'</span>':'')+'</div>';
 }
 // 🔄 распознать заново: если строки уже есть — второе нажатие (confirm в Telegram не работает)
 var RESCAN_ARMED=false;
@@ -876,12 +903,13 @@ function plural(n,u){   // «3 листа», а не «3 лист»
   return a===1&&b!==11?'лист':(a>=2&&a<=4&&(b<12||b>14))?'листа':'листов'; }
 function posCard(p,i){
   var posted=p.status==='разнесена', skipped=p.status==='пропущена', cls=p.cls||'';
-  var isMat=(cls==='материал'||cls==='расходник'), isSvc=(cls==='услуга'), m=matByName(p.mat), u=m?m.unit:'';
+  var isMat=(cls==='материал'||cls==='расходник'), m=matByName(p.mat), u=m?m.unit:'', vx=vatOf(p);
   // сверху — строка, как написал поставщик (правится «✎»)
   var top='<div class="pc-top"><span class="ln-no">'+(i+1)+'</span>'
     +'<div><div class="ln-name">'+esc(p.name)+(p.art?' <span class="art">· арт. '+esc(p.art)+'</span>':'')+'</div>'
-      +'<div class="ln-sub"><b>'+qf(p.qty)+' '+esc(p.unit||'')+'</b> · '+money(p.priceNet)+' без НДС · НДС '+(p.vatPct||0)+'% '+money(p.vatSum)+'</div></div>'
-    +'<div class="ln-sum">'+money(p.sumGross)+'<small>с НДС</small></div>'
+      +'<div class="ln-sub"><b>'+qf(p.qty)+' '+esc(p.unit||'')+'</b>'+(p.priceNet?' × '+money(p.priceNet):'')+' = '+money(vx.net)+' без НДС</div></div>'
+    +'<div class="ln-sum">'+money(p.sumGross)+'<small>с НДС</small>'
+      +(vx.pct||vx.vat?'<span class="ln-vat'+(vx.off?' warn':'')+'" title="'+(vx.off?'не сходится: сумма без НДС × '+vx.pct+' % = '+money(vx.want)+' — сверьте с накладной':'ставка и сумма НДС строки')+'">'+(vx.off?'⚠ ':'')+'НДС '+vx.pct+'\u00a0% · '+money(vx.vat)+'</span>':'<span class="ln-vat none">без НДС</span>')+'</div>'
     +'<div class="ln-acts">'+(skipped?'<button class="sec sm" onclick="skipPos('+i+')">↩ вернуть строку</button>'
       :'<button class="sec sm" title="поправить, как написано в накладной" onclick="editNums('+i+')">✎ поправить</button>'
         +(posted?'':'<button class="sec sm" title="в строке два и больше наших материалов — разбить на части" onclick="openSplit('+i+')">⇵ разделить</button><button class="sec sm" title="лишняя строка распознавания — её можно вернуть" onclick="skipPos('+i+')">✕ убрать</button>'))+'</div></div>';
@@ -892,26 +920,23 @@ function posCard(p,i){
   if(skipped) return '<div class="pcard skip" id="pc'+i+'">'+top+'<div class="pc-bot"><span></span><div class="what ln-sub">строка убрана — не приходуется</div></div></div>';
   // снизу — во что приходуем; проведено — зелёным
   if(posted) return '<div class="pcard done" id="pc'+i+'">'+top+edit+(HIST[i]?histHtml(i):'')
-    +'<div class="pc-bot"><span class="ln-badge">✓</span><div class="what">'+(isMat&&p.mat?matLink(i,p.mat):'<span class="ln-name">'+esc(cls||'—')+'</span>')+tags()
-      +'<span class="stat">'+esc(p.statya||'—')+' · счёт '+esc(p.acct||'—')+(p.returned>0?' · <span class="warn">возвращено '+qf(p.returned)+' '+esc(p.unit||'')+'</span>':'')+'</span>'
+    +'<div class="pc-bot"><span class="ln-badge">✓</span><div class="what">'+(isMat&&p.mat?matLink(i,p.mat):'<span class="ln-name">'+esc(p.statya||cls||'—')+'</span>')+tags()
+      +'<span class="stat">'+(isMat&&p.mat?esc(p.statya||'—')+' · ':'')+'счёт '+esc(p.acct||'—')+(p.returned>0?' · <span class="warn">возвращено '+qf(p.returned)+' '+esc(p.unit||'')+'</span>':'')+'</span>'
       +'<span class="msg" id="pmsg'+i+'"></span></div>'
       +'<div class="ln-acts"><button class="sec sm" id="unp'+i+'" title="закупка по этой строке будет отменена, строка снова станет «новой»" onclick="unpostPos('+i+')">↩ отменить проведение</button></div></div></div>';
-  var opts=['<option value="">— выберите —</option>'].concat(CLASSES.map(function(c){
-    return '<option value="'+esc(c)+'"'+(cls===c?' selected':'')+'>'+esc(c)+'</option>'; })).join('');
-  var svcOpts=['<option value="">— выберите вид услуги —</option>'].concat(SERVICES.map(function(sv){
-    return '<option value="'+esc(sv.name)+'"'+(p.statya&&p.statya===sv.statya?' selected':'')+'>'+esc(sv.name)+'</option>'; })).join('');
+  // статья из справочника финансов задаёт, что это: «Закупка материалов» — выбираем материал из реестра; любая другая — расход без материала (владелец 02.12.2026)
   var form='<div class="ln-form">'
     +(p.manual?'<div class="note warn" style="margin:var(--s-2) 0 0"><div><b>Эта закупка уже внесена вручную:</b> '+esc(p.manual.mat)+' — '+qf(p.manual.qty)+' от '+esc(p.manual.date)+' на ту же сумму. При проведении строки ручная запись будет заменена, второй закупки не появится.</div></div>':'')
-    +pcRow('Что это','<select id="pc_cls'+i+'" onchange="setCls('+i+')">'+opts+'</select>'+(!cls?'<span class="muted">материал, расходник, услуга или не связано</span>':''))
-    +(isSvc?pcRow('Вид услуги','<select id="pv'+i+'" onchange="setSvc('+i+')">'+svcOpts+'</select><a href="javascript:void(0)" class="muted" title="в акте обычно все строки — про одну услугу" onclick="svcToAll('+i+')">→ ко всем строкам</a>'):'')
+    +pcRow('Статья расхода','<select id="ps'+i+'" style="min-width:220px;flex:1;max-width:420px" onchange="setStat('+i+')">'+statOpts(p.statya)+'</select>'
+      +'<span class="plbl" title="счёт бухучёта: подставляется из справочника статей (Финансы → Справочники)">счёт</span><input class="xs" id="pa'+i+'" value="'+esc(p.acct||'')+'" placeholder="—" title="счёт бухучёта: подставляется из справочника статей; для этой строки можно вписать другой" onchange="savePos('+i+',{acct:this.value})">'
+      +(p.statya&&!isMat?'<a href="javascript:void(0)" class="muted" title="в акте обычно все строки — про одно: поставить эту статью всем неразнесённым строкам без материала" onclick="statToAll('+i+')">→ ко всем строкам</a>':'')
+      +(!p.statya?'<div class="pnote warn">выберите статью расхода — без неё строка не проведётся'+(MATST?'. Материал из нашего реестра выбирается у статьи «'+esc(MATST)+'»':'')+'</div>'
+        :!p.acct?'<div class="pnote warn">у статьи нет счёта бухучёта — впишите здесь или в справочнике статей (Финансы → Справочники)</div>':''))
     +(isMat? matBlock(p,i)+(p.mat&&!NEWM[i]&&!FIND[i]? qtyBlock(p,i,m)+priceBlock(p,m) : '') : '')
-    +(cls?pcRow('Статья · счёт','<input class="s" id="ps'+i+'" value="'+esc(p.statya||'')+'" placeholder="статья, как в финансах" style="min-width:200px;flex:1" onchange="savePos('+i+',{statya:this.value})">'
-      +'<input class="xs" id="pa'+i+'" value="'+esc(p.acct||'')+'" placeholder="счёт" title="счёт учёта: подставляется по статье; пусто — впишите" onchange="savePos('+i+',{acct:this.value})">'
-      +(!p.statya&&!isMat?'<div class="pnote warn">укажите статью расхода — без неё строка не проведётся</div>':'')):'')
     +'<span class="msg" id="pmsg'+i+'"></span></div>';
   var wait='<div class="pc-bot wait"><span class="ln-badge">→</span><div class="what">'
-    +(isMat&&p.mat?matLink(i,p.mat)+tags():cls&&!isMat?'<span class="ln-name">'+esc(cls)+'</span>':'<span class="ln-name none">ещё не сопоставлено — выберите ниже, что это у нас</span>')
-    +(p.statya?'<span class="stat">'+esc(p.statya)+(p.acct?' · счёт '+esc(p.acct):'')+'</span>':'')+'</div></div>';
+    +(isMat&&p.mat?matLink(i,p.mat)+tags():p.statya&&!isMat?'<span class="ln-name">'+esc(p.statya)+'</span>':isMat?'<span class="ln-name none">выберите ниже наш материал</span>':'<span class="ln-name none">ещё не разнесено — выберите ниже статью расхода</span>')
+    +(p.statya&&isMat?'<span class="stat">'+esc(p.statya)+(p.acct?' · счёт '+esc(p.acct):'')+'</span>':p.statya&&p.acct?'<span class="stat">счёт '+esc(p.acct)+'</span>':'')+'</div></div>';
   return '<div class="pcard" id="pc'+i+'">'+top+edit+(SPLIT[i]?splitHtml(i):'')+wait+(HIST[i]?histHtml(i):'')+form+'</div>';
 }
 // ─────────── история закупок материала прямо в строке (владелец 14.11.2026: «цена выросла — по чём брали раньше?») ───────────
@@ -939,6 +964,12 @@ function histHtml(i){
     +(bs?'<div class="prow" style="gap:var(--s-1)"><span class="muted" style="font:var(--t-small)">последняя цена у поставщиков:</span>'+bs+'</div>':'')
     +(rows?'<div class="tbl-wrap"><table class="tbl sm hist"><thead><tr><th>Дата</th><th>Поставщик</th><th>Документ</th><th class="num">Кол-во</th><th class="num">Цена</th><th class="num" title="к предыдущей закупке">±</th></tr></thead><tbody>'+rows+'</tbody></table></div>':'<div class="muted">закупок этого материала ещё нет</div>')
     +((h.buys||[]).length>12?'<div class="muted" style="font:var(--t-small)">показаны последние 12 из '+h.buys.length+' — вся история в «Материалах»</div>':'')+'</div>';
+}
+function statOpts(cur){
+  var groups=[], by={}, has=false;
+  CATS.forEach(function(c){ var g=c.group||'Прочее'; if(!by[g]){ by[g]=[]; groups.push(g); } by[g].push(c); if(c.name===cur) has=true; });
+  return '<option value="">— выберите статью —</option>'+(cur&&!has?'<option value="'+esc(cur)+'" selected>'+esc(cur)+' — нет в справочнике</option>':'')
+    +groups.map(function(g){ return '<optgroup label="'+esc(g)+'">'+by[g].map(function(c){ return '<option value="'+esc(c.name)+'"'+(c.name===cur?' selected':'')+'>'+esc(c.name)+(c.acct?' · '+esc(c.acct):'')+'</option>'; }).join('')+'</optgroup>'; }).join('');
 }
 function pcRow(k,v){ return '<div class="pc-row"><div class="k">'+k+'</div><div class="v">'+v+'</div></div>'; }
 // ─────────── разбить строку на несколько материалов (владелец 14.11.2026) ───────────
@@ -1117,15 +1148,16 @@ function unpostPos(i){
     if(r&&r.ok){ load(); openDoc(DOC.fileId,true); } else { DMSG={cls:'err',html:esc((r&&r.error)||'не отменилось')}; renderDoc(); }
   }).catch(function(){ DMSG={cls:'err',html:'связь оборвалась'}; renderDoc(); });
 }
-function setCls(i){ savePos(i,{cls:$('pc_cls'+i).value}); }
-// вид услуги сам проставляет статью и счёт: бухгалтеру не надо держать классификатор в голове
-function setSvc(i){ var nm=$('pv'+i).value; if(nm) savePos(i,{svc:nm}); }
-// акт мобильной связи — это десять строк про одну услугу: проставлять вид каждой отдельно бессмысленно
-function svcToAll(i){
-  var nm=$('pv'+i).value; if(!nm){ rowMsg(i,'сначала выберите вид услуги',1); return; }
-  var todo=[]; for(var k=0;k<POS.length;k++) if(POS[k].status==='новая') todo.push(k);
+// статья сама задаёт счёт и то, нужен ли строке материал: бухгалтеру не надо держать классификатор в голове
+function setStat(i){ savePos(i,{statya:$('ps'+i).value}); }
+// акт мобильной связи — это десять строк про одно: проставлять статью каждой отдельно бессмысленно. Строки с материалом не трогаем
+function statToAll(i){
+  var nm=POS[i].statya; if(!nm) return;
+  var todo=[]; for(var k=0;k<POS.length;k++) if(k!==i&&POS[k].status==='новая'&&!POS[k].mat&&POS[k].statya!==nm) todo.push(k);
+  if(!todo.length){ rowMsg(i,'у остальных строк эта статья уже стоит'); return; }
+  rowMsg(i,'Ставлю статью строкам: '+todo.length+'…');
   (function next(){ if(!todo.length){ renderDoc(); return; } var k=todo.shift();
-    apiPost({vapi:'docsetpos', id:POS[k].id, patch:JSON.stringify({cls:'услуга', svc:nm})}).then(function(r){ if(r&&r.ok) mergePos(k,r); next(); }).catch(next); })();
+    apiPost({vapi:'docsetpos', id:POS[k].id, patch:JSON.stringify({statya:nm})}).then(function(r){ if(r&&r.ok) mergePos(k,r); next(); }).catch(next); })();
 }
 // правка шапки — ФОРМОЙ, а не цепочкой prompt'ов: реквизиты идут в 1С,
 // и бухгалтер должен видеть их все сразу, а не вспоминать по одному
@@ -1187,8 +1219,8 @@ function commitDoc(){
   var m=$('dmsg'), b=$('commitBtn'); m.className='msg';
   var lines=[]; POS.forEach(function(p){ if(p.status==='новая') lines.push({ id:p.id, cls:p.cls||'', mat:p.mat||'', coef:p.coef||0, qty:p.qty, statya:p.statya||'', acct:p.acct||'' }); });
   if(!lines.length){ m.textContent='все строки уже разнесены'; return; }
-  var noCls=lines.filter(function(l){ return !l.cls; }).length;
-  if(noCls){ m.className='msg err'; m.textContent='Не выбрано «что это» у строк: '+noCls; return; }
+  var noCls=lines.filter(function(l){ return !l.cls&&!l.statya; }).length;
+  if(noCls){ m.className='msg err'; m.textContent='Не выбрана статья расхода у строк: '+noCls; return; }
   if(b) b.disabled=true; m.textContent='Провожу…'; twSay('Провожу документ…');
   apiPost({vapi:'doccommit', file:DOC.fileId, lines:JSON.stringify(lines)}).then(function(r){
     if(b) b.disabled=false;
