@@ -195,15 +195,16 @@
 
 <!-- ═══ РЕЕСТР ДЕТАЛЕЙ ═══ -->
 <div id="pane_detreg" class="hide">
-  <div class="toolbar"><input id="detFilter" type="search" class="search" placeholder="🔎 код / наименование детали" oninput="renderDetReg()"><span class="meta" id="detRegCnt"></span></div>
-  <div class="note"><div>Реестр — источник списка деталей для каталога и формы рабочего. Здесь деталь только заводится; операции с расценками добавляются ей на вкладке «Операции (расценки)». Меняете код — он пересчитывается во всех № операций системы.</div></div>
+  <div class="toolbar"><input id="detFilter" type="search" class="search" placeholder="🔎 код / наименование детали" oninput="renderDetReg()"><span class="chips" id="detChips"></span><span class="meta" id="detRegCnt"></span></div>
+  <div class="note hint"><div>Один реестр деталей на всё: для операций, нарядов и состава изделий. У детали укажите, <b>откуда она берётся</b>: делаем сами — материал и сколько штук выходит из листа; покупаем готовой — цена за штуку. Размеры нужны для расчёта лака и краски. Заполняется один раз и работает во всех товарах.</div></div>
+  <datalist id="drMats"></datalist>
   <div class="toolbar tray">
     <input id="newDetCode" placeholder="код" style="width:90px">
     <input id="newDetName" placeholder="наименование новой детали" style="min-width:260px">
     <button class="green" onclick="addDetRef()">➕ Добавить в реестр</button>
     <span id="detRegMsg" class="msg"></span>
   </div>
-  <div class="tbl-wrap"><table class="tbl sm" id="detRegTbl"><thead><tr><th style="width:110px">Код</th><th>Наименование детали</th><th style="width:60px"></th></tr></thead><tbody></tbody></table></div>
+  <div class="tbl-wrap"><table class="tbl sm" id="detRegTbl"><thead><tr><th style="width:90px">Код</th><th>Деталь</th><th>Откуда</th><th>Материал / цена покупки</th><th class="num" title="сколько штук детали выходит из одного листа (или из одной штуки материала)">Штук из листа</th><th title="длина × ширина × толщина, для круглой — длина и диаметр; мм">Размеры, мм</th><th class="num" title="материал на одну деталь">Материал, ₽</th><th style="width:60px"></th></tr></thead><tbody></tbody></table></div>
 </div>
 
 <!-- ═══ РЕЕСТР ОПЕРАЦИЙ ═══ -->
@@ -343,7 +344,7 @@ function ask(q, onOk, okText){ dlg('Подтвердите', '<div>'+esc(q).repl
 function refused(mid, r, pre){ var t=(pre||'')+((r&&r.error)||'Сервер не ответил — повторите.'); if(mid) setMsg(mid,false,t); nope(t); }
 
 var HIDDEN={};
-function tab(t){ curTab=t; if(t==='cut'&&!CUTROWS.length){ loadCut(); loadPay(); } if(t==='cutvar'&&!CV) cvLoad(); if(t==='dups'&&!DUPS) dupScan(); ['cost','elem','mat','ops','detreg','opreg','cut','cutvar','dups'].forEach(function(x){ el('pane_'+x).className = (x===t&&!HIDDEN[x])?'':'hide'; el('t_'+x).className = HIDDEN[x]?'hide':(x===t?'on':''); }); }
+function tab(t){ curTab=t; if(t==='cut'&&!CUTROWS.length){ loadCut(); loadPay(); } if(t==='cutvar'&&!CV) cvLoad(); if(t==='detreg') drLoad(); if(t==='dups'&&!DUPS) dupScan(); ['cost','elem','mat','ops','detreg','opreg','cut','cutvar','dups'].forEach(function(x){ el('pane_'+x).className = (x===t&&!HIDDEN[x])?'':'hide'; el('t_'+x).className = HIDDEN[x]?'hide':(x===t?'on':''); }); }
 // разделение экранов: mode=ops — Операции, реестры, раскрой; mode=cost — Себестоимость / Элементы / Материалы
 var MODE=(qp('mode')||qp('page')||'cost')==='ops'?'ops':'cost';
 // «Дубли» — маршруты Прохаба (dupscan/dupmerge); через хаб (srv=gas) вкладку не показываем
@@ -378,7 +379,7 @@ function load(){ pmsg('загрузка…'); api({vapi:'elemdata'}).then(functi
   el('detNames').innerHTML = (d.detailsCatalog||[]).map(function(x){return opt(x.name);}).join('');
   var izd = d.elements.filter(function(e){return e.stage==='изделие';});
   el('izdSel').innerHTML = izd.length ? izd.map(function(e){ return '<option value="'+esc(e.code)+'">'+esc(e.name||e.code)+'</option>'; }).join('') : '<option value="">— нет изделий —</option>';
-  renderElems(); renderMats(); renderOps(); renderDetReg(); renderOpReg();
+  renderElems(); renderMats(); renderOps(); if(curTab==='detreg') drLoad(); renderOpReg();
   applyOpsFocus();
 }).catch(function(e){ pmsg('сбой: '+errOf(e),true); }); }
 
@@ -761,13 +762,44 @@ function saveNameGo(kind,oldN,newN){
   api({vapi:kind==='det'?'renamedetail':'renameop',old:oldN,name:newN}).then(function(r){ if(!r||!r.ok) refused(mid,r); load(); })
     .catch(function(e){ refused(mid,{error:errOf(e)}); load(); });
 }
-function renderDetReg(){ if(!DATA) return;
+// ── Реестр деталей с «из чего» (04.12.2026, «Состав изделий» шаг 1): откуда берётся деталь, материал, штук из листа, размеры, материал на штуку.
+// Данные — detreg (свой запрос вкладки); правка поля сохраняется сразу (detsrcsave), стоимость и счётчики обновляются без перерисовки таблицы — фокус не теряется.
+var DR=null, DRF='';
+function drLoad(){ api({vapi:'detreg'}).then(function(r){ if(!r||!r.ok){ setMsg('detRegMsg',false,(r&&r.error)||'реестр не загрузился'); return; } DR=r;
+  el('drMats').innerHTML=(r.materials||[]).map(function(m){ return '<option value="'+esc(m.name)+'">'+esc((m.unit||'')+(m.price?' · '+String(m.price).replace('.',',')+' ₽':' · без цены'))+'</option>'; }).join('');
+  renderDetReg(); }); }
+function drRow(name){ return ((DR&&DR.rows)||[]).filter(function(x){ return x.name===name; })[0]; }
+function drCostHtml(d){ return d.cost==null?'<span class="warn" title="'+esc(d.gap)+'">'+esc(d.gap)+'</span>':'<b>'+String(Number(d.cost).toFixed(2)).replace('.',',')+'</b>'; }
+function drChips(){ var c=DR.counts||{}, o=[['','все '+c.all],['open','в открытых заказах '+c.open],['gap','не заполнено '+c.openGap]];
+  el('detChips').innerHTML=o.map(function(x){ return '<span class="chip'+(DRF===x[0]?' on':'')+'" onclick="DRF=\''+x[0]+'\';renderDetReg()"'+(x[0]==='gap'?' title="детали открытых заказов, у которых не хватает данных для расчёта материала"':'')+'>'+esc(x[1])+'</span>'; }).join(''); }
+function drSave(name, field, value, inp){
+  var data={}; data[field]=value;
+  apiPost({vapi:'detsrcsave', detail:name, data:JSON.stringify(data)}).then(function(r){
+    if(!r||!r.ok){ setMsg('detRegMsg',false,(r&&r.error)||'не сохранилось'); if(inp) inp.classList.add('err'); return; }
+    if(inp) inp.classList.remove('err'); setMsg('detRegMsg',true,'✓ '+name);
+    api({vapi:'detreg'}).then(function(x){ if(!x||!x.ok) return; DR=x; var d=drRow(name), i=(DR.rows||[]).indexOf(d), c=d&&document.getElementById('drc_'+d.code);
+      if(c) c.innerHTML=drCostHtml(d); drChips();
+      if(field==='source') renderDetReg(); });
+  });
+}
+function renderDetReg(){ if(!DR){ return; }
   var f=(el('detFilter')&&el('detFilter').value||'').toLowerCase();
-  var rows=(DATA.detailsCatalog||[]).filter(function(d){ return !f || (d.code+' '+d.name).toLowerCase().indexOf(f)>=0; }).sort(function(a,b){ return a.name.localeCompare(b.name,'ru'); });
-  el('detRegCnt').textContent='деталей: '+rows.length;
-  el('detRegTbl').querySelector('tbody').innerHTML = rows.map(function(d){ return '<tr><td style="white-space:nowrap">'+codeCell('det',d.name,d.code)+'</td><td>'+nameCell('det',d.name)+'</td>'
+  var rows=(DR.rows||[]).filter(function(d){ if(DRF==='open'&&!d.orders.length) return false; if(DRF==='gap'&&!(d.orders.length&&d.gap)) return false; return !f || (d.code+' '+d.name).toLowerCase().indexOf(f)>=0; });
+  drChips(); el('detRegCnt').textContent='показано: '+rows.length;
+  var num=function(v){ return v?String(v).replace('.',','):''; };
+  var inp=function(d, field, v, w, ph, title){ return '<input value="'+esc(num(v))+'" inputmode="decimal" placeholder="'+ph+'" title="'+title+'" style="width:'+w+'px;text-align:right" onchange="drSave('+jsq(d.name)+',\''+field+'\',this.value,this)">'; };
+  el('detRegTbl').querySelector('tbody').innerHTML = rows.map(function(d){ var buy=d.source==='buy';
+    return '<tr><td style="white-space:nowrap">'+codeCell('det',d.name,d.code)+'</td>'
+    +'<td>'+nameCell('det',d.name)+(d.orders.length||d.products?'<div class="sub2">'+esc(d.orders.join(', '))+(d.orders.length&&d.products?' · ':'')+(d.products?'товаров: '+d.products:'')+'</div>':'')+'</td>'
+    +'<td><select onchange="drSave('+jsq(d.name)+',\'source\',this.value,this)"><option value="make"'+(buy?'':' selected')+'>делаем сами</option><option value="buy"'+(buy?' selected':'')+'>покупаем</option></select></td>'
+    +'<td>'+(buy?inp(d,'buyPrice',d.buyPrice,90,'цена за шт','цена покупной детали за штуку; после первой накладной обновится сама')
+      :'<input list="drMats" value="'+esc(d.material)+'" placeholder="материал" style="min-width:200px" onchange="drSave('+jsq(d.name)+',\'material\',this.value,this)">'
+       +(d.serviceCost?'<div class="sub2">услуга на стороне '+num(d.serviceCost)+' ₽/шт</div>':''))+'</td>'
+    +'<td class="num">'+(buy?'':inp(d,'perSheet',d.perSheet,70,'шт','сколько штук выходит из одного листа'+(d.unit?' («'+esc(d.unit)+'»)':'')))+'</td>'
+    +'<td style="white-space:nowrap">'+inp(d,'L',d.L,62,'длина','длина, мм')+' × '+inp(d,'B',d.B,56,'шир.','ширина, мм')+' × '+inp(d,'h',d.h,46,'толщ.','толщина, мм')+' ⌀ '+inp(d,'D',d.D,46,'⌀','диаметр, мм — для круглой детали')+'</td>'
+    +'<td class="num" id="drc_'+esc(d.code)+'">'+drCostHtml(d)+'</td>'
     +'<td style="white-space:nowrap"><button class="gray sm" title="добавить детали операцию с расценкой (первую или ещё одну)" onclick="firstOpFor('+jsq(d.name)+')">＋оп</button> '
-    +'<button class="ic" title="убрать из реестра (только если нет расценок и составов)" onclick="delDetRef('+jsq(d.name)+')">🗑</button></td></tr>'; }).join('') || '<tr><td colspan="3" class="hint">нет деталей</td></tr>';
+    +'<button class="ic" title="убрать из реестра (только если нет расценок и составов)" onclick="delDetRef('+jsq(d.name)+')">🗑</button></td></tr>'; }).join('') || '<tr><td colspan="8" class="hint">нет деталей</td></tr>';
 }
 // Участок и техпорядок операции (колонки матриц карточки заказа и ведомости переучёта): опции «участок» и «после какой операции».
 var SITE_COLOR={'Механика':'#DBEAFE','Шлифовка':'#BAE6FD','Покрытие':'#D1FAE5','Сборка':'#FEF3C7','Прочее':'#EEF0F3'};
