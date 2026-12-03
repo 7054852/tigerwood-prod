@@ -39,6 +39,7 @@ function twShipDlg(){
   var r=TWSH.r, f=r.fields||{}, L='display:block;margin-top:var(--s-2)', SM='display:block;font:var(--t-small);color:var(--muted);margin-bottom:var(--s-1)';
   var inp=function(id,label,v,ph,type){ return '<label style="'+L+'"><span style="'+SM+'">'+label+'</span><input id="'+id+'" type="'+(type||'text')+'" value="'+esc(v||'')+'"'+(ph?' placeholder="'+esc(ph)+'"':'')+' autocomplete="off" style="width:100%"></label>'; };
   var chk=function(id,label,on,dis,note){ return '<label class="sm" style="display:block;margin-top:var(--s-2)"><input type="checkbox" id="'+id+'"'+(on?' checked':'')+(dis?' disabled':'')+'> '+label+(note?' <span class="muted">— '+esc(note)+'</span>':'')+'</label>'; };
+  var G='<div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(220px,1fr));gap:0 var(--s-3);align-items:end">';
   var noPack=!(r.packing&&r.packing.pallets), bl=r.blank||{}, opts=[], seen={};
   if(bl.reserved){ opts.push('<option value="'+esc(bl.reserved.id)+'" selected>'+esc(bl.reserved.label)+' — зарезервирован за сделкой</option>'); seen[bl.reserved.id]=1; }
   (bl.free||[]).forEach(function(b,i){ if(seen[b.id]) return; opts.push('<option value="'+esc(b.id)+'"'+(!bl.reserved&&i===0?' selected':'')+'>'+esc(b.label)+(i===0?' — следующий свободный':'')+'</option>'); });
@@ -54,18 +55,19 @@ function twShipDlg(){
   else if(partial&&prevTn.length) mode='<div class="note" style="margin-top:var(--s-2)"><div>По сделке уже '+prevTn.length+' ТН'+(prevTn.length===1?' (подписана)':'')+' — эта отгрузка будет ещё одной: новые ТН, CMR и инвойс.</div></div>';
   var body='<div class="sm" style="margin-bottom:var(--s-2)">Клиент: <b>'+esc(r.deal.client)+'</b>'+(r.payInvoice?' · счёт на оплату № '+esc(r.payInvoice):'')+'</div>'+ltab+mode
     +(r.payInvoice?'':'<div class="note warn"><div>⚠ Счёт на оплату не выставлен — '+esc(r.invoiceTitle)+' выставляется по нему.</div></div>')
-    +'<div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(200px,1fr));gap:0 var(--s-3)">'
-    +inp('shd','📅 Дата погрузки (= дата ТН и CMR)',isoDate(f.loadDate),'', 'date')+inp('shup','Место разгрузки (CMR п. 3)',f.unloadPlace,'Osík')+inp('shuc','Страна разгрузки',f.unloadCountry,'Česká republika')
-    +inp('shtr','Тягач (CMR п. 25)',f.tractor,'DAF AC 3958-5')+inp('shtl','Полуприцеп (CMR п. 26)',f.trailer,'WIELTON H03102')+'</div>'
+    // поля рядами по смыслу (владелец 03.12.2026: «очень криво расположены» — пять полей в сетке на четыре: полуприцеп уезжал один на вторую строку,
+    // длинная подпись даты сдвигала своё поле вниз). Ряд — G: поля по нижней линии, на телефоне — в столбик
+    +G+inp('shd','📅 Дата погрузки = дата ТН и CMR',isoDate(f.loadDate),'', 'date')+inp('shtr','Тягач (CMR п. 25)',f.tractor,'DAF AC 3958-5')+inp('shtl','Полуприцеп (CMR п. 26)',f.trailer,'WIELTON H03102')+'</div>'
+    +G+inp('shup','Место разгрузки (CMR п. 3)',f.unloadPlace,'Osík')+inp('shuc','Страна разгрузки',f.unloadCountry,'Česká republika')+'</div>'
     +inp('shin','Указания отправителя — таможенный склад (CMR п. 13)',f.instructions,'Nam. 17. listopadu 2059, 560 02 Ceska Trebova, CZ')
     // получатель в CMR п. 2 (16.10.2026): адрес со страной и контакт; эти графы и п. 3, п. 13 запоминаются в карточке клиента
-    +inp('shra','Получатель — адрес (CMR п. 2)',f.rcvAddress,'569 67 Osík 50, Osík, Svitavy, Česká republika')+inp('shrc','Получатель — контакт (CMR п. 2)',f.rcvContact,'Mobile +420… Имя Фамилия')
+    +G+inp('shra','Получатель — адрес (CMR п. 2)',f.rcvAddress,'569 67 Osík 50, Osík, Svitavy, Česká republika')+inp('shrc','Получатель — контакт (CMR п. 2)',f.rcvContact,'Mobile +420… Имя Фамилия')+'</div>'
     +'<div class="sm muted" style="margin-top:var(--s-1)">Пункты 2, 3 и 13 запоминаются у клиента — в следующей отгрузке подставятся сами.</div>'
     // CMR выписана вне Прохаба (19.10.2026) — номер и дата для строки ТН «Товар к доставке принял … CMR N …»; только если своей CMR у сделки нет
-    +((r.docs||[]).some(function(d){ return d.docType==='cmr'&&d.status==='сформирован'; })?'':'<div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(200px,1fr));gap:0 var(--s-3)">'
+    +((r.docs||[]).some(function(d){ return d.docType==='cmr'&&d.status==='сформирован'; })?'':G
       +inp('shcn','CMR, выписанная вне Прохаба — номер (для ТН)',f.cmrNumber,'08/2026')+inp('shcd','CMR — дата',f.cmrDate,'07.08.2026')+'</div>')
     // доверенность водителя (16.10.2026) — печатает ТН: «… по доверенности <номер, дата> выданной <кем>»
-    +'<div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(200px,1fr));gap:0 var(--s-3)">'+inp('shpx','Доверенность водителя (номер, дата, ФИО)',f.proxy,'б/н от 14.10.2026, водитель Якжик А. В.')+inp('shpb','Доверенность выдана (кем)',f.proxyBy,'BusyKids Europe s.r.o.')+'</div>'
+    +G+inp('shpx','Доверенность водителя (номер, дата, ФИО)',f.proxy,'б/н от 14.10.2026, водитель Якжик А. В.')+inp('shpb','Доверенность выдана (кем)',f.proxyBy,'BusyKids Europe s.r.o.')+'</div>'
     +'<div class="sm" style="margin-top:var(--s-3);font-weight:600">Что выписать</div>'
     +chk('shinv', esc(r.invoiceTitle)+(r.shipInvoice?' — переформировать № '+esc(r.shipInvoice.number):' — новый номер'), true, !r.payInvoice)
     +chk('shpk','Упаковочный лист', !noPack, noPack, noPack?'сначала разложите товары по паллетам':'')
