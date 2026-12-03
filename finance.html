@@ -611,6 +611,8 @@ function stUpload(){
     var rows;
     try{
       var wb=XLSX.read(new Uint8Array(e.target.result),{type:'array'}), ws=wb.Sheets[wb.SheetNames[0]], er=0, ec=0;
+      // файл «все счета разом» (Беларусбанк, 02.12.2026): по вкладке на счёт — раньше читалась только первая, остальные молча терялись
+      if(wb.SheetNames.length>1){ setm('stMsg','',''); stMulti(fi); return; }
       // банк занижает размер листа (!ref) — пересчитываем настоящий диапазон по всем ячейкам, иначе видна только шапка
       Object.keys(ws).forEach(function(k){ if(k.charAt(0)==='!') return; var c=XLSX.utils.decode_cell(k); if(c.r>er)er=c.r; if(c.c>ec)ec=c.c; });
       ws['!ref']=XLSX.utils.encode_range({s:{r:0,c:0},e:{r:er,c:ec}});
@@ -620,6 +622,48 @@ function stUpload(){
     stSend(w, fi, rows, null);
   };
   rd.readAsArrayBuffer(fi.files[0]);
+}
+/* несколько выписок в одном файле: разбирает сервер (finstmtparse → sheets), кошелёк вкладки — по номеру счёта;
+   незнакомый счёт выбирают один раз — номер счёта запоминается у кошелька, дальше находится сам */
+var STM=null;
+function stMulti(fi){
+  var rd=new FileReader();
+  rd.onload=function(){ var b64=String(rd.result).split(',')[1]||'';
+    run({vapi:'finstmtparse', b64:b64, name:fi.files[0].name}, 'Читаю выписку…', 'stMsg').then(function(p){ if(!p) return;
+      STM={ file:fi.files[0].name, sheets:p.sheets||[p] }; stMultiDlg(); }); };
+  rd.readAsDataURL(fi.files[0]);
+}
+function stMultiDlg(){
+  var h='<h3>В файле несколько счетов: '+STM.sheets.length+'</h3><div class="mut">Каждая вкладка — выписка по своему счёту. Кошелёк находится по номеру счёта; незнакомый счёт выберите один раз — запомню.</div>'
+    +'<div class="tbl-wrap"><table class="tbl sm"><thead><tr><th>Счёт</th><th>Период</th><th class="num">Приход / расход</th><th>Кошелёк</th></tr></thead><tbody>';
+  STM.sheets.forEach(function(s,i){
+    var bad=s.check&&s.check.ok===false, none=!s.rows.length;
+    var wsel=bad?'<span class="err">'+esc(s.check.note)+' — не загружаю</span>':none?'<span class="mut">операций нет</span>':s.wallet?esc(s.wallet.name)
+      :'<select id="stm_w'+i+'"><option value="">— выберите —</option>'+wOpts('', function(w){ return !w.isCash && !w.accountNo && (!s.currency || w.currency===s.currency); })+'</select>';
+    h+='<tr><td><b>'+esc(s.currency||'счёт')+'</b><div class="sub2">'+esc(s.account||'—')+'</div></td>'
+      +'<td class="n">'+(s.period.from?dm(s.period.from)+'–'+dm(s.period.to):'—')+'<div class="sub2">строк: '+s.rows.length+'</div></td>'
+      +'<td class="num">+'+money(s.sums.credit)+'<div class="sub2">−'+money(s.sums.debit)+'</div></td><td>'+wsel+'</td></tr>'; });
+  dlgOpen(h+'</tbody></table></div>'+dlgFoot('stMultiGo()','Загрузить все'));
+}
+function stMultiGo(){
+  var q=[], miss='', twice='', seen={};
+  STM.sheets.forEach(function(s,i){ if((s.check&&s.check.ok===false)||!s.rows.length) return;
+    var w=s.wallet?s.wallet.id:(el('stm_w'+i)||{}).value; if(!w){ miss=miss||s.account; return; }
+    if(seen[w]) twice=twice||s.account; seen[w]=1;
+    q.push({ s:s, w:w, bind:!s.wallet }); });
+  if(miss){ setm('dlgMsg','warn','Выберите кошелёк для счёта '+esc(miss)+'.'); return; }
+  if(twice){ setm('dlgMsg','warn','Один кошелёк выбран для двух счетов — у каждого счёта свой кошелёк.'); return; }
+  if(!q.length){ setm('dlgMsg','warn','Загружать нечего.'); return; }
+  var done=[];
+  function wname(id){ var w=REF.wallets.filter(function(x){ return x.id===id; })[0]; return w?w.name:''; }
+  function next(){
+    var x=q.shift();
+    if(!x){ dlgClose(); el('stFile').value=''; refsReload().then(function(){ stRefresh(); setm('stMsg','ok','Готово: '+done.join(' · ')+'.'); }); return; }
+    (x.bind?run({vapi:'finwalletaccount', wallet:x.w, account:x.s.account}, 'Запоминаю счёт…', 'dlgMsg'):Promise.resolve({ ok:true })).then(function(b){ if(!b) return;
+      run({vapi:'finstmtupload', wallet:x.w, file:STM.file, rows:JSON.stringify(x.s.rows), closing:x.s.closing==null?'':x.s.closing}, 'Загружаю «'+wname(x.w)+'»: '+x.s.rows.length+' строк…', 'dlgMsg').then(function(r){ if(!r) return;
+        done.push(esc(wname(x.w))+' — добавлено '+r.added+', уже были '+r.skipped); next(); }); });
+  }
+  next();
 }
 function stSend(w, fi, rows, closing){
   run({vapi:'finstmtupload', wallet:w, file:fi.files[0].name, rows:JSON.stringify(rows), closing:closing==null?'':closing}, 'Загружаю '+rows.length+' строк…', 'stMsg').then(function(r){
