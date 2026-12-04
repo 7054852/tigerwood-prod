@@ -42,6 +42,7 @@
   .reghub{ background:var(--green-bg); color:var(--green); padding:0 var(--s-1); border-radius:var(--r-xs); font:var(--t-label); }
   .asmok{ display:inline-flex; align-items:center; justify-content:center; width:16px; height:16px; border-radius:50%;
           background:var(--green); color:var(--on-accent); font:var(--t-label); vertical-align:middle; }
+  .asmok.half{ width:auto; padding:0 var(--s-1); border-radius:var(--r-xs); background:var(--green-bg); color:var(--green); }
   #massbar{ position:sticky; bottom:var(--s-2); z-index:5; background:var(--card); border:1px solid var(--line); border-radius:var(--r-card);
             padding:var(--s-2) var(--s-3); display:flex; gap:var(--s-3); align-items:center; flex-wrap:wrap; box-shadow:var(--shadow-pop); margin-top:var(--s-3); }
   /* ── группы ── */
@@ -187,7 +188,7 @@ function applyData(pr,ac,cat){
   CATIDX={}; ORPHANS=[];
   if(cat&&cat.ok) (cat.groups||[]).forEach(function(g){ (g.models||[]).forEach(function(m){ (m.variants||[]).forEach(function(v){
     if(v.orphan){ ORPHANS.push({eq:v.eq,mod:v.mod}); return; }
-    CATIDX[pkey(v.art)]={hasComp:!!v.hasComp, assembled:!!v.assembled, cost:v.cost||0, hours:v.hours||0,
+    CATIDX[pkey(v.art)]={hasComp:!!v.hasComp, assembled:!!v.assembled, matAssembled:!!v.matAssembled, cost:v.cost||0, hours:v.hours||0,
       price:v.price||0, laborShare:v.laborShare, detailsCount:v.detailsCount||0, opsCount:v.opsCount||0,
       stages:v.stages||[], eq:v.eq, mod:v.mod};
   });});});
@@ -197,6 +198,7 @@ function applyData(pr,ac,cat){
     p._cost=ci.cost||0;
     p._comp=ci.hasComp?(ci.detailsCount+' дет · '+ci.opsCount+' оп'):'';
     p._asm=ci.assembled?'✔':'';
+    p._mat=ci.matAssembled?'✔':'';
     p._share=(ci.laborShare!=null)?ci.laborShare:'';
     p._hasComp=!!ci.hasComp;
   });
@@ -409,16 +411,16 @@ function regView(){
   var gStat={}, eStat={};
   if(!sorted) list.forEach(function(p){
     var g0=(GRPBY==='equip')?(p.equip||'(без оборудования)'):(p.group||'(без группы)');
-    var gs=gStat[g0]||(gStat[g0]={n:0,c:0,cn:0,a:0}); gs.n++; if(p._cost>0){gs.c+=p._cost;gs.cn++;} if(p._asm)gs.a++;
+    var gs=gStat[g0]||(gStat[g0]={n:0,c:0,cn:0,a:0,m:0}); gs.n++; if(p._cost>0){gs.c+=p._cost;gs.cn++;} if(p._asm)gs.a++; if(p._mat)gs.m++;
     if(GRPBY==='group'){
       var ek=g0+'▸'+(p.equip||'—');
-      var es=eStat[ek]||(eStat[ek]={n:0,c:0,cn:0,a:0}); es.n++; if(p._cost>0){es.c+=p._cost;es.cn++;} if(p._asm)es.a++;
+      var es=eStat[ek]||(eStat[ek]={n:0,c:0,cn:0,a:0,m:0}); es.n++; if(p._cost>0){es.c+=p._cost;es.cn++;} if(p._asm)es.a++; if(p._mat)es.m++;
     }
   });
   // средняя себестоимость по группе убрана намеренно: среднее по разнородным товарам
   // ничего не говорит, стоимость операций смотрим по каждому товару в его строке
   function hdrStat(st){ if(!st) return '';
-    return '<span class="gsub">'+st.n+' тов.'+(st.a?' · <span style="color:var(--green);font-weight:600">✔ собрано '+st.a+'/'+st.n+'</span>':'')+'</span>'; }
+    return '<span class="gsub">'+st.n+' тов.'+(st.a||st.m?' · <span style="color:var(--green);font-weight:600">✔ собрано: операции '+st.a+'/'+st.n+' · материалы '+st.m+'/'+st.n+'</span>':'')+'</span>'; }
   var open=!!Q.trim();   // при поиске всё раскрыто, как в старом каталоге
   var cur=null, cur2=null;
   list.forEach(function(p){
@@ -442,14 +444,15 @@ function regView(){
       +'<td><input type="checkbox" '+(SEL[p.sku]?'checked':'')+' onclick="selTgl(\''+sq+'\',this.checked)"></td>'
       +cols.map(function(c){
         if(c.k==='sku') return '<td class="sku" onclick="openCard(\''+sq+'\')" title="открыть карточку">'+esc(p.sku)
-          +(p._asm?' <span class="asmok" title="товар собран — подтверждено директором">✓</span>':'')
+          +asmBadge(p)
           +(p.src==='хаб'?' <span class="reghub">хаб</span>':'')
           +(p.folder?' <a href="'+esc(p.folder)+'" target="_blank" onclick="event.stopPropagation()" title="папка на Drive">📁</a>':'')+'</td>';
         if(c.k==='_comp') return '<td class="dim" onclick="openCard(\''+sq+'\')">'+(p._comp?esc(p._comp):'<span class="pill mute">⚠ нет</span>')+'</td>';
         if(c.k==='_cost') return '<td onclick="openCard(\''+sq+'\')" style="text-align:right;font-variant-numeric:tabular-nums">'+(p._cost?p._cost.toLocaleString('ru-RU',{minimumFractionDigits:2}):'')+'</td>';
         if(c.k==='_share') return '<td class="dim" onclick="openCard(\''+sq+'\')" style="text-align:right">'+(p._share!==''?p._share+'%':'')+'</td>';
-        if(c.k==='_asm') return '<td style="cursor:pointer;text-align:center" onclick="asmTgl(\''+sq+'\')" title="отметка директора: изделие полностью расписано по операциям">'
-          +(p._asm?'<span class="pill ok">✔</span>':'<span class="pill mute">☐</span>')+'</td>';
+        if(c.k==='_asm') return '<td style="text-align:center;white-space:nowrap">'
+          +'<span class="pill '+(p._asm?'ok':'mute')+'" style="cursor:pointer" onclick="asmTgl(\''+sq+'\')" title="отметка директора: товар полностью расписан по операциям">оп. '+(p._asm?'✔':'☐')+'</span> '
+          +'<span class="pill '+(p._mat?'ok':'mute')+'" style="cursor:pointer" onclick="asmTgl(\''+sq+'\',\'mat\')" title="отметка директора: у товара полностью расписаны материалы">мат. '+(p._mat?'✔':'☐')+'</span></td>';
         var v=esc(String(p[c.k]||'').trim());
         if(c.edit) return '<td class="'+(c.cls||'')+' rege" ondblclick="cellEdit(this,\''+sq+'\',\''+c.k+'\')" title="двойной клик — править">'+v+'</td>';
         return '<td class="'+(c.cls||'')+'" onclick="openCard(\''+sq+'\')">'+v+'</td>';
@@ -534,16 +537,24 @@ function cellEdit(td,sku,key){
   inp.onblur=function(){ fin(true); };
 }
 
-// отметка «Собрано» прямо из списка (тот же серверный флаг, что видят заказы)
-function asmTgl(sku){
+// отметки директора «Собрано» прямо из списка: две независимые — расписаны операции (её же видят заказы) и расписаны материалы (what='mat', владелец 05.12.2026)
+function asmBadge(p){
+  if(p._asm&&p._mat) return ' <span class="asmok" title="собрано: операции и материалы — подтверждено директором">✓</span>';
+  if(p._asm) return ' <span class="asmok half" title="собраны только операции; материалы ещё не отмечены">оп</span>';
+  if(p._mat) return ' <span class="asmok half" title="собраны только материалы; операции ещё не отмечены">мат</span>';
+  return '';
+}
+function asmTgl(sku,what){
   var p=prodBy(sku); if(!p) return;
-  var ci=CATIDX[pkey(sku)];
-  if(!ci||!ci.hasComp){ msg('⚠ у «'+esc(sku)+'» не задан состав — сначала распишите операции в карточке'); return; }
-  var on=!ci.assembled;
-  ci.assembled=on; p._asm=on?'✔':''; renderBody();
-  api({vapi:'setassembled',art:sku,val:on?'1':''}).then(function(r){
-    if(!r||!r.ok){ ci.assembled=!on; p._asm=!on?'✔':''; renderBody(); msg('⚠ '+esc((r&&r.error)||'не сохранилось')); }
-  }).catch(function(e){ ci.assembled=!on; p._asm=!on?'✔':''; renderBody(); msg('⚠ '+esc(e.message||e)); });
+  var mat=what==='mat', ci=CATIDX[pkey(sku)]||(CATIDX[pkey(sku)]={});
+  if(!mat&&!ci.hasComp){ msg('⚠ у «'+esc(sku)+'» не задан состав — сначала распишите операции в карточке'); return; }
+  var on=mat?!ci.matAssembled:!ci.assembled;
+  var put=function(v){ if(mat){ ci.matAssembled=v; p._mat=v?'✔':''; } else { ci.assembled=v; p._asm=v?'✔':''; }
+    renderBody(); if($('bomSec')&&CARD&&pkey(CARD)===pkey(sku)&&CTAB==='comp') bomRender(); };
+  put(on);
+  api({vapi:'setassembled',art:sku,val:on?'1':'',what:mat?'mat':''}).then(function(r){
+    if(!r||!r.ok){ put(!on); msg('⚠ '+esc((r&&r.error)||'не сохранилось')); }
+  }).catch(function(e){ put(!on); msg('⚠ '+esc(e.message||e)); });
 }
 
 /* ══════ 🗂 ГРУППЫ ══════ */
@@ -759,25 +770,26 @@ function statView(){
   var byG={};
   P.forEach(function(p){
     var g=p.group||'(без группы)';
-    var o=byG[g]||(byG[g]={n:0,comp:0,asm:0,box:0,fold:0});
+    var o=byG[g]||(byG[g]={n:0,comp:0,asm:0,mat:0,box:0,fold:0});
     var ci=CATIDX[pkey(p.sku)];
     o.n++;
     if(ci&&ci.hasComp) o.comp++;
     if(ci&&ci.assembled) o.asm++;
+    if(ci&&ci.matAssembled) o.mat++;
     if(String(p.boxSize||'').trim()) o.box++;
     if(String(p.folder||'').trim()) o.fold++;
   });
   var names=Object.keys(byG).sort(function(a,b){ return (grpOrd(a)-grpOrd(b))||a.localeCompare(b); });
-  var tot={n:0,comp:0,asm:0,box:0,fold:0};
+  var tot={n:0,comp:0,asm:0,mat:0,box:0,fold:0};
   var rows=names.map(function(g){
     var o=byG[g]; Object.keys(tot).forEach(function(k){ tot[k]+=o[k]; });
     var gi=grpInfo(g)||{};
     var gc=gi.bg||gi.fg||'';
     return '<tr><td><span class="gtag">'+(gc?'<span class="dot g" style="background:'+gc+'"></span>':'')+esc(g)+'</span></td>'
-      +'<td class="num">'+o.n+'</td><td class="num">'+o.comp+'</td><td class="num">'+o.asm+'</td><td class="num">'+o.box+'</td><td class="num">'+o.fold+'</td></tr>';
+      +'<td class="num">'+o.n+'</td><td class="num">'+o.comp+'</td><td class="num">'+o.asm+'</td><td class="num">'+o.mat+'</td><td class="num">'+o.box+'</td><td class="num">'+o.fold+'</td></tr>';
   }).join('');
-  return '<div class="card tbwrap"><table class="tbl"><tr><th>Группа</th><th class="num">Товаров</th><th class="num">Состав задан</th><th class="num">Собрано</th><th class="num">Логистика</th><th class="num">Папка</th></tr>'
-    +rows+'<tr style="font-weight:600"><td>ИТОГО</td><td class="num">'+tot.n+'</td><td class="num">'+tot.comp+'</td><td class="num">'+tot.asm+'</td><td class="num">'+tot.box+'</td><td class="num">'+tot.fold+'</td></tr></table></div>';
+  return '<div class="card tbwrap"><table class="tbl"><tr><th>Группа</th><th class="num">Товаров</th><th class="num">Состав задан</th><th class="num">Операции собраны</th><th class="num">Материалы собраны</th><th class="num">Логистика</th><th class="num">Папка</th></tr>'
+    +rows+'<tr style="font-weight:600"><td>ИТОГО</td><td class="num">'+tot.n+'</td><td class="num">'+tot.comp+'</td><td class="num">'+tot.asm+'</td><td class="num">'+tot.mat+'</td><td class="num">'+tot.box+'</td><td class="num">'+tot.fold+'</td></tr></table></div>';
 }
 
 /* ══════ КАРТОЧКА ТОВАРА (полноэкранно, паттерн «Кадров») ══════ */
@@ -1014,7 +1026,9 @@ function bomRender(){
   if(!b.ok){ box.innerHTML='<div class="card"><div class="empty">'+esc(b.error)+'</div></div>'; return; }
   var t=b.totals, ci=CATIDX[pkey(p.sku)]||{};
   var tile=function(label,val,sub){ return '<div class="bomt"><div class="l">'+label+'</div><div class="v">'+val+'</div>'+(sub?'<div class="s">'+sub+'</div>':'')+'</div>'; };
-  var h='<div class="card"><div class="toolbar"><b>Состав на 1 штуку</b><span class="muted" style="font:var(--t-small)">из чего сделан товар и сколько это стоит</span></div>'
+  var h='<div class="card"><div class="toolbar"><b>Состав на 1 штуку</b><span class="muted" style="font:var(--t-small)">из чего сделан товар и сколько это стоит</span>'
+    +'<div class="end"><span class="pill '+(ci.assembled?'ok':'mute')+'" title="отметка директора по операциям — ставится во вкладке с деталями и операциями">операции '+(ci.assembled?'✔':'☐')+'</span> '
+    +'<span class="pill '+(ci.matAssembled?'ok':'mute')+'" style="cursor:pointer" onclick="asmTgl(\''+jsq(p.sku)+'\',\'mat\')" title="отметка директора: материалы товара расписаны полностью">'+(ci.matAssembled?'✔ материалы собраны':'☐ отметить: материалы собраны')+'</span></div></div>'
     +'<div class="bomtiles">'
     +tile('Материалы',(t.exact?'':'от ')+bomNum(t.mat)+' ₽', (t.gaps?'<span class="warn">не заполнено строк: '+t.gaps+'</span> · ':'')+'детали и комплекты '+bomNum(t.detMat)+' · покрытие '+bomNum(t.coatMat||0)+' · прочее '+bomNum(t.ownMat))
     +tile('Работа по расценкам',bomNum(t.labor)+' ₽', b.productWork?'в т. ч. упаковка и сборка '+bomNum(b.productWork):'')
@@ -1492,7 +1506,7 @@ function editHtml(){
     +'<div class="end">'
     +'<span id="edBar" style="display:'+(DIRTY?'':'none')+'"><span class="warn" style="font:var(--t-small)">есть несохранённые изменения</span> '
     +'<button class="btn sm" onclick="emCancel()">Отменить</button> <button class="btn sm pri" onclick="editSave()">💾 Сохранить состав</button></span>'
-    +'<span class="pill '+(ci.assembled?'ok':'mute')+'" style="cursor:pointer" onclick="asmTgl(\''+jsq(EDART)+'\');compRender()" title="отметка директора — видна и в заказах">'+(ci.assembled?'✔ собрано':'☐ отметить собранным')+'</span>'
+    +'<span class="pill '+(ci.assembled?'ok':'mute')+'" style="cursor:pointer" onclick="asmTgl(\''+jsq(EDART)+'\');compRender()" title="отметка директора: операции расписаны полностью — видна и в заказах">'+(ci.assembled?'✔ операции собраны':'☐ отметить: операции собраны')+'</span>'
     +(ci.hasComp?'<button class="btn sm danger" onclick="compDelAsk()" title="удалить весь состав товара">🗑</button>':'')
     +'</div></div>'
     +'<div id="edWarn">'+(EDWARNS&&EDWARNS.length?warnHtml(EDWARNS):'')+'</div>'
