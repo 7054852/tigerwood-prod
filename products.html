@@ -1013,7 +1013,7 @@ function bomRender(){
   var tile=function(label,val,sub){ return '<div class="bomt"><div class="l">'+label+'</div><div class="v">'+val+'</div>'+(sub?'<div class="s">'+sub+'</div>':'')+'</div>'; };
   var h='<div class="card"><div class="toolbar"><b>Состав на 1 штуку</b><span class="muted" style="font:var(--t-small)">из чего сделан товар и сколько это стоит</span></div>'
     +'<div class="bomtiles">'
-    +tile('Материалы',(t.exact?'':'от ')+bomNum(t.mat)+' ₽', (t.gaps?'<span class="warn">не заполнено строк: '+t.gaps+'</span> · ':'')+'детали '+bomNum(t.detMat)+' · покрытие '+bomNum(t.coatMat||0)+' · прочее '+bomNum(t.ownMat))
+    +tile('Материалы',(t.exact?'':'от ')+bomNum(t.mat)+' ₽', (t.gaps?'<span class="warn">не заполнено строк: '+t.gaps+'</span> · ':'')+'детали и комплекты '+bomNum(t.detMat)+' · покрытие '+bomNum(t.coatMat||0)+' · прочее '+bomNum(t.ownMat))
     +tile('Работа по расценкам',bomNum(t.labor)+' ₽', b.productWork?'в т. ч. упаковка и сборка '+bomNum(b.productWork):'')
     +tile('Итого',(t.exact?'':'от ')+bomNum(t.total)+' ₽', ci.price?'цена '+bomNum(ci.price,0)+' ₽':'')
     +'</div>';
@@ -1045,7 +1045,7 @@ function bomRender(){
     }
   }
   var mb=$('bomMatSec'); if(!mb) return;
-  h='<div class="card">';
+  h=kitsHtml(b)+'<div class="card">';
   h+='<div class="toolbar"><b>Комплектующие и материалы товара</b><span class="muted" style="font:var(--t-small)">то, что кладётся в товар как есть: покупное, фурнитура, упаковка, инструкция</span>'
     +'<div class="end"><button class="btn sm" onclick="bomPartAdd()" title="комплектующее или покупная деталь без наших операций">＋ комплектующее</button> <button class="btn sm pri" onclick="bomMatAdd()">＋ материал</button></div></div>';
   var parts=b.components||[];
@@ -1068,7 +1068,43 @@ function bomRender(){
     +'</tbody></table></div>';
   h+='<div id="bomAdd"></div><div class="msg" id="bomMsg"></div></div>';
   mb.innerHTML=h;
+  if(KITFOCUS>=0){ var kf=$('kit_n_'+KITFOCUS); if(kf){ kf.focus(); KITFOCUS=-1; } }
 }
+// Комплект фурнитуры и коробка товара (владелец 04.12.2026): «Фурнитура <товар>» / «Коробка <товар>» из блока «Упаковка изделия» — позиция реестра
+// со своим составом: что кладём в пакет и сколько. Состав общий для всех товаров, где стоит этот комплект (compsave); по нему считаются стоимость и закупка.
+var KITFOCUS=-1;
+function kitsHtml(b){
+  var kits=b.kits||[]; if(!kits.length) return '';
+  var h='<div class="card"><div class="toolbar"><b>Комплект фурнитуры и коробка</b><span class="muted" style="font:var(--t-small)">что кладём в пакет и во что упаковываем: крепёж, ключи, пакетики, коробочки — сколько на 1 комплект</span></div>'
+    +'<datalist id="kitMats">'+(b.matList||[]).map(function(m){ return '<option value="'+esc(m.name)+'">'+esc((m.role||'')+' · '+(m.unit||'')+(m.price?' · '+String(m.price).replace('.',',')+' ₽':' · без цены'))+'</option>'; }).join('')+'</datalist>';
+  kits.forEach(function(k,ki){
+    h+='<div class="toolbar" style="margin-top:var(--s-3)"><b>'+(k.packKind==='furn'?'🔩 ':'📦 ')+esc(k.name)+'</b>'
+      +'<span class="muted" style="font:var(--t-small)">'+(k.qty!==1?'на товар: '+String(k.qty).replace('.',',')+' шт · ':'')+'один на все товары с этим комплектом</span>'
+      +'<div class="end">'+(k.cost!=null?'<b>'+bomNum(k.sum)+' ₽</b>'+(k.gap?' <span class="warn">'+esc(k.gap)+'</span>':''):'<span class="warn">'+esc(k.gap)+'</span>')+'</div></div>'
+      +'<div class="tbl-wrap"><table class="tbl sm mob"><thead><tr><th>Что внутри</th><th class="num">Кол-во</th><th class="num">Цена</th><th class="num">Сумма, ₽</th><th></th></tr></thead><tbody>'
+      +(k.parts||[]).map(function(x,i){ return '<tr><td data-l="Что внутри">'+esc(x.name)+(x.gap?' <span class="warn">'+esc(x.gap)+'</span>':'')+'</td>'
+        +'<td data-l="Кол-во" class="num"><input value="'+String(x.qty).replace('.',',')+'" inputmode="decimal" style="width:80px;text-align:right" onchange="kitQty('+ki+','+i+',this.value)"> '+esc(x.unit)+'</td>'
+        +'<td data-l="Цена" class="num">'+(x.price?bomNum(x.price):'—')+'</td><td data-l="Сумма" class="num">'+(x.sum?bomNum(x.sum):'—')+'</td>'
+        +'<td class="num"><button class="btn sm" onclick="kitDel('+ki+','+i+')" title="убрать из комплекта">✕</button></td></tr>'; }).join('')
+      +'<tr><td data-l="Добавить"><input id="kit_n_'+ki+'" list="kitMats" placeholder="＋ материал: начните писать название" style="width:100%;min-width:240px"></td>'
+      +'<td class="num"><input id="kit_q_'+ki+'" inputmode="decimal" placeholder="кол-во" style="width:80px;text-align:right" onkeydown="if(event.key===\'Enter\')kitAdd('+ki+')"></td>'
+      +'<td colspan="3"><button class="btn sm pri" onclick="kitAdd('+ki+')">Добавить</button></td></tr>'
+      +'</tbody></table></div>';
+  });
+  return h+'<div class="msg" id="kitMsg"></div></div>';
+}
+function kitOf(ki){ var b=BOM[pkey(CARD)]; return b&&b.kits&&b.kits[ki]; }
+function kitParts(k){ return (k.parts||[]).map(function(x){ return x.type==='material'?{material:x.name,qty:x.qty}:{detail:x.name,qty:x.qty}; }); }
+function kitPut(ki,parts){ var k=kitOf(ki); if(!k) return;
+  apiPost({vapi:'compsave', name:k.name, data:JSON.stringify({parts:parts})}).then(function(r){
+    if(!r||!r.ok){ var m=$('kitMsg'); if(m){ m.className='msg err'; m.textContent=(r&&r.error)||'не сохранилось'; } return; }
+    delete BOM[pkey(CARD)]; KITFOCUS=ki; bomRender(); });
+}
+function kitQty(ki,i,v){ var k=kitOf(ki); if(!k) return; var l=kitParts(k); if(!l[i]) return; l[i].qty=v; kitPut(ki,l); }
+function kitDel(ki,i){ var k=kitOf(ki); if(!k) return; var l=kitParts(k); l.splice(i,1); kitPut(ki,l); }
+function kitAdd(ki){ var k=kitOf(ki); if(!k) return; var n=($('kit_n_'+ki).value||'').trim(), q=$('kit_q_'+ki).value;
+  if(!n){ var m=$('kitMsg'); if(m){ m.className='msg err'; m.textContent='выберите материал из списка'; } return; }
+  var l=kitParts(k); l.push({material:n, qty:q}); kitPut(ki,l); }
 function bomEditSave(di){
   var d=EM[di]; if(!d) return; var data={};
   [['mat','material'],['ps','perSheet'],['sv','serviceCost'],['bp','buyPrice'],['L','L'],['B','B'],['h','h'],['D','D']].forEach(function(x){ var e=$('be_'+x[0]+'_'+di); if(e) data[x[1]]=e.value; });
@@ -1311,7 +1347,7 @@ function packKindOf(detail,level){
 function packRuleName(kind,eq){ return kind==='product'?eq:(kind==='furn'?'Фурнитура ':'Коробка ')+eq; }
 function packNameNote(kind,detail,eq,block){
   if(!eq||pkey(detail)===pkey(packRuleName(kind,eq))) return '';
-  return '<div style="font:var(--t-tiny);color:var(--amber)">⚠ названа по блоку «'+esc(block||detail)+'», а не по товару «'+esc(eq)+'» — наведите порядок: Операции → Дубли → «📦 Проверить упаковку»</div>';
+  return '<div style="font:var(--t-tiny);color:var(--amber)">⚠ называется «'+esc(detail)+'», а по правилу — «'+esc(packRuleName(kind,eq))+'» — наведите порядок: Операции → Дубли → «📦 Проверить упаковку»</div>';
 }
 function rub(x){ return (Number(x)||0).toLocaleString('ru-RU',{minimumFractionDigits:2,maximumFractionDigits:4}); }
 

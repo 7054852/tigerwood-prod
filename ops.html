@@ -196,7 +196,7 @@
 
 <!-- ═══ РЕЕСТР ДЕТАЛЕЙ ═══ -->
 <div id="pane_detreg" class="hide">
-  <div class="toolbar"><input id="detFilter" type="search" class="search" placeholder="🔎 код / наименование детали" oninput="renderDetReg()"><span class="chips" id="detChips"></span><span class="meta" id="detRegCnt"></span></div>
+  <div class="toolbar"><input id="detFilter" type="search" class="search" placeholder="🔎 код, деталь, оборудование или модель товара" oninput="renderDetReg()"><select id="detEq" onchange="renderDetReg()" title="все детали товаров этого оборудования"></select><span class="chips" id="detChips"></span><span class="meta" id="detRegCnt"></span></div>
   <div class="note hint"><div>Один реестр деталей на всё: для операций, нарядов и состава изделий. У детали укажите, <b>из чего она</b>: делаем сами — материал и сколько штук выходит из листа; покупаем готовой — цена покупки. Можно заполнить и то и другое — тогда считаем своё изготовление. Размеры нужны для расчёта лака и краски. Заполняется один раз и работает во всех товарах.</div></div>
   <datalist id="drMats"></datalist>
   <div class="toolbar tray">
@@ -210,8 +210,8 @@
 
 <!-- ═══ КОМПЛЕКТУЮЩИЕ ═══ -->
 <div id="pane_comps" class="hide">
-  <div class="toolbar"><input id="cpFilter" type="search" class="search" placeholder="🔎 комплектующее" oninput="cpRender()"><span class="meta" id="cpCnt"></span></div>
-  <div class="note hint"><div>Комплектующее — то, что <b>собрано из нескольких частей</b>: деталей, материалов, других комплектующих. Пример: барашек = шайба из фанеры + болт + клей. Покупаем готовым — впишите цену покупки. Состав один на все товары: поменяли здесь — поменялось везде. Операции и расценки у комплектующего — как у детали, на вкладке «Операции (расценки)».</div></div>
+  <div class="toolbar"><input id="cpFilter" type="search" class="search" placeholder="🔎 комплектующее, оборудование или модель товара" oninput="cpRender()"><span class="chips" id="cpChips"></span><span class="meta" id="cpCnt"></span></div>
+  <div class="note hint"><div>Комплектующее — то, что <b>собрано из нескольких частей</b>: деталей, материалов, других комплектующих. Пример: барашек = шайба из фанеры + болт + клей. Покупаем готовым — впишите цену покупки. <b>Комплект фурнитуры</b> и <b>коробка</b> товара тоже здесь: впишите, что кладём в пакет (крепёж, ключи, пакетики, коробочки) и сколько — по этим числам считается стоимость товара и закупка. Состав один на все товары: поменяли здесь — поменялось везде. Операции и расценки у комплектующего — как у детали, на вкладке «Операции (расценки)».</div></div>
   <datalist id="cpNames"></datalist><datalist id="cpPartList"></datalist>
   <div class="toolbar tray">
     <input id="cpNewName" list="cpNames" placeholder="название нового комплектующего" style="min-width:300px" onkeydown="if(event.key==='Enter')cpAdd()">
@@ -785,8 +785,8 @@ function drLoad(){ api({vapi:'detreg'}).then(function(r){ if(!r||!r.ok){ setMsg(
   renderDetReg(); cpRender(); }); }
 function drRow(name){ return ((DR&&DR.rows)||[]).filter(function(x){ return x.name===name; })[0]; }
 function drCostHtml(d){ return d.cost==null?'<span class="warn" title="'+esc(d.gap)+'">'+esc(d.gap)+'</span>':'<b>'+String(Number(d.cost).toFixed(2)).replace('.',',')+'</b>'; }
-function drChips(){ var c=DR.counts||{}, o=[['','все '+c.all],['open','в открытых заказах '+c.open],['gap','не заполнено '+c.openGap]];
-  el('detChips').innerHTML=o.map(function(x){ return '<span class="chip'+(DRF===x[0]?' on':'')+'" onclick="DRF=\''+x[0]+'\';renderDetReg()"'+(x[0]==='gap'?' title="детали открытых заказов, у которых не хватает данных для расчёта материала"':'')+'>'+esc(x[1])+'</span>'; }).join(''); }
+function drChips(){ var c=DR.counts||{}, o=[['','все '+c.all],['open','в открытых заказах '+c.open],['gap','не заполнено '+c.openGap],['arch','архив '+(c.arch||0)]];
+  el('detChips').innerHTML=o.map(function(x){ return '<span class="chip'+(DRF===x[0]?' on':'')+'" onclick="DRF=\''+x[0]+'\';renderDetReg()"'+(x[0]==='gap'?' title="детали открытых заказов, у которых не хватает данных для расчёта материала"':x[0]==='arch'?' title="не стоят ни в одном товаре; в поиске идут после актуальных"':'')+'>'+esc(x[1])+'</span>'; }).join(''); }
 function drSave(name, field, value, inp){
   var data={}; data[field]=value;
   apiPost({vapi:'detsrcsave', detail:name, data:JSON.stringify(data)}).then(function(r){
@@ -799,7 +799,13 @@ function drSave(name, field, value, inp){
 }
 // ── Комплектующие (04.12.2026): позиция того же реестра со своим составом — материалы и другие позиции × количество. Данные — тот же detreg.
 function cpNum(v,dg){ return (Number(v)||0).toLocaleString('ru-RU',{minimumFractionDigits:dg==null?2:dg,maximumFractionDigits:dg==null?2:dg}); }
-function cpRows(){ return ((DR&&DR.rows)||[]).filter(function(d){ return d.kind==='component'; }); }
+// «Фурнитура <товар>» и «Коробка <товар>» — тоже комплектующие: комплект крепежа, пакетиков, ключей, коробочек (владелец 04.12.2026)
+var CPF='';
+function cpKind(d){ return d.packKind||'node'; }
+function cpRows(){ return ((DR&&DR.rows)||[]).filter(function(d){ return (d.kind==='component'||d.pack)&&!d.arch; }); }
+function cpChips(){ var all=cpRows(), n=function(k){ return all.filter(function(d){ return cpKind(d)===k; }).length; };
+  var o=[['','все '+all.length],['furn','фурнитура '+n('furn')],['box','коробки '+n('box')],['node','узлы '+n('node')],['gap','не заполнено '+all.filter(function(d){ return d.gap; }).length]];
+  el('cpChips').innerHTML=o.map(function(x){ return '<span class="chip'+(CPF===x[0]?' on':'')+'" onclick="CPF=\''+x[0]+'\';cpRender()">'+esc(x[1])+'</span>'; }).join(''); }
 function cpCall(name, data, okText){
   apiPost({vapi:'compsave', name:name, data:JSON.stringify(data)}).then(function(r){
     if(!r||!r.ok){ setMsg('cpMsg',false,(r&&r.error)||'не сохранилось'); return; }
@@ -820,16 +826,16 @@ function cpBuy(name,v,inp){ apiPost({vapi:'detsrcsave', detail:name, data:JSON.s
 function cpToDetail(name){ ask('Вернуть «'+name+'» в обычные детали?', function(){ cpCall(name,{kind:'detail'},'✓ «'+name+'» снова деталь'); }, 'Вернуть'); }
 function cpRender(){ var box=el('cpList'); if(!box||!DR) return;
   var f=(el('cpFilter')&&el('cpFilter').value||'').toLowerCase();
-  var rows=cpRows().filter(function(d){ return !f || (d.code+' '+d.name).toLowerCase().indexOf(f)>=0; });
-  el('cpCnt').textContent='комплектующих: '+cpRows().length;
+  var rows=cpRows().filter(function(d){ if(CPF==='gap'?!d.gap:(CPF&&cpKind(d)!==CPF)) return false; return !f || (d.code+' '+d.name+' '+(d.eqs||[]).join(' ')+' '+(d.mods||[]).join(' ')).toLowerCase().indexOf(f)>=0; });
+  cpChips(); el('cpCnt').textContent='показано: '+rows.length;
   el('cpNames').innerHTML=(DR.rows||[]).filter(function(d){ return d.kind!=='component'&&!d.pack; }).map(function(d){ return '<option value="'+esc(d.name)+'">деталь — сделать комплектующим</option>'; }).join('');
   el('cpPartList').innerHTML=(DR.materials||[]).map(function(m){ return '<option value="'+esc(m.name)+'">материал · '+esc(m.unit||'')+(m.price?' · '+cpNum(m.price)+' ₽':' · без цены')+'</option>'; }).join('')
     +(DR.rows||[]).filter(function(d){ return !d.pack; }).map(function(d){ return '<option value="'+esc(d.name)+'">'+(d.kind==='component'?'комплектующее':'деталь')+'</option>'; }).join('');
   if(!rows.length){ box.innerHTML='<div class="hint" style="padding:var(--s-4)">'+(cpRows().length?'ничего не найдено':'Комплектующих пока нет. Впишите название выше и нажмите «➕ Комплектующее».')+'</div>'; return; }
   box.innerHTML=rows.map(function(d){ var n=jsq(d.name), c=esc(d.code);
-    return '<div class="card" style="margin-top:var(--s-3)"><div class="toolbar"><b>'+esc(d.name)+'</b><span class="meta">код '+c+(d.products?' · в товарах: '+d.products:'')+(d.orders.length?' · '+esc(d.orders.join(', ')):'')+'</span>'
+    return '<div class="card" style="margin-top:var(--s-3)"><div class="toolbar"><b>'+esc(d.name)+'</b><span class="meta">'+(d.packKind==='furn'?'комплект фурнитуры · ':d.packKind==='box'?'коробка товара · ':'')+'код '+c+(d.products?' · в товарах: '+d.products:'')+(d.orders.length?' · '+esc(d.orders.join(', ')):'')+'</span>'
       +'<span style="flex:1"></span><span class="meta">материал на 1 шт:</span> '+(d.cost==null?'<span class="warn">'+esc(d.gap)+'</span>':'<b>'+cpNum(d.cost)+' ₽</b>'+(d.gap?' <span class="warn">'+esc(d.gap)+'</span>':''))
-      +' <button class="gray sm" onclick="cpToDetail('+n+')" title="это не комплектующее — вернуть в обычные детали (только без состава)">↩ в детали</button></div>'
+      +(d.pack?'':' <button class="gray sm" onclick="cpToDetail('+n+')" title="это не комплектующее — вернуть в обычные детали (только без состава)">↩ в детали</button>')+'</div>'
       +'<div class="tbl-wrap"><table class="tbl sm"><thead><tr><th>Что входит</th><th class="num" style="width:150px">Кол-во на 1 шт</th><th class="num" style="width:110px">Цена</th><th class="num" style="width:110px">Сумма, ₽</th><th style="width:40px"></th></tr></thead><tbody>'
       +(d.parts.length?d.parts.map(function(x,i){ return '<tr><td>'+esc(x.name)+' <span class="meta">'+(x.type==='material'?'материал':x.type==='component'?'комплектующее':'деталь')+'</span>'+(x.gap?' <span class="warn">'+esc(x.gap)+'</span>':'')+'</td>'
           +'<td class="num"><input value="'+String(x.qty).replace('.',',')+'" inputmode="decimal" style="width:80px;text-align:right" onchange="cpPartQty('+n+','+i+',this.value)"> '+esc(x.unit)+'</td>'
@@ -845,27 +851,36 @@ function cpRender(){ var box=el('cpList'); if(!box||!DR) return;
 }
 function renderDetReg(){ if(!DR){ return; }
   var f=(el('detFilter')&&el('detFilter').value||'').toLowerCase();
-  var rows=(DR.rows||[]).filter(function(d){ if(DRF==='open'&&!d.orders.length) return false; if(DRF==='gap'&&!(d.orders.length&&d.gap)) return false; return !f || (d.code+' '+d.name).toLowerCase().indexOf(f)>=0; });
+  // оборудование: все детали его товаров — фанера, МДФ, UV, упаковка
+  var eqSel=el('detEq'), eqCur=eqSel?eqSel.value:'', eqs={};
+  (DR.rows||[]).forEach(function(d){ if(d.arch) return; (d.eqs||[]).forEach(function(e){ eqs[e]=1; }); if(d.equip) eqs[d.equip]=1; });
+  if(eqSel){ eqSel.innerHTML='<option value="">всё оборудование</option>'+Object.keys(eqs).sort(function(a,b){ return a.localeCompare(b,'ru'); }).map(function(e){ return '<option'+(e===eqCur?' selected':'')+'>'+esc(e)+'</option>'; }).join(''); }
+  var inEq=function(d){ return !eqCur || d.equip===eqCur || (d.eqs||[]).indexOf(eqCur)>=0; };
+  // архив: без поиска не показываем (кнопка «архив»); в поиске — после актуальных (сервер уже отдаёт их последними)
+  var rows=(DR.rows||[]).filter(function(d){ if(DRF==='open'&&!d.orders.length) return false; if(DRF==='gap'&&!(d.orders.length&&d.gap)) return false;
+    if(DRF==='arch'?!d.arch:(d.arch&&!f)) return false; if(!inEq(d)) return false;
+    return !f || (d.code+' '+d.name+' '+(d.equip||'')+' '+(d.eqs||[]).join(' ')+' '+(d.mods||[]).join(' ')).toLowerCase().indexOf(f)>=0; });
   drChips(); el('detRegCnt').textContent='показано: '+rows.length;
+  var where=function(d){ var a=[]; if(d.arch) a.push('🗄 архив'); if(d.equip) a.push(esc(d.equip)); if(d.pair) a.push('🔗 пара: '+esc(d.pair)); if(d.orders.length) a.push(esc(d.orders.join(', '))); if(d.products) a.push('товаров: '+d.products);
+    return a.length?'<div class="sub2">'+a.join(' · ')+'</div>':''; };
+  var acts=function(d){ return '<button class="gray sm" title="добавить детали операцию с расценкой (первую или ещё одну)" onclick="firstOpFor('+jsq(d.name)+')">＋оп</button> '
+    +(d.arch?'<button class="ic" title="вернуть из архива" onclick="detArch('+jsq(d.name)+',0)">↩</button>':(!d.products?'<button class="ic" title="в архив: деталь не стоит ни в одном товаре" onclick="detArch('+jsq(d.name)+',1)">🗄</button>':''))
+    +' <button class="ic" title="убрать из реестра (только если нет расценок и составов)" onclick="delDetRef('+jsq(d.name)+')">🗑</button>'; };
   var num=function(v){ return v?String(v).replace('.',','):''; };
   var inp=function(d, field, v, w, ph, title){ return '<input value="'+esc(num(v))+'" inputmode="decimal" placeholder="'+ph+'" title="'+title+'" style="width:'+w+'px;text-align:right" onchange="drSave('+jsq(d.name)+',\''+field+'\',this.value,this)">'; };
   el('detRegTbl').querySelector('tbody').innerHTML = rows.map(function(d){
-    if(d.pack) return '<tr><td style="white-space:nowrap">'+codeCell('det',d.name,d.code)+'</td><td>'+nameCell('det',d.name)+(d.orders.length||d.products?'<div class="sub2">'+esc(d.orders.join(', '))+(d.orders.length&&d.products?' · ':'')+(d.products?'товаров: '+d.products:'')+'</div>':'')+'</td>'
-      +'<td colspan="5" class="muted">упаковка товара — это работа, материал не нужен; сами коробка и крепёж вписываются в товаре, на вкладке «Состав»</td>'
-      +'<td style="white-space:nowrap"><button class="gray sm" onclick="firstOpFor('+jsq(d.name)+')">＋оп</button> <button class="ic" onclick="delDetRef('+jsq(d.name)+')">🗑</button></td></tr>';
-    if(d.kind==='component') return '<tr><td style="white-space:nowrap">'+codeCell('det',d.name,d.code)+'</td><td>'+nameCell('det',d.name)+(d.orders.length||d.products?'<div class="sub2">'+esc(d.orders.join(', '))+(d.orders.length&&d.products?' · ':'')+(d.products?'товаров: '+d.products:'')+'</div>':'')+'</td>'
-      +'<td colspan="4" class="muted">комплектующее'+(d.parts.length?' · частей: '+d.parts.length:'')+' — состав на вкладке «<a onclick="tab(\'comps\')">Комплектующие</a>»</td><td class="num">'+drCostHtml(d)+'</td>'
-      +'<td style="white-space:nowrap"><button class="gray sm" onclick="firstOpFor('+jsq(d.name)+')">＋оп</button> <button class="ic" onclick="delDetRef('+jsq(d.name)+')">🗑</button></td></tr>';
+    if(d.pack||d.kind==='component') return '<tr><td style="white-space:nowrap">'+codeCell('det',d.name,d.code)+'</td><td>'+nameCell('det',d.name)+where(d)+'</td>'
+      +'<td colspan="4" class="muted">'+(d.packKind==='furn'?'комплект фурнитуры':d.packKind==='box'?'коробка товара':'комплектующее')+(d.parts.length?' · частей: '+d.parts.length:'')+' — что внутри, на вкладке «<a onclick="CPF=\''+(d.packKind||'node')+'\';tab(\'comps\')">Комплектующие</a>»</td><td class="num">'+drCostHtml(d)+'</td>'
+      +'<td style="white-space:nowrap">'+acts(d)+'</td></tr>';
     return '<tr><td style="white-space:nowrap">'+codeCell('det',d.name,d.code)+'</td>'
-    +'<td>'+nameCell('det',d.name)+(d.orders.length||d.products?'<div class="sub2">'+esc(d.orders.join(', '))+(d.orders.length&&d.products?' · ':'')+(d.products?'товаров: '+d.products:'')+'</div>':'')+'</td>'
+    +'<td>'+nameCell('det',d.name)+where(d)+'</td>'
     +'<td><input list="drMats" value="'+esc(d.material)+'" placeholder="материал" style="min-width:200px" onchange="drSave('+jsq(d.name)+',\'material\',this.value,this)">'
        +(d.serviceCost?'<div class="sub2">услуга на стороне '+num(d.serviceCost)+' ₽/шт</div>':'')+'</td>'
     +'<td class="num">'+inp(d,'perSheet',d.perSheet,70,'шт','сколько штук выходит из одного листа'+(d.unit?' («'+esc(d.unit)+'»)':''))+'</td>'
     +'<td class="num">'+inp(d,'buyPrice',d.buyPrice,80,'₽/шт','если деталь покупаем готовой — цена за штуку; указаны материал и штук из листа — считаем своё изготовление')+'</td>'
     +'<td style="white-space:nowrap">'+inp(d,'L',d.L,62,'длина','длина, мм')+' × '+inp(d,'B',d.B,56,'шир.','ширина, мм')+' × '+inp(d,'h',d.h,46,'толщ.','толщина, мм')+' ⌀ '+inp(d,'D',d.D,46,'⌀','диаметр, мм — для круглой детали')+'</td>'
     +'<td class="num" id="drc_'+esc(d.code)+'">'+drCostHtml(d)+'</td>'
-    +'<td style="white-space:nowrap"><button class="gray sm" title="добавить детали операцию с расценкой (первую или ещё одну)" onclick="firstOpFor('+jsq(d.name)+')">＋оп</button> '
-    +'<button class="ic" title="убрать из реестра (только если нет расценок и составов)" onclick="delDetRef('+jsq(d.name)+')">🗑</button></td></tr>'; }).join('') || '<tr><td colspan="8" class="hint">нет деталей</td></tr>';
+    +'<td style="white-space:nowrap">'+acts(d)+'</td></tr>'; }).join('') || '<tr><td colspan="8" class="hint">нет деталей</td></tr>';
 }
 // Участок и техпорядок операции (колонки матриц карточки заказа и ведомости переучёта): опции «участок» и «после какой операции».
 var SITE_COLOR={'Механика':'#DBEAFE','Шлифовка':'#BAE6FD','Покрытие':'#D1FAE5','Сборка':'#FEF3C7','Прочее':'#EEF0F3'};
@@ -1029,9 +1044,12 @@ function detailBlock(det, db, showSel){
     var ri=__ri++;
     var inS='text-align:right;font-variant-numeric:tabular-nums';
     var ca=jsq(det)+','+jsq(o.op);
-    var tr='<tr id="oprow_'+ri+'"'+(opened?' style="background:var(--accent-bg)"':'')+'>'
+    var own=!db.pair?'':(o.own
+        ?' <a class="pill warn" style="cursor:pointer" title="у пары «'+esc(db.pair)+'» эта операция стоит по-своему и за парой не меняется. Нажмите — сделать снова общей" onclick="event.stopPropagation();rateOwn('+ca+',0,'+jsq(db.pair)+')">своя</a>'
+        :' <a class="pill mute" style="cursor:pointer" title="расценка общая с парой «'+esc(db.pair)+'»: поменяете здесь — поменяется и там. Нажмите — сделать своей" onclick="event.stopPropagation();rateOwn('+ca+',1,'+jsq(db.pair)+')">🔗</a>');
+    var tr='<tr id="oprow_'+ri+'" data-det="'+esc(det)+'" data-op="'+esc(o.op)+'"'+(opened?' style="background:var(--accent-bg)"':'')+'>'
       +'<td class="code" title="'+esc(o.fullCode||'')+'">'+esc(o.fullCode||'')+'</td>'
-      +'<td class="opname"><span class="muted" style="font:var(--t-label)">'+(oi+1)+'.</span> '+up+dn+' <span onclick="toggleOp('+ca+')" style="cursor:pointer;border-bottom:1px dotted var(--muted)" title="замер · статус · удалить">'+esc(o.op)+'</span></td>'
+      +'<td class="opname"><span class="muted" style="font:var(--t-label)">'+(oi+1)+'.</span> '+up+dn+' <span onclick="toggleOp('+ca+')" style="cursor:pointer;border-bottom:1px dotted var(--muted)" title="замер · статус · удалить">'+esc(o.op)+'</span>'+own+'</td>'
       +'<td class="num" data-l="шт/час"><input class="c_ph" value="'+(o.norm||'')+'" onclick="event.stopPropagation()" onchange="setInline('+ri+','+ca+',\'ph\')" style="'+inS+'"></td>'
       +'<td class="num" data-l="коэф"><input class="c_k" value="'+(o.koef||1)+'" onclick="event.stopPropagation()" onchange="setInline('+ri+','+ca+',\'k\')" style="'+inS+'"></td>'
       +'<td class="num" data-l="расц."><input class="c_rate" value="'+(o.rate||0)+'" onclick="event.stopPropagation()" onchange="setInline('+ri+','+ca+',\'rate\')" style="'+inS+';font-weight:600;color:var(--green)"></td>'
@@ -1047,6 +1065,9 @@ function detailBlock(det, db, showSel){
   return '<div style="border:1px solid var(--line);border-radius:10px;margin:8px 0;overflow:hidden;background:var(--card)">'
     +'<div style="padding:8px 12px;background:var(--bg2);display:flex;gap:8px;align-items:center;flex-wrap:wrap">'
     +  '<b>'+esc(det)+'</b>'+(no?' <span class="hint">№'+esc(no)+'</span>':'')
+    +  (db.pair?' <span class="pill info" title="пара: '+esc(db.pair)+'. Расценка операции общая, кроме помеченных «своя»">🔗 пара: '+esc((String(db.pair).match(/(?:лев|прав)(?:ая|ый|ое)/i)||[db.pair])[0])+'</span><button class="ic" title="развязать пару" onclick="pairOff('+jsq(det)+','+jsq(db.pair)+')">✕</button>'
+        :(SIDE_RE.test(det)?' <button class="gray sm" title="связать левую и правую: расценка операций станет общей" onclick="pairAsk('+jsq(det)+')">🔗 пара</button>':''))
+    +  (db.arch?' <button class="gray sm" title="деталь снова нужна — вернуть в актуальные" onclick="detArch('+jsq(det)+',0)">↩ из архива</button>':'')
     +  '<span style="flex:1"></span>'+sel
     +  '<button class="gray sm" onclick="addOp('+jsq(det)+')">＋ операция</button>'
     +  '<button class="green sm" onclick="addOpsBlock('+jsq(det)+')">＋ блоком</button>'
@@ -1059,36 +1080,63 @@ function detailBlock(det, db, showSel){
     +'<thead><tr><th>№</th><th>Операция</th><th class="num">шт/час</th><th class="num">коэф</th><th class="num">Расц.</th><th class="num">Изм.</th><th>Статус</th></tr></thead><tbody>'
     +  body+'</tbody></table></div>';
 }
+var ARCH='🗄 Архив';
+// пара «левая / правая»: расценка операции общая, пока у неё не стоит «своя»
+var SIDE_RE=/(лев|прав)(ая|ый|ое)/i;
+function pairGuess(det){ var m=SIDE_RE.exec(det); if(!m) return ''; var o=m[1].toLowerCase()==='лев'?'прав':'лев', want=det.replace(SIDE_RE,function(x,a,b){ return (a.charAt(0)===a.charAt(0).toUpperCase()?o.charAt(0).toUpperCase()+o.slice(1):o)+b; });
+  return (DATA.detailsCatalog||[]).some(function(x){ return x.name===want; })?want:''; }
+function pairAsk(det){
+  dlg('Пара для «'+det+'»', '<div class="hint" style="margin-bottom:8px">Левая и правая деталь: расценка каждой операции у них общая — поменяли у одной, поменялась у второй. Если какая-то операция у них стоит по-разному, её можно пометить «своя».</div>'
+    +'<input id="pairInp" list="detNames" value="'+esc(pairGuess(det))+'" placeholder="вторая деталь пары" style="width:100%">',
+    function(){ var v=(el('pairInp').value||'').trim(); if(v) pairSet(det,v); }, 'Связать');
+}
+function pairSet(det,pair){
+  apiPost({vapi:'detpair',detail:det,pair:pair}).then(function(r){
+    if(!r||!r.ok){ nope(r&&r.error); return; }
+    if(pair && r.differ && r.differ.length) dlg('Пара связана', '<div>Расценки этих операций у деталей сейчас разные — они помечены «своя» и за парой не меняются:<br><b>'+esc(r.differ.join(', '))+'</b>.<br>Остальные операции теперь общие.</div>', function(){}, 'Понятно');
+    load();
+  }).catch(function(e){ nope(errOf(e)); });
+}
+function pairOff(det,pair){ ask('Развязать пару «'+det+'» и «'+pair+'»? Расценки останутся как есть, но меняться будут по отдельности.', function(){ pairSet(det,''); }, 'Развязать'); }
+function rateOwn(det,op,on,pair){
+  var go=function(){ apiPost({vapi:'rateown',detail:det,op:op,own:on?'1':'0'}).then(function(r){ if(!r||!r.ok){ nope(r&&r.error); return; } load(); }).catch(function(e){ nope(errOf(e)); }); };
+  if(on) go(); else ask('Сделать расценку «'+op+'» снова общей? У пары «'+pair+'» она станет такой же, как здесь.', go, 'Сделать общей');
+}
+function detArch(det,on){
+  apiPost({vapi:'detarch',detail:det,on:on?'1':'0'}).then(function(r){ if(!r||!r.ok){ nope(r&&r.error); return; } load(); if(curTab==='detreg'||curTab==='comps') drLoad(); }).catch(function(e){ nope(errOf(e)); });
+}
 function renderOps(){ if(!DATA) return; __ri=0;
   var f=(el('opsFilter')&&el('opsFilter').value||'').toLowerCase();
   var grp=el('grpEq')&&el('grpEq').checked;
   var tree={}, eqOrder=[];
   function ensure(e,d){ if(!tree[e]){tree[e]={dets:{},order:[]};eqOrder.push(e);} if(!tree[e].dets[d]){tree[e].dets[d]={ops:[],code:'',equip:(e==='__all__'?'':e)};tree[e].order.push(d);} return tree[e].dets[d]; }
+  // архив (деталь не стоит ни в одном товаре) — отдельным блоком после всех; в поиске тоже в самом низу
   DATA.rates.forEach(function(o){
     if(f && (o.name+' '+o.op+' '+(o.fullCode||'')+' '+(o.equip||'')).toLowerCase().indexOf(f)<0) return;
-    var db=ensure(grp?(o.equip||'Общие'):'__all__', o.name); db.ops.push(o); if(o.detCode)db.code=o.detCode; if(o.equip)db.equip=o.equip;
+    var db=ensure(grp?(o.arch?ARCH:(o.equip||'Общие')):'__all__', o.name); db.ops.push(o); if(o.detCode)db.code=o.detCode; if(o.equip)db.equip=o.equip; if(o.pair)db.pair=o.pair; if(o.arch)db.arch=1;
   });
   var have={}; DATA.rates.forEach(function(o){ have[o.name]=1; });
   JUST=JUST.filter(function(j){ return !have[j.detail]; });
   (DATA.detEquip||[]).concat(JUST).forEach(function(de){   // пустые детали/блоки без операций
     if(f && (de.detail+' '+(de.equip||'')).toLowerCase().indexOf(f)<0) return;
-    var db=ensure(grp?(de.equip||'Общие'):'__all__', de.detail); if(!db.code)db.code=de.code||''; if(de.equip)db.equip=de.equip;
+    var db=ensure(grp?(de.arch?ARCH:(de.equip||'Общие')):'__all__', de.detail); if(!db.code)db.code=de.code||''; if(de.equip)db.equip=de.equip; if(de.pair)db.pair=de.pair; if(de.arch)db.arch=1;
   });
-  eqOrder.sort(function(a,b){ if(a==='Общие')return 1; if(b==='Общие')return -1; return a.localeCompare(b,'ru'); });
+  var tail=function(e){ return e===ARCH?2:e==='Общие'?1:0; };
+  eqOrder.sort(function(a,b){ return tail(a)-tail(b) || a.localeCompare(b,'ru'); });
   var autoOpen=!!f;
   el('opsList').innerHTML = eqOrder.map(function(e){
     var t=tree[e];
-    if(!grp) return t.order.map(function(d){return detailBlock(d,t.dets[d],false);}).join('');
+    if(!grp) return t.order.slice().sort(function(a,b){ return (t.dets[a].arch?1:0)-(t.dets[b].arch?1:0); }).map(function(d){return detailBlock(d,t.dets[d],false);}).join('');
     var opened=autoOpen||OPENQ[e], nop=t.order.reduce(function(s,d){return s+t.dets[d].ops.length;},0);
-    var common = e==='Общие';
+    var arch = e===ARCH, common = e==='Общие'||arch;
     var grpStyle = 'border:1px solid var(--line);border-radius:14px;margin-bottom:8px;overflow:hidden;background:var(--card)';
     var headStyle = 'padding:8px 12px;background:'+(common?'var(--grey-bg)':'var(--card2)')+';display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap';
     return '<div class="grp" style="'+grpStyle+'">'
       +'<div style="'+headStyle+'">'
       +  '<b style="cursor:pointer;flex:1" onclick="toggleEq('+jsq(e)+')">'+(opened?'▾':'▸')+' '+esc(e)
-      +    (common?' <span class="hint" style="font-weight:400">— детали для разных изделий</span>':'')+'</b>'
+      +    (arch?' <span class="hint" style="font-weight:400">— не стоят ни в одном товаре. Поставите деталь в товар — вернётся сама</span>':common?' <span class="hint" style="font-weight:400">— детали для разных изделий</span>':'')+'</b>'
       +  '<span class="hact">'
-      +    '<button class="green sm badd" title="добавить деталь прямо в этот блок" onclick="addDetIn('+jsq(e)+')">＋ деталь</button>'
+      +    (arch?'<span class="badd"></span>':'<button class="green sm badd" title="добавить деталь прямо в этот блок" onclick="addDetIn('+jsq(e)+')">＋ деталь</button>')
       +    (!common?'<button class="gray sm bic" title="переименовать блок" onclick="renameEquip('+jsq(e)+')">✎</button>':'<span class="bic"></span>')
       +    '<span class="hint cnt" style="cursor:pointer" onclick="toggleEq('+jsq(e)+')">'+t.order.length+' дет. · '+nop+' оп.</span>'
       +    (!common?'<button class="danger sec sm bx" title="убрать блок (детали уедут в «Общие»)" onclick="delEquipBlock('+jsq(e)+','+t.order.length+')">✕</button>':'<span class="bx"></span>')
@@ -1180,7 +1228,12 @@ function setInline(ri, det, op, field){
     if(rEl) rEl.value = (Math.round((r.rate||0)*10000)/10000);
     if(phEl && field!=='ph') phEl.value = r.perHour||'';
     if(kEl) kEl.value = r.koef||1;
-    DATA.rates.forEach(function(o){ if(o.name===det&&o.op===op){ o.rate=r.rate; o.norm=r.perHour; o.koef=r.koef; } });
+    var me=null; DATA.rates.forEach(function(o){ if(o.name===det&&o.op===op){ o.rate=r.rate; o.norm=r.perHour; o.koef=r.koef; me=o; } });
+    if(me&&me.pair&&!me.own){
+      DATA.rates.forEach(function(o){ if(o.name===me.pair&&o.op===op&&!o.own){ o.rate=r.rate; o.norm=r.perHour; o.koef=r.koef; } });
+      [].forEach.call(document.querySelectorAll('tr[id^="oprow_"]'), function(x){ if(x.getAttribute('data-det')!==me.pair||x.getAttribute('data-op')!==op) return;
+        var a=x.querySelector('.c_rate'), b=x.querySelector('.c_ph'), c=x.querySelector('.c_k'); if(a) a.value=Math.round((r.rate||0)*10000)/10000; if(b) b.value=r.perHour||''; if(c) c.value=r.koef||1; });
+    }
   }).catch(function(e){ row.style.opacity=1; nope('Не сохранилось: '+errOf(e)+'. Обновляю список.'); load(); });
 }
 // удалить операцию прямо из строки — сразу на экране, на сервере в фоне; отказ (операция в составах изделий) — вернуть
