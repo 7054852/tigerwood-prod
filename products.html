@@ -68,11 +68,14 @@
   .dlist{ margin-top:var(--s-2); }
   .dhead, .drow{ display:grid; grid-template-columns:28px minmax(180px,2.2fr) 78px minmax(140px,1.5fr) 110px 104px 96px 40px; gap:var(--s-2); align-items:center; }
   .dhead{ font:var(--t-tiny); color:var(--muted); text-transform:uppercase; letter-spacing:.04em; padding:0 0 var(--s-1); }
-  .drow{ padding:var(--s-2) 0; border-top:1px solid var(--line); }
-  .drow.open{ background:var(--bg); }
+  .drow{ padding:var(--s-2) 0; border-top:1px solid var(--line); cursor:pointer; }
+  .drow:hover{ background:var(--accent-bg); }
+  .drow.open, .drow.open:hover{ background:var(--bg); }
+  .dgap{ color:var(--amber); cursor:pointer; text-decoration:underline dotted; text-underline-offset:3px; }
+  .dform label.need{ color:var(--amber); } .dform label.need input{ border-color:var(--amber); }
   .dhead .num, .drow .num{ text-align:right; }
   .dchev{ border:0; background:transparent; color:var(--muted); cursor:pointer; padding:var(--s-1); font:var(--t-body); line-height:1; }
-  .dname{ cursor:pointer; min-width:0; }
+  .dname{ min-width:0; }
   .dpanel{ display:flex; flex-wrap:wrap; gap:var(--s-5); padding:var(--s-3) var(--s-3) var(--s-4) 36px; background:var(--bg); border-top:1px dashed var(--line); }
   .dcol{ flex:1 1 320px; min-width:0; max-width:560px; }
   .dttl{ font:var(--t-small); font-weight:600; margin-bottom:var(--s-2); } .dttl .muted{ font-weight:400; }
@@ -1419,6 +1422,10 @@ var DIRTY=false, DOPEN={}, DRREG=null, DRBUSY=false;
 function emDirty(){ DIRTY=true; var b=$('edBar'); if(b) b.style.display=''; }
 function emCancel(){ DIRTY=false; EMODE=false; delete EDC[pkey(EDART)]; compRender(); }
 function emOpen(di){ var k=pkey(EM[di].detail); DOPEN[k]=!DOPEN[k]; compRender(); }
+// нажатие в любом месте строки раскрывает деталь; поля и кнопки внутри строки работают сами
+function emRowClick(e,di){ var t=e.target; if(t&&t.closest&&t.closest('input,button,a,select')) return; emOpen(di); }
+// «не указан материал» в строке: раскрыть деталь и встать в поле, которого не хватает
+function emNeed(di){ DOPEN[pkey(EM[di].detail)]=true; compRender(); var e=document.querySelector('#dp_'+di+' label.need input'); if(e){ e.focus(); if(e.scrollIntoView) e.scrollIntoView({block:'center'}); } }
 function emDel(di){ EM.splice(di,1); DIRTY=true; compRender(); }
 function drregEnsure(){ if(DRREG||DRBUSY) return; DRBUSY=true;
   api({vapi:'detreg'}).then(function(r){ DRBUSY=false; if(r&&r.ok){ DRREG={}; (r.rows||[]).forEach(function(d){ DRREG[pkey(d.name)]=d; }); if(EMODE) compRender(); } }).catch(function(){ DRBUSY=false; }); }
@@ -1449,11 +1456,11 @@ function editHtml(){
     var b=bomDetOf(d.detail), open=!!DOPEN[pkey(d.detail)], q=Number(d.qty)||0, nOn=d.ops.filter(function(o){ return o.on; }).length;
     var comp=b&&(b.kind==='component'||(b.parts&&b.parts.length));
     var buy=b&&b.source==='buy', dim=b?(b.D?('⌀ '+b.D+' × '+b.L):(b.L?(b.L+' × '+b.B+(b.h?' × '+b.h:'')):'')):'';
-    var from=!b?'<span class="muted">…</span>':b.isNew?'<span class="muted">новая деталь</span>':(b.gap?'<span class="warn">'+esc(b.gap)+'</span>':(comp&&b.parts.length?'комплектующее · частей: '+b.parts.length:(buy?'покупная':esc(b.material))));
+    var from=!b?'<span class="muted">…</span>':b.isNew?'<span class="muted">новая деталь</span>':(b.gap?'<a class="dgap" onclick="emNeed('+di+')" title="нажмите — откроется деталь, заполните подсвеченное поле">'+esc(b.gap)+'</a>':(comp&&b.parts.length?'комплектующее · частей: '+b.parts.length:(buy?'покупная':esc(b.material))));
     var norm=(!b||b.isNew||(comp&&b.parts.length))?'':(buy?(b.buyPrice?bomNum(b.buyPrice)+' ₽/шт':'—'):(b.perSheet?bomNum(b.perSheet,0)+(/лист/i.test(b.unit||'лист')?' из листа':' из 1 '+esc(b.unit)):'—'));
-    h+='<div class="drow'+(open?' open':'')+'">'
+    h+='<div class="drow'+(open?' open':'')+'" onclick="emRowClick(event,'+di+')">'
       +'<button class="dchev" onclick="emOpen('+di+')" title="'+(open?'свернуть':'из чего деталь и её операции')+'">'+(open?'▾':'▸')+'</button>'
-      +'<span class="dname" onclick="emOpen('+di+')">'+esc(d.detail)+(pk==='product'?' <span class="pill mute" title="строка товара целиком: упаковано штук, отгрузка, склад">изделие</span>':'')
+      +'<span class="dname">'+esc(d.detail)+(pk==='product'?' <span class="pill mute" title="строка товара целиком: упаковано штук, отгрузка, склад">изделие</span>':'')
         +(comp?' <span class="pill mute" title="собирается из нескольких частей">комплектующее</span>':'')
         +'<div class="sub2">'+(dim?esc(dim)+' мм · ':'')+(b&&b.areaCalc?bomNum(b.areaCalc,3)+' м² · ':'')+'операций: '+nOn+'</div></span>'
       +'<span class="num"><input type="number" min="0" value="'+esc(d.qty)+'" style="width:64px" title="штук в одном товаре" oninput="EM['+di+'].qty=this.value;emRecalc();emDirty()"></span>'
@@ -1481,7 +1488,8 @@ function editHtml(){
 function emPanel(d,di,b,pk){
   var v=function(x){ return x?String(x).replace('.',','):''; }, buy=b&&b.source==='buy';
   var mats=((BOM[pkey(CARD)]||{}).matList||[]);
-  var h='<div class="dpanel"><div class="dcol"><div class="dttl">Из чего <span class="muted">общее для всех товаров с этой деталью</span></div>';
+  var needMat=b&&!b.material&&!(b.buyPrice>0), needPs=b&&!(b.perSheet>0)&&!(b.buyPrice>0);
+  var h='<div class="dpanel" id="dp_'+di+'"><div class="dcol"><div class="dttl">Из чего <span class="muted">материал и размеры этой детали — свои у каждой; общие для всех товаров с ней</span></div>';
   if(!b) h+='<div class="muted" style="font:var(--t-small)">загружаю…</div>';
   else if(b.isNew) h+='<div class="muted" style="font:var(--t-small)">Новая деталь. Нажмите «Сохранить состав» — она появится в реестре, и здесь можно будет указать материал и размеры.</div>';
   else if(b.kind==='component'||(b.parts&&b.parts.length)) h+=(b.parts.length
@@ -1497,8 +1505,8 @@ function emPanel(d,di,b,pk){
     +'</div><div class="row" style="margin-top:var(--s-2)"><button class="btn sm pri" onclick="bomEditSave('+di+')">Сохранить</button><span class="msg" id="be_msg_'+di+'"></span></div>';
   else h+='<datalist id="bomMats">'+mats.map(function(m){ return '<option value="'+esc(m.name)+'">'+esc((m.unit||'')+(m.price?' · '+String(m.price).replace('.',',')+' ₽':' · без цены'))+'</option>'; }).join('')+'</datalist>'
     +'<div class="dform">'
-    +'<label>Материал<input id="be_mat_'+di+'" list="bomMats" value="'+esc(b.material||'')+'" placeholder="начните писать"></label>'
-    +'<label>Штук из листа<input id="be_ps_'+di+'" inputmode="decimal" value="'+v(b.perSheet)+'"></label>'
+    +'<label'+(needMat?' class="need"':'')+'>Материал'+(needMat?' — выберите':'')+'<input id="be_mat_'+di+'" list="bomMats" value="'+esc(b.material||'')+'" placeholder="например, Фанера 12мм"></label>'
+    +'<label'+(needPs?' class="need"':'')+'>Штук из листа'+(needPs&&!needMat?' — впишите':'')+'<input id="be_ps_'+di+'" inputmode="decimal" value="'+v(b.perSheet)+'"></label>'
     +'<label title="если раскрой или другая работа на стороне — сколько платим за штуку">Услуга на стороне, ₽/шт<input id="be_sv_'+di+'" inputmode="decimal" value="'+v(b.serviceCost)+'"></label>'
     +'<label title="если деталь покупаем готовой">Цена покупки, ₽/шт<input id="be_bp_'+di+'" inputmode="decimal" value="'+v(b.buyPrice)+'"></label>'
     +'<label title="для расчёта лака и краски">Длина, мм<input id="be_L_'+di+'" inputmode="decimal" value="'+v(b.L)+'"></label>'
