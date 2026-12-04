@@ -1552,6 +1552,17 @@ function emImgNum(id){ var e=$(id); return e?Number(String(e.value).replace(',',
 function emImgArea(L,B,h,fill,edge){ return (2*L*B*(fill>0&&fill<1?fill:1)+2*(L+B)*h*(edge>0?edge:1))/1e6; }
 // «подставить габариты с картинки»: кнопка и пояснение, откуда они
 function emImgEstHtml(di,nw){ return nw.est?' <button class="btn sm" onclick="emImgFit('+di+')">Подставить '+nw.est.L+' × '+nw.est.B+'</button>':''; }
+// раскладка на лист: сколько таких деталей на картинке — это «штук из листа». Пустое поле заполняем сами (подсвечено), заполненное не трогаем — показываем расхождение.
+function emImgCountNote(di,nw){
+  if(!(nw.parts>1)) return '';
+  if(nw.psSet) return '<div style="margin-top:var(--s-1)">Это раскладка на лист: таких деталей <b>'+nw.parts+'</b> — вписал в «Штук из листа» (поле подсвечено). Проверьте: сохранится вместе с картинкой.</div>';
+  if(nw.psDiff) return '<div class="warn" style="margin-top:var(--s-1)">⚠ На картинке таких деталей <b>'+nw.parts+'</b>, а в «Штук из листа» стоит '+bomNum(nw.psDiff,0)+'. <button class="btn sm" onclick="emImgPs('+di+')">Подставить '+nw.parts+'</button></div>';
+  return '<div style="margin-top:var(--s-1)">Таких деталей на картинке: '+nw.parts+(nw.sheetN?' — совпадает со «Штук из листа»':'')+'.</div>';
+}
+function emImgPs(di){
+  var nw=DIMGNEW[pkey(EM[di].detail)], pe=$('be_ps_'+di); if(!nw||!pe) return;
+  pe.value=nw.parts; pe.parentNode.classList.add('need'); nw.psSet=true; nw.psWas=nw.psDiff; delete nw.psDiff; emImgDraw(di);
+}
 function emImgEstNote(nw){ return nw.est?'примерно '+nw.est.L+' × '+nw.est.B+' мм, если рамка на картинке — лист '+nw.est.sheet:''; }
 function emImgPickBtn(di,text){ return '<label class="btn sm">'+text+'<input type="file" accept="image/*" hidden onchange="emImgPick('+di+',this)"></label>'; }
 function emImgHtml(di,b){
@@ -1561,7 +1572,7 @@ function emImgHtml(di,b){
     if(nw.fill) h+='<div>Деталь занимает <b>'+bomNum(nw.fill*100,0)+' %</b> прямоугольника '+bomNum(nw.L,0)+' × '+bomNum(nw.B,0)+' мм — на картинке она закрашена синим. '
       +'Площадь под лак и краску: <b>'+bomNum(emImgArea(nw.L,nw.B,nw.h,nw.fill,nw.edge),3)+' м²</b> — две стороны '+bomNum(emImgArea(nw.L,nw.B,0,nw.fill,1),3)+' и торцы по контуру '+bomNum(emImgArea(nw.L,nw.B,nw.h,nw.fill,nw.edge)-emImgArea(nw.L,nw.B,0,nw.fill,1),3)
       +' (по прямоугольнику было бы '+bomNum(emImgArea(nw.L,nw.B,nw.h,1,1),3)+').'
-      +(nw.parts>1?' Таких деталей на картинке: '+nw.parts+'.':'')+'</div>'
+      +'</div>'+emImgCountNote(di,nw)
       +(nw.estBad?'<div class="warn" style="margin-top:var(--s-1)">⚠ По картинке деталь '+emImgEstNote(nw)+', а в карточке '+bomNum(nw.L,0)+' × '+bomNum(nw.B,0)+'. Проверьте габариты — от них зависит площадь.'+emImgEstHtml(di,nw)+'</div>':'');
     else h+='<div class="warn">'+(nw.why==='round'?'У круглой детали площадь считается по диаметру — картинка сохранится для просмотра.'
       :nw.why==='dims'?'Сначала впишите длину и ширину детали — по ним я найду её на картинке. Картинку можно сохранить и посчитать позже.'
@@ -1612,7 +1623,7 @@ function emImgFile(di,f){
 }
 // посчитать по картинке: находим фигуру с пропорциями детали, закрашиваем посчитанное — чтобы было видно, что именно попало в площадь
 function emImgUse(di,img){
-  var k=pkey(EM[di].detail), nw={ L:emImgNum('be_L_'+di), B:emImgNum('be_B_'+di), h:emImgNum('be_h_'+di) };
+  var k=pkey(EM[di].detail), nw={ L:emImgNum('be_L_'+di), B:emImgNum('be_B_'+di), h:emImgNum('be_h_'+di) }, prev=DIMGNEW[k], sheetOk;
   nw.data=emImgScale(img,1000).toDataURL('image/jpeg',0.8);
   if(emImgNum('be_D_'+di)>0) nw.why='round';
   else if(!(nw.L>0&&nw.B>0)) nw.why='dims';
@@ -1628,10 +1639,18 @@ function emImgUse(di,img){
     if(pt&&r.sheet&&b.sheetW>0&&b.sheetL>0){
       var mmA=Math.max(b.sheetW,b.sheetL), mmB=Math.min(b.sheetW,b.sheetL), pxA=Math.max(r.sheet.w,r.sheet.h), pxB=Math.min(r.sheet.w,r.sheet.h), sc=mmA/pxA;
       // рамка должна быть тех же пропорций, что лист, — иначе это не лист, и масштаба нет
-      if(Math.abs(pxB*sc/mmB-1)<=0.05){
+      sheetOk=Math.abs(pxB*sc/mmB-1)<=0.05;
+      if(sheetOk){
         var eL=Math.round(pt.long*sc), eB=Math.round(pt.short*sc), cL=Math.max(nw.L,nw.B), cB=Math.min(nw.L,nw.B);
         if(!r.ok||Math.abs(eL/cL-1)>0.07||Math.abs(eB/cB-1)>0.07){ nw.est={ L:eL, B:eB, sheet:b.sheetW+' × '+b.sheetL }; nw.estBad=!!r.ok; }
       }
+    }
+    // рамка листа и несколько одинаковых деталей — это раскладка на лист: число деталей и есть «штук из листа»
+    if(r.ok&&r.count>1&&r.sheet&&sheetOk!==false){
+      var pe=$('be_ps_'+di), ps=emImgNum('be_ps_'+di);
+      nw.sheetN=r.count;
+      if(pe&&(!ps||(prev&&prev.psSet))){ pe.value=r.count; pe.parentNode.classList.add('need'); nw.psSet=true; nw.psWas=prev&&prev.psWas; }
+      else if(ps!==r.count) nw.psDiff=ps;
     }
   }
   DIMGNEW[k]=nw; emImgDraw(di);
@@ -1644,7 +1663,12 @@ function emImgFit(di){
   var img=new Image(); img.onload=function(){ emImgUse(di,img); }; img.src=nw.data;
 }
 function emImgRecalc(di){ var im=DIMG[pkey(EM[di].detail)]; if(!im||!im.data) return; var img=new Image(); img.onload=function(){ emImgUse(di,img); }; img.src=im.data; }
-function emImgCancel(di){ delete DIMGNEW[pkey(EM[di].detail)]; emImgDraw(di); }
+function emImgCancel(di){
+  var k=pkey(EM[di].detail), nw=DIMGNEW[k], pe=$('be_ps_'+di);
+  // вписанное с картинки «штук из листа» возвращаем, как было
+  if(nw&&nw.psSet&&pe){ pe.value=nw.psWas||''; pe.parentNode.classList.remove('need'); }
+  delete DIMGNEW[k]; emImgDraw(di);
+}
 function emImgSave(di){
   var name=EM[di].detail, k=pkey(name), nw=DIMGNEW[k]; if(!nw) return;
   apiPost({vapi:'detimgsave', detail:name, data:nw.data, fill:nw.fill||'', edge:nw.edge||'', parts:nw.parts||''}).then(function(r){
