@@ -60,6 +60,11 @@
   .kbadd{ display:flex; gap:var(--s-2); margin-top:var(--s-2); max-width:420px; }
   .kbadd input:first-child{ width:110px; flex:none; }
   /* ── состав: блок детали, блок упаковки, полоса этапа ── */
+  .bomtiles{ display:grid; grid-template-columns:repeat(auto-fit,minmax(170px,1fr)); gap:var(--s-3); margin-top:var(--s-2); }
+  .bomt{ background:var(--bg); border:1px solid var(--line); border-radius:var(--r-ctl); padding:var(--s-3); }
+  .bomt .l{ font:var(--t-small); color:var(--muted); } .bomt .v{ font:var(--t-heading); font-weight:600; margin-top:var(--s-1); } .bomt .s{ font:var(--t-tiny); color:var(--muted); margin-top:var(--s-1); }
+  tr.bomgrp td{ font:var(--t-small); font-weight:600; color:var(--muted); background:var(--bg); }
+  tr.bomedit td{ background:var(--bg); }
   .dblk{ border:1px solid var(--line); border-radius:var(--r-ctl); padding:var(--s-2) var(--s-3); margin:var(--s-2) 0; background:var(--bg); }
   .pblk{ background:var(--bg2); border:1px solid var(--line); border-radius:var(--r-ctl); padding:var(--s-2) var(--s-3); }
   .prow{ gap:var(--s-2); margin:var(--s-1) 0; font:var(--t-small); align-items:center; flex-wrap:wrap; }
@@ -265,7 +270,7 @@ function renderBody(){
   var b=$('tabbody'); if(!b) return;
   regBar('','');                   // счётчик и «колонки / развернуть» — только на самом реестре
   if(CMPV){ b.innerHTML=compareHtml(); return; }
-  if(CARD!==null){ b.innerHTML=cardView(); compRender(); return; }
+  if(CARD!==null){ b.innerHTML=cardView(); compRender(); cardTab(CTAB); return; }
   if(TAB==='reg'){
     var ow=b.querySelector('.tbwrap'), st=ow?ow.scrollTop:0, sl=ow?ow.scrollLeft:0, wy=window.scrollY;
     b.innerHTML=regView();
@@ -753,7 +758,7 @@ function statView(){
 /* ══════ КАРТОЧКА ТОВАРА (полноэкранно, паттерн «Кадров») ══════ */
 function dupProd(sku){ if(!prodBy(sku)) return; CLONESRC=sku; SEL={}; openCard(''); }
 function openCard(sku){ if(EMODE && pkey(EDART)!==pkey(sku)){ EMODE=false; EM=[]; }   // редактор состава — только своего товара (22.10.2026: открывался состав прежнего)
-  CARD=sku; ARTSEL={}; PENDCONF=null; renderTabs(); renderBody(); skuHintDraw(); window.scrollTo(0,0); }
+  CARD=sku; ARTSEL={}; PENDCONF=null; BOMEDIT=null; renderTabs(); renderBody(); skuHintDraw(); window.scrollTo(0,0); }
 function fld(id,label,val,ph,wide,listId,oninput){
   return '<div'+(wide?' style="grid-column:1/-1"':'')+'><label class="f">'+label+'</label><input id="c_'+id+'" value="'+esc(val||'')+'"'
     +(ph?' placeholder="'+esc(ph)+'"':'')+(listId?' list="'+listId+'"':'')+(oninput?' oninput="'+oninput+'"':'')+'></div>';
@@ -814,6 +819,10 @@ function cardView(){
     +(!isNew?'<button class="btn danger" onclick="cardDelAsk()">🗑 Удалить</button>':'')
     +'<button class="btn pri" onclick="cardSave()">💾 Сохранить</button>'
     +'</div></div>';
+  // вкладки карточки (04.12.2026, «Состав изделий»): «Карточка» — поля товара; «Состав» — из чего сделан и сколько стоит. Обе части в странице сразу:
+  // «Сохранить» читает поля карточки и с вкладки «Состав»
+  if(!isNew) h+='<div class="tabs" id="cardTabs"><button data-t="main" onclick="cardTab(\'main\')">Карточка</button><button data-t="comp" onclick="cardTab(\'comp\')">Состав</button></div>';
+  h+='<div id="cardMain">';
   if(!isNew && d.photos && d.photos.length) h+=photoStrip(d.photos);
   h+='<div class="card"><b>Основное</b><div class="grid" style="margin-top:var(--s-2)">'
     +'<div><label class="f">Артикул *</label><div class="row" style="gap:var(--s-1)"><input id="c_sku" value="'+esc(d.sku||'')+'" placeholder="выберите поля — соберётся сам" oninput="skuManual()">'
@@ -860,7 +869,8 @@ function cardView(){
     +fld('palNet','Паллета: нетто, кг',d.palNet)
     +fld('palGross','Паллета: брутто, кг',d.palGross)
     +'</div></div>';
-  if(!isNew) h+='<div id="compSec"></div>';
+  h+='</div>';
+  if(!isNew) h+='<div id="cardComp" style="display:none"><div id="bomSec"></div><div id="compSec"></div></div>';
   return h;
 }
 function cardArtTgl(){
@@ -958,6 +968,103 @@ function cardDelDo(){
 }
 
 /* ══════ ⚖ СРАВНЕНИЕ ВАРИАНТОВ (порт из каталога — метрики уже в CATIDX) ══════ */
+// ── вкладка «Состав» товара (04.12.2026): детали с «из чего», материалы товара по видам, работа и итог на штуку. Данные — prodbom.
+// Правка детали сохраняется в реестр деталей (detsrcsave) и действует во всех товарах; материалы товара — prodmatsave (список целиком).
+var CTAB='main', BOM={}, BOMEDIT=null;
+function cardTab(t){ CTAB=(t==='comp'&&$('cardComp'))?'comp':'main';
+  if($('cardMain')) $('cardMain').style.display=CTAB==='main'?'':'none';
+  if($('cardComp')) $('cardComp').style.display=CTAB==='comp'?'':'none';
+  var tb=$('cardTabs'); if(tb) Array.prototype.forEach.call(tb.querySelectorAll('button'),function(b){ b.className=b.getAttribute('data-t')===CTAB?'on':''; });
+  if(CTAB==='comp') bomRender(); }
+function bomNum(v,dg){ return (Number(v)||0).toLocaleString('ru-RU',{minimumFractionDigits:dg==null?2:dg,maximumFractionDigits:dg==null?2:dg}); }
+function bomLoad(sku,then){ api({vapi:'prodbom',art:sku}).then(function(r){ BOM[pkey(sku)]=(r&&r.ok)?r:{ok:false,error:(r&&r.error)||'не загрузился'}; if(then) then(); else bomRender(); })
+  .catch(function(e){ BOM[pkey(sku)]={ok:false,error:String(e.message||e)}; bomRender(); }); }
+function bomRender(){
+  var box=$('bomSec'); if(!box) return; var p=prodBy(CARD); if(!p){ box.innerHTML=''; return; }
+  var b=BOM[pkey(p.sku)];
+  if(!b){ box.innerHTML='<div class="card"><div class="empty">⏳ считаю состав…</div></div>'; bomLoad(p.sku); return; }
+  if(!b.ok){ box.innerHTML='<div class="card"><div class="empty">'+esc(b.error)+'</div></div>'; return; }
+  var t=b.totals, ci=CATIDX[pkey(p.sku)]||{};
+  var tile=function(label,val,sub){ return '<div class="bomt"><div class="l">'+label+'</div><div class="v">'+val+'</div>'+(sub?'<div class="s">'+sub+'</div>':'')+'</div>'; };
+  var h='<div class="card"><div class="toolbar"><b>Состав на 1 штуку</b><span class="muted" style="font:var(--t-small)">из чего сделан товар и сколько это стоит</span></div>'
+    +'<div class="bomtiles">'
+    +tile('Материалы',(t.exact?'':'от ')+bomNum(t.mat)+' ₽', t.gaps?'<span class="warn">не заполнено строк: '+t.gaps+'</span>':'детали '+bomNum(t.detMat)+' · прочее '+bomNum(t.ownMat))
+    +tile('Работа по расценкам',bomNum(t.labor)+' ₽', b.productWork?'в т. ч. упаковка и сборка '+bomNum(b.productWork):'')
+    +tile('Итого',(t.exact?'':'от ')+bomNum(t.total)+' ₽', ci.price?'цена '+bomNum(ci.price,0)+' ₽':'')
+    +'</div>';
+  if(!t.exact) h+='<div class="note warn"><div>Итог неполный: у '+t.gaps+' строк не хватает данных — они в сумму не вошли. Заполните подсвеченное ниже.</div></div>';
+  // детали
+  h+='<div class="row" style="margin-top:var(--s-3)"><b style="font:var(--t-small);font-weight:600">Детали</b><span class="muted" style="font:var(--t-small)">список — из состава работ ниже; «из чего» общее для всех товаров с этой деталью</span></div>';
+  if(!b.details.length) h+='<div class="empty">Деталей нет — сначала задайте состав работ ниже («✎ Редактировать состав»).</div>';
+  else h+='<div class="tbl-wrap"><table class="tbl sm mob"><thead><tr><th>Деталь</th><th class="num">Шт</th><th>Из чего</th><th class="num">Норма</th><th class="num">Материал, ₽</th><th class="num">Работа, ₽</th><th></th></tr></thead><tbody>'
+    +b.details.map(function(d,i){ var buy=d.source==='buy', dim=d.D?('⌀ '+d.D+' × '+d.L):(d.L?(d.L+' × '+d.B+(d.h?' × '+d.h:'')):'');
+      if(BOMEDIT===i) return bomEditRow(d,i);
+      return '<tr><td data-l="Деталь">'+esc(d.name)+(dim?'<div class="sub2">'+esc(dim)+' мм</div>':'')+'</td><td data-l="Шт" class="num">'+d.qty+'</td>'
+        +'<td data-l="Из чего">'+(d.gap?'<span class="warn">'+esc(d.gap)+'</span>':(buy?'покупаем готовой':esc(d.material)+(d.serviceCost?'<div class="sub2">+ услуга '+bomNum(d.serviceCost)+' ₽/шт</div>':'')))+'</td>'
+        +'<td data-l="Норма" class="num">'+(buy?(d.buyPrice?bomNum(d.buyPrice)+' ₽/шт':'—'):(d.perSheet?bomNum(d.perSheet,0)+' из '+esc(d.unit||'листа'):'—'))+'</td>'
+        +'<td data-l="Материал" class="num">'+(d.sum==null?'—':bomNum(d.sum))+'</td><td data-l="Работа" class="num">'+bomNum(d.labor)+'</td>'
+        +'<td class="num"><button class="btn sm" onclick="BOMEDIT='+i+';bomRender()" title="откуда берётся деталь, материал, штук из листа, размеры">✎</button></td></tr>'; }).join('')
+    +'</tbody></table></div>';
+  // материалы товара по видам
+  h+='<div class="row" style="margin-top:var(--s-4)"><b style="font:var(--t-small);font-weight:600">Материалы товара</b><span class="muted" style="font:var(--t-small)">фурнитура, упаковка, инструкция — то, что кладётся как есть</span>'
+    +'<span style="flex:1"></span><button class="btn sm" onclick="bomMatAdd()">＋ материал</button></div>';
+  var groups={}; b.materials.forEach(function(m,i){ (groups[m.role]=groups[m.role]||[]).push({m:m,i:i}); });
+  var order=(b.roles||[]).filter(function(r){ return groups[r]; }); Object.keys(groups).forEach(function(r){ if(order.indexOf(r)<0) order.push(r); });
+  if(!b.materials.length) h+='<div class="empty">Пока пусто. Добавьте материалы строками — группы получатся сами по виду материала.</div>';
+  else h+='<div class="tbl-wrap"><table class="tbl sm mob"><thead><tr><th>Материал</th><th class="num">Кол-во</th><th class="num">Цена</th><th class="num">Сумма, ₽</th><th></th></tr></thead><tbody>'
+    +order.map(function(r){ var sum=groups[r].reduce(function(a,x){ return a+x.m.sum; },0);
+      return '<tr class="bomgrp"><td colspan="3">'+esc(r.charAt(0).toUpperCase()+r.slice(1))+'</td><td class="num">'+bomNum(sum)+'</td><td></td></tr>'
+        +groups[r].map(function(x){ var m=x.m; return '<tr><td data-l="Материал">'+esc(m.name)+'</td>'
+          +'<td data-l="Кол-во" class="num"><input value="'+String(m.qty).replace('.',',')+'" inputmode="decimal" style="width:80px;text-align:right" onchange="bomMatQty('+x.i+',this.value)"> '+esc(m.unit)+'</td>'
+          +'<td data-l="Цена" class="num">'+(m.price?bomNum(m.price):'<span class="warn">нет цены</span>')+'</td><td data-l="Сумма" class="num">'+bomNum(m.sum)+'</td>'
+          +'<td class="num"><button class="btn sm" onclick="bomMatDel('+x.i+')" title="убрать из товара">✕</button></td></tr>'; }).join(''); }).join('')
+    +'</tbody></table></div>';
+  h+='<div id="bomAdd"></div><div class="msg" id="bomMsg"></div></div>';
+  box.innerHTML=h;
+  if(BOMEDIT!=null) bomSrcTgl();
+}
+function bomEditRow(d,i){
+  var buy=d.source==='buy', v=function(x){ return x?String(x).replace('.',','):''; };
+  var dl='<datalist id="bomMats">'+((BOM[pkey(CARD)]||{}).matList||[]).map(function(m){ return '<option value="'+esc(m.name)+'">'+esc((m.unit||'')+(m.price?' · '+String(m.price).replace('.',',')+' ₽':' · без цены'))+'</option>'; }).join('')+'</datalist>';
+  return '<tr class="bomedit"><td colspan="7">'+dl+'<div class="row" style="align-items:flex-end;gap:var(--s-3)"><b>'+esc(d.name)+'</b>'
+    +'<label class="f" style="margin:0">Откуда<br><select id="be_src" onchange="bomSrcTgl()"><option value="make"'+(buy?'':' selected')+'>делаем сами</option><option value="buy"'+(buy?' selected':'')+'>покупаем готовой</option></select></label>'
+    +'<label class="f be_make" style="margin:0">Материал<br><input id="be_mat" list="bomMats" value="'+esc(d.material)+'" style="min-width:220px"></label>'
+    +'<label class="f be_make" style="margin:0">Штук из листа<br><input id="be_ps" inputmode="decimal" value="'+v(d.perSheet)+'" style="width:90px"></label>'
+    +'<label class="f be_make" style="margin:0" title="если раскрой или другая работа на стороне — сколько платим за штуку">Услуга, ₽/шт<br><input id="be_sv" inputmode="decimal" value="'+v(d.serviceCost)+'" style="width:90px"></label>'
+    +'<label class="f be_buy" style="margin:0">Цена покупки, ₽/шт<br><input id="be_bp" inputmode="decimal" value="'+v(d.buyPrice)+'" style="width:110px"></label>'
+    +'<label class="f" style="margin:0" title="для расчёта лака и краски">Длина × ширина × толщина, мм<br><input id="be_L" inputmode="decimal" value="'+v(d.L)+'" style="width:70px"> × <input id="be_B" inputmode="decimal" value="'+v(d.B)+'" style="width:70px"> × <input id="be_h" inputmode="decimal" value="'+v(d.h)+'" style="width:60px"></label>'
+    +'<label class="f" style="margin:0" title="для круглой детали — диаметр вместо ширины и толщины">⌀, мм<br><input id="be_D" inputmode="decimal" value="'+v(d.D)+'" style="width:60px"></label>'
+    +'<span style="flex:1"></span><button class="btn sm" onclick="BOMEDIT=null;bomRender()">Отмена</button><button class="btn sm pri" onclick="bomEditSave('+i+')">Сохранить</button></div>'
+    +'<div class="muted" style="font:var(--t-tiny);margin-top:var(--s-1)">Сохраняется в реестр деталей и действует во всех товарах, где есть эта деталь.</div></td></tr>';
+}
+function bomSrcTgl(){ var buy=$('be_src')&&$('be_src').value==='buy';
+  Array.prototype.forEach.call(document.querySelectorAll('.be_make'),function(e){ e.style.display=buy?'none':''; });
+  Array.prototype.forEach.call(document.querySelectorAll('.be_buy'),function(e){ e.style.display=buy?'':'none'; }); }
+function bomEditSave(i){
+  var b=BOM[pkey(CARD)], d=b&&b.details[i]; if(!d) return;
+  var data={ source:$('be_src').value, material:$('be_mat').value, perSheet:$('be_ps').value, serviceCost:$('be_sv').value, buyPrice:$('be_bp').value, L:$('be_L').value, B:$('be_B').value, h:$('be_h').value, D:$('be_D').value };
+  apiPost({vapi:'detsrcsave', detail:d.name, data:JSON.stringify(data)}).then(function(r){
+    if(!r||!r.ok){ var m=$('bomMsg'); if(m){ m.className='msg err'; m.textContent=(r&&r.error)||'не сохранилось'; } return; }
+    BOMEDIT=null; BOM={}; bomRender(); });
+}
+function bomMatLines(){ var b=BOM[pkey(CARD)]; return ((b&&b.materials)||[]).map(function(m){ return { material:m.name, qty:m.qty }; }); }
+function bomMatPut(lines){
+  apiPost({vapi:'prodmatsave', art:CARD, lines:JSON.stringify(lines)}).then(function(r){
+    if(!r||!r.ok){ var m=$('bomMsg'); if(m){ m.className='msg err'; m.textContent=(r&&r.error)||'не сохранилось'; } return; }
+    delete BOM[pkey(CARD)]; bomRender(); });
+}
+function bomMatQty(i,v){ var l=bomMatLines(); if(!l[i]) return; l[i].qty=v; bomMatPut(l); }
+function bomMatDel(i){ var l=bomMatLines(); l.splice(i,1); bomMatPut(l); }
+function bomMatAdd(){
+  var b=BOM[pkey(CARD)]; if(!b) return;
+  $('bomAdd').innerHTML='<datalist id="bomMats2">'+(b.matList||[]).map(function(m){ return '<option value="'+esc(m.name)+'">'+esc((m.role||'')+' · '+(m.unit||'')+(m.price?' · '+String(m.price).replace('.',',')+' ₽':' · без цены'))+'</option>'; }).join('')+'</datalist>'
+    +'<div class="row" style="margin-top:var(--s-2);align-items:flex-end;gap:var(--s-3)"><label class="f" style="margin:0">Материал<br><input id="ba_mat" list="bomMats2" style="min-width:260px" placeholder="начните писать название"></label>'
+    +'<label class="f" style="margin:0">Кол-во на 1 шт товара<br><input id="ba_qty" inputmode="decimal" style="width:120px"></label>'
+    +'<button class="btn sm pri" onclick="bomMatAddGo()">Добавить</button><button class="btn sm" onclick="$(\'bomAdd\').innerHTML=\'\'">Отмена</button></div>';
+  $('ba_mat').focus();
+}
+function bomMatAddGo(){ var l=bomMatLines(); l.push({ material:$('ba_mat').value, qty:$('ba_qty').value }); bomMatPut(l); }
+
 var CMPV=null;
 function openCompare(){
   var skus=Object.keys(SEL).slice(0,6);
@@ -1067,7 +1174,7 @@ function cloneFrom(fromSku){
   var p=prodBy(CARD); if(!p) return;
   twSay('Копирую состав…');
   run(api({vapi:'clonevariant',from:fromSku,eq:p.equip,mod:p.model,to:p.sku}), function(){
-    delete COMP[pkey(p.sku)]; delete EDC[pkey(p.sku)];
+    delete COMP[pkey(p.sku)]; delete EDC[pkey(p.sku)]; BOM={};
     msg('✓ состав скопирован с '+esc(fromSku),1);
     load(true); compRender();
   });
@@ -1081,7 +1188,7 @@ function compDelDo(){
   msgOff();
   var p=prodBy(CARD); if(!p) return;
   run(api({vapi:'delvariant',artikul:p.sku,eq:p.equip,mod:p.model}), function(){
-    delete COMP[pkey(p.sku)]; delete EDC[pkey(p.sku)];
+    delete COMP[pkey(p.sku)]; delete EDC[pkey(p.sku)]; BOM={};
     msg('✓ состав удалён',1);
     load(true); compRender();
   });
@@ -1248,7 +1355,7 @@ function packRateSave(){
   twSay('Сохраняю ставку…');
   run(api({vapi:'addoprate',detail:it.detail,op:op,rate:rate}), function(res){
     PACKEDIT=null;
-    Object.keys(COMP).forEach(function(k){ delete COMP[k]; });      // ставка разошлась по всем вариантам
+    Object.keys(COMP).forEach(function(k){ delete COMP[k]; }); BOM={};      // ставка разошлась по всем вариантам
     Object.keys(EDC).forEach(function(k){ delete EDC[k]; });
     msg('✓ «'+esc(it.detail)+' · '+esc(op)+'» — '+rub(rate)+' ₽/шт. Обновлено в справочнике и в товарах: '+(res.izd||0),1);
     compRender(); load(true);
@@ -1465,11 +1572,11 @@ function editSave(){
   twSay('Сохраняю состав — заказы пересоберутся…');
   run(apiPost({vapi:'savemodel',eq:EDEQ,mod:EDMOD,rows:JSON.stringify(rows),art:EDART}), function(r){
     EDWARNS=r.warns||[];
-    delete COMP[pkey(EDART)]; delete EDC[pkey(EDART)];
+    delete COMP[pkey(EDART)]; delete EDC[pkey(EDART)]; BOM={};
     // ⚠ строго ПОСЛЕ сохранения: и savemodel, и запись ставки пишут в лист составов
     packPushRates(function(n){
       if(!n) return;
-      Object.keys(COMP).forEach(function(k){ delete COMP[k]; });
+      Object.keys(COMP).forEach(function(k){ delete COMP[k]; }); BOM={};
       Object.keys(EDC).forEach(function(k){ delete EDC[k]; });
       msg('✓ состав сохранён, ставки упаковки обновлены в справочнике и во всех вариантах товара ('+n+')',1);
       if(!EMODE) compRender();
