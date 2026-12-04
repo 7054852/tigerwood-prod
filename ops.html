@@ -196,7 +196,7 @@
 <!-- ═══ РЕЕСТР ДЕТАЛЕЙ ═══ -->
 <div id="pane_detreg" class="hide">
   <div class="toolbar"><input id="detFilter" type="search" class="search" placeholder="🔎 код / наименование детали" oninput="renderDetReg()"><span class="chips" id="detChips"></span><span class="meta" id="detRegCnt"></span></div>
-  <div class="note hint"><div>Один реестр деталей на всё: для операций, нарядов и состава изделий. У детали укажите, <b>откуда она берётся</b>: делаем сами — материал и сколько штук выходит из листа; покупаем готовой — цена за штуку. Размеры нужны для расчёта лака и краски. Заполняется один раз и работает во всех товарах.</div></div>
+  <div class="note hint"><div>Один реестр деталей на всё: для операций, нарядов и состава изделий. У детали укажите, <b>из чего она</b>: делаем сами — материал и сколько штук выходит из листа; покупаем готовой — цена покупки. Можно заполнить и то и другое — тогда считаем своё изготовление. Размеры нужны для расчёта лака и краски. Заполняется один раз и работает во всех товарах.</div></div>
   <datalist id="drMats"></datalist>
   <div class="toolbar tray">
     <input id="newDetCode" placeholder="код" style="width:90px">
@@ -204,7 +204,7 @@
     <button class="green" onclick="addDetRef()">➕ Добавить в реестр</button>
     <span id="detRegMsg" class="msg"></span>
   </div>
-  <div class="tbl-wrap"><table class="tbl sm" id="detRegTbl"><thead><tr><th style="width:90px">Код</th><th>Деталь</th><th>Откуда</th><th>Материал / цена покупки</th><th class="num" title="сколько штук детали выходит из одного листа (или из одной штуки материала)">Штук из листа</th><th title="длина × ширина × толщина, для круглой — длина и диаметр; мм">Размеры, мм</th><th class="num" title="материал на одну деталь">Материал, ₽</th><th style="width:60px"></th></tr></thead><tbody></tbody></table></div>
+  <div class="tbl-wrap"><table class="tbl sm" id="detRegTbl"><thead><tr><th style="width:90px">Код</th><th>Деталь</th><th>Материал</th><th class="num" title="сколько штук детали выходит из одного листа (или из одной штуки материала)">Штук из листа</th><th class="num" title="если деталь покупаем готовой — цена за штуку">Цена покупки, ₽</th><th title="длина × ширина × толщина, для круглой — длина и диаметр; мм">Размеры, мм</th><th class="num" title="материал на одну деталь">Материал, ₽</th><th style="width:60px"></th></tr></thead><tbody></tbody></table></div>
 </div>
 
 <!-- ═══ РЕЕСТР ОПЕРАЦИЙ ═══ -->
@@ -779,7 +779,7 @@ function drSave(name, field, value, inp){
     if(inp) inp.classList.remove('err'); setMsg('detRegMsg',true,'✓ '+name);
     api({vapi:'detreg'}).then(function(x){ if(!x||!x.ok) return; DR=x; var d=drRow(name), i=(DR.rows||[]).indexOf(d), c=d&&document.getElementById('drc_'+d.code);
       if(c) c.innerHTML=drCostHtml(d); drChips();
-      if(field==='source') renderDetReg(); });
+    });
   });
 }
 function renderDetReg(){ if(!DR){ return; }
@@ -788,17 +788,16 @@ function renderDetReg(){ if(!DR){ return; }
   drChips(); el('detRegCnt').textContent='показано: '+rows.length;
   var num=function(v){ return v?String(v).replace('.',','):''; };
   var inp=function(d, field, v, w, ph, title){ return '<input value="'+esc(num(v))+'" inputmode="decimal" placeholder="'+ph+'" title="'+title+'" style="width:'+w+'px;text-align:right" onchange="drSave('+jsq(d.name)+',\''+field+'\',this.value,this)">'; };
-  el('detRegTbl').querySelector('tbody').innerHTML = rows.map(function(d){ var buy=d.source==='buy';
+  el('detRegTbl').querySelector('tbody').innerHTML = rows.map(function(d){
     if(d.pack) return '<tr><td style="white-space:nowrap">'+codeCell('det',d.name,d.code)+'</td><td>'+nameCell('det',d.name)+(d.orders.length||d.products?'<div class="sub2">'+esc(d.orders.join(', '))+(d.orders.length&&d.products?' · ':'')+(d.products?'товаров: '+d.products:'')+'</div>':'')+'</td>'
       +'<td colspan="5" class="muted">упаковка товара — это работа, материал не нужен; сами коробка и крепёж вписываются в товаре, на вкладке «Состав»</td>'
       +'<td style="white-space:nowrap"><button class="gray sm" onclick="firstOpFor('+jsq(d.name)+')">＋оп</button> <button class="ic" onclick="delDetRef('+jsq(d.name)+')">🗑</button></td></tr>';
     return '<tr><td style="white-space:nowrap">'+codeCell('det',d.name,d.code)+'</td>'
     +'<td>'+nameCell('det',d.name)+(d.orders.length||d.products?'<div class="sub2">'+esc(d.orders.join(', '))+(d.orders.length&&d.products?' · ':'')+(d.products?'товаров: '+d.products:'')+'</div>':'')+'</td>'
-    +'<td><select onchange="drSave('+jsq(d.name)+',\'source\',this.value,this)"><option value="make"'+(buy?'':' selected')+'>делаем сами</option><option value="buy"'+(buy?' selected':'')+'>покупаем</option></select></td>'
-    +'<td>'+(buy?inp(d,'buyPrice',d.buyPrice,90,'цена за шт','цена покупной детали за штуку; после первой накладной обновится сама')
-      :'<input list="drMats" value="'+esc(d.material)+'" placeholder="материал" style="min-width:200px" onchange="drSave('+jsq(d.name)+',\'material\',this.value,this)">'
-       +(d.serviceCost?'<div class="sub2">услуга на стороне '+num(d.serviceCost)+' ₽/шт</div>':''))+'</td>'
-    +'<td class="num">'+(buy?'':inp(d,'perSheet',d.perSheet,70,'шт','сколько штук выходит из одного листа'+(d.unit?' («'+esc(d.unit)+'»)':'')))+'</td>'
+    +'<td><input list="drMats" value="'+esc(d.material)+'" placeholder="материал" style="min-width:200px" onchange="drSave('+jsq(d.name)+',\'material\',this.value,this)">'
+       +(d.serviceCost?'<div class="sub2">услуга на стороне '+num(d.serviceCost)+' ₽/шт</div>':'')+'</td>'
+    +'<td class="num">'+inp(d,'perSheet',d.perSheet,70,'шт','сколько штук выходит из одного листа'+(d.unit?' («'+esc(d.unit)+'»)':''))+'</td>'
+    +'<td class="num">'+inp(d,'buyPrice',d.buyPrice,80,'₽/шт','если деталь покупаем готовой — цена за штуку; указаны материал и штук из листа — считаем своё изготовление')+'</td>'
     +'<td style="white-space:nowrap">'+inp(d,'L',d.L,62,'длина','длина, мм')+' × '+inp(d,'B',d.B,56,'шир.','ширина, мм')+' × '+inp(d,'h',d.h,46,'толщ.','толщина, мм')+' ⌀ '+inp(d,'D',d.D,46,'⌀','диаметр, мм — для круглой детали')+'</td>'
     +'<td class="num" id="drc_'+esc(d.code)+'">'+drCostHtml(d)+'</td>'
     +'<td style="white-space:nowrap"><button class="gray sm" title="добавить детали операцию с расценкой (первую или ещё одну)" onclick="firstOpFor('+jsq(d.name)+')">＋оп</button> '
