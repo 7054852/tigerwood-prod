@@ -920,6 +920,7 @@ function cardSave(){
   var cloneFrom=(!oldSku&&CLONESRC&&prodBy(CLONESRC)&&prodBy(CLONESRC)._hasComp)?CLONESRC:'';
   run(apiPost({vapi:'productsave',data:JSON.stringify(d),oldsku:oldSku}), function(r){
     CLONESRC='';
+    IZDREF=null;
     if(cloneFrom){   // копия: состав источника на новый артикул (как «⎘ как …» в карточке)
       twSay('Копирую состав…');
       return api({vapi:'clonevariant',from:cloneFrom,eq:d.equip,mod:d.model,to:d.sku}).then(function(cr){
@@ -931,6 +932,8 @@ function cardSave(){
     if(r.cascade){ var n=0; Object.keys(r.cascade).forEach(function(k){ n+=Number(r.cascade[k])||0; });
       if(n) casc=' · артикул обновлён в связанных листах: '+n+' строк'; }
     var fol=r.folderUrl?' · 📁 <a href="'+esc(r.folderUrl)+'" target="_blank">папка создана</a>':'';
+    // новой модели заведены записи в реестрах фурнитуры и упаковки (Операции → «Фурнитура», «Упаковка»)
+    if((r.kits||[]).length) fol+=' · в реестрах заведены: '+esc(r.kits.join(', '));
     msg('✓ сохранено'+(r.created?' (создан)':'')+(r.priceChanged?' · цена с сегодня':'')+casc+fol,1);
     CARD=null;
     load(true); renderBody();
@@ -1070,24 +1073,24 @@ function bomRender(){
   mb.innerHTML=h;
   if(KITFOCUS>=0){ var kf=$('kit_n_'+KITFOCUS); if(kf){ kf.focus(); KITFOCUS=-1; } }
 }
-// Комплект фурнитуры товара (владелец 04.12.2026): «Фурнитура <товар>» из блока «Упаковка изделия» — комплектующее: что кладём в пакет и сколько (состав)
-// плюс работа «собрать комплект». Состав общий для всех товаров, где стоит этот комплект (compsave); по нему считаются стоимость и закупка.
-// Коробка сюда не входит (владелец 05.12.2026): сама коробка — материал товара, «Сборка коробки» — операция товара.
+// Фурнитура и упаковка товара (владелец 04.12.2026): «Фурнитура …» и «Коробка …» из блока «Упаковка изделия» — записи реестров: что кладём и сколько (состав)
+// плюс работа (собрать комплект, собрать коробку). Запись — для модели товара или общая от оборудования; состав общий для всех товаров, где она стоит (compsave).
 var KITFOCUS=-1;
 function kitsHtml(b){
   var kits=b.kits||[]; if(!kits.length) return '';
-  var h='<div class="card"><div class="toolbar"><b>Комплект фурнитуры</b><span class="muted" style="font:var(--t-small)">комплектующее товара: что кладём в пакет (крепёж, ключи, пакетики) — сколько на 1 комплект; сборка комплекта — его работа</span></div>'
+  var h='<div class="card"><div class="toolbar"><b>Фурнитура и упаковка</b><span class="muted" style="font:var(--t-small)">что кладём в товар и чем пакуем — сколько на 1 штуку; сборка комплекта и коробки — их работа. Сами записи — в «Операции» → «Фурнитура», «Упаковка»</span></div>'
     +'<datalist id="kitMats">'+(b.matList||[]).map(function(m){ return '<option value="'+esc(m.name)+'">'+esc((m.role||'')+' · '+(m.unit||'')+(m.price?' · '+String(m.price).replace('.',',')+' ₽':' · без цены'))+'</option>'; }).join('')+'</datalist>';
-  kits.forEach(function(k,ki){
-    h+='<div class="toolbar" style="margin-top:var(--s-3)"><b>🔩 '+esc(k.name)+'</b>'
-      +'<span class="muted" style="font:var(--t-small)">'+(k.qty!==1?'на товар: '+String(k.qty).replace('.',',')+' шт · ':'')+'один на все товары с этим комплектом · сборка комплекта: '+(k.work?bomNum(k.work)+' ₽':'расценки нет')+'</span>'
+  kits.forEach(function(k,ki){ var box=k.packKind==='box';
+    h+='<div class="toolbar" style="margin-top:var(--s-3)"><b>'+(box?'📦 ':'🔩 ')+esc(k.name)+'</b>'
+      +'<span class="muted" style="font:var(--t-small)">'+(k.qty!==1?'на товар: '+String(k.qty).replace('.',',')+' шт · ':'')
+        +(k.shared?'общая от оборудования'+(k.scopeEq?' «'+esc(k.scopeEq)+'»':''):'для модели «'+esc(k.scopeModel)+'»')+' · '+(box?'сборка коробки':'сборка комплекта')+': '+(k.work?bomNum(k.work)+' ₽':'расценки нет')+'</span>'
       +'<div class="end">'+(k.cost!=null?'<b>'+bomNum(k.sum)+' ₽</b>'+(k.gap?' <span class="warn">'+esc(k.gap)+'</span>':''):'<span class="warn">'+esc(k.gap)+'</span>')+'</div></div>'
       +'<div class="tbl-wrap"><table class="tbl sm mob"><thead><tr><th>Что внутри</th><th class="num">Кол-во</th><th class="num">Цена</th><th class="num">Сумма, ₽</th><th></th></tr></thead><tbody>'
       +(k.parts||[]).map(function(x,i){ return '<tr><td data-l="Что внутри">'+esc(x.name)+(x.gap?' <span class="warn">'+esc(x.gap)+'</span>':'')+'</td>'
         +'<td data-l="Кол-во" class="num"><input value="'+String(x.qty).replace('.',',')+'" inputmode="decimal" style="width:80px;text-align:right" onchange="kitQty('+ki+','+i+',this.value)"> '+esc(x.unit)+'</td>'
         +'<td data-l="Цена" class="num">'+(x.price?bomNum(x.price):'—')+'</td><td data-l="Сумма" class="num">'+(x.sum?bomNum(x.sum):'—')+'</td>'
-        +'<td class="num"><button class="btn sm" onclick="kitDel('+ki+','+i+')" title="убрать из комплекта">✕</button></td></tr>'; }).join('')
-      +'<tr><td data-l="Добавить"><input id="kit_n_'+ki+'" list="kitMats" placeholder="＋ материал: начните писать название" style="width:100%;min-width:240px"></td>'
+        +'<td class="num"><button class="btn sm" onclick="kitDel('+ki+','+i+')" title="убрать">✕</button></td></tr>'; }).join('')
+      +'<tr><td data-l="Добавить"><input id="kit_n_'+ki+'" list="kitMats" placeholder="'+(box?'＋ чем пакуем: коробка, плёнка, скотч…':'＋ что кладём: крепёж, ключи, пакетики…')+'" style="width:100%;min-width:240px"></td>'
       +'<td class="num"><input id="kit_q_'+ki+'" inputmode="decimal" placeholder="кол-во" style="width:80px;text-align:right" onkeydown="if(event.key===\'Enter\')kitAdd('+ki+')"></td>'
       +'<td colspan="3"><button class="btn sm pri" onclick="kitAdd('+ki+')">Добавить</button></td></tr>'
       +'</tbody></table></div>';
@@ -1329,11 +1332,11 @@ function emRecalc(){
    склад и деньги начальника), фурнитура и коробка. Ставка — рубли за штуку, её источник —
    справочник «Расценки»: запись туда сама расходится во все товары, где есть такая строка. */
 var PACK_KINDS=['product','furn','box'];
-var PACK_TITLES={product:'Упаковка товара', furn:'Комплект фурнитуры', box:'Сборка коробки'};
+var PACK_TITLES={product:'Упаковка товара', furn:'Фурнитура', box:'Упаковка (коробка)'};
 var PACK_HINTS={
   product:'Это сам товар целиком, а не деталь: по этой строке считаются упакованные штуки, отгрузка партии, склад и деньги начальника за упаковку. В товаре она одна.',
-  furn:'Комплект фурнитуры к товару — комплектующее: здесь расценка за сборку комплекта, а что в нём лежит — в карточке «Комплект фурнитуры» ниже.',
-  box:'Работа: собрать коробку под товар. Саму коробку добавьте материалом в «Материалы товара».'
+  furn:'Фурнитура товара — запись реестра «Фурнитура» (для этой модели или общая от оборудования). Здесь — расценка за сборку комплекта, а что в нём лежит — в карточке «Фурнитура и упаковка» ниже.',
+  box:'Упаковка товара — запись реестра «Упаковка» (для этой модели или общая от оборудования). Здесь — расценка за сборку коробки, а чем пакуем — в карточке «Фурнитура и упаковка» ниже.'
 };
 var PACKFORM=null;
 function emIsPackOp(op){ var k=pkey(op); return k===pkey('Упаковка')||k===pkey('Упаковка после сборки'); }
@@ -1344,10 +1347,15 @@ function packKindOf(detail,level){
   if(k.indexOf('коробка')===0) return 'box';
   return '';
 }
-// правило (26.09.2026): упаковка называется по ОБОРУДОВАНИЮ ТОВАРА — «<оборудование>», «Фурнитура <оборудование>», «Коробка <оборудование>»
+// правило: упаковка товара — «<оборудование>»; фурнитура и коробка — записи реестров: для модели (названы по модели, IZDREF.packOwn)
+// или общие от оборудования — «Фурнитура <оборудование>», «Коробка <оборудование>»
 function packRuleName(kind,eq){ return kind==='product'?eq:(kind==='furn'?'Фурнитура ':'Коробка ')+eq; }
 function packNameNote(kind,detail,eq,block){
   if(!eq||pkey(detail)===pkey(packRuleName(kind,eq))) return '';
+  if(kind!=='product'){
+    if(((IZDREF&&IZDREF.packOwn)||[]).some(function(n){ return pkey(n)===pkey(detail); })) return '<div class="muted" style="font:var(--t-tiny)">для модели</div>';
+    if(pkey(detail)===pkey(packRuleName(kind,EDMOD))) return '';
+  }
   return '<div style="font:var(--t-tiny);color:var(--amber)">⚠ называется «'+esc(detail)+'», а по правилу — «'+esc(packRuleName(kind,eq))+'» — наведите порядок: Операции → Дубли → «📦 Проверить упаковку»</div>';
 }
 function rub(x){ return (Number(x)||0).toLocaleString('ru-RU',{minimumFractionDigits:2,maximumFractionDigits:4}); }
@@ -1403,6 +1411,7 @@ function packFormHtml(){
     +'<span>ставка</span><input id="pfRate" type="number" step="0.01" min="0" value="'+(f.rate>0?f.rate:'')+'" style="width:84px" onkeydown="if(event.key===\'Enter\')packFormGo()"> ₽/шт'
     +'<button class="btn sm pri" onclick="packFormGo()">Добавить</button>'
     +'<button class="btn sm" onclick="PACKFORM=null;compRender()">Отмена</button></div>'
+    +(f.reg?'<div class="muted" style="font:var(--t-tiny);margin-top:var(--s-1)">'+(f.reg==='new'?'в реестре записи для этой модели ещё нет — заведётся с этим названием':'запись из реестра — '+f.reg)+'</div>':'')
     +(f.rate>0
       ?'<div class="muted" style="font:var(--t-tiny);margin-top:var(--s-1)">название и ставка подставлены '+(f.sample?'как у варианта «'+esc(f.sample)+'»':'из справочника')+' — можно поправить</div>'
       :'<div style="font:var(--t-tiny);margin-top:var(--s-1);color:var(--amber)">в справочнике ставки нет — впишите, она там заведётся</div>')
@@ -1415,7 +1424,7 @@ function packAdd(kind){
     var spec=(kind==='product')?t.product:(kind==='furn'?t.furn:t.box);
     if(!spec){ msg('⚠ нечего добавить'); return; }
     msgOff();
-    PACKFORM={kind:kind, detail:spec.detail, op:spec.op, rate:Number(spec.rate)||0, sample:t.sample||'', t:t};
+    PACKFORM={kind:kind, detail:spec.detail, op:spec.op, rate:Number(spec.rate)||0, sample:t.sample||'', t:t, reg:(kind!=='product'&&spec.exists)?(spec.shared?'общая от оборудования':'для этой модели'):(kind!=='product'?'new':'')};
     compRender();
     var e=$(PACKFORM.rate>0?'pfDet':'pfRate'); if(e){ e.focus(); e.select(); }
   }).catch(function(e){ msg('⚠ '+esc(e.message||e)); });
@@ -1431,8 +1440,9 @@ function packFormGo(){
   packAddDo(f.kind,{detail:det, op:f.op},rate,f.t);
 }
 function packAddDo(kind,spec,rate,t){
-  api({vapi:'packrate',detail:spec.detail,op:spec.op,rate:rate,pdet:(t.product&&t.product.detail)||'',eqname:EDEQ}).then(function(rr){
+  api({vapi:'packrate',detail:spec.detail,op:spec.op,rate:rate,pdet:(t.product&&t.product.detail)||'',eqname:EDEQ,mod:EDMOD}).then(function(rr){
     if(!rr||!rr.ok){ msg('⚠ '+esc((rr&&rr.error)||'ошибка')); return; }
+    if(rr.own&&IZDREF){ (IZDREF.packOwn=IZDREF.packOwn||[]).push(spec.detail); }
     // orig:null — при сохранении ставка уйдёт в справочник, даже если строка там уже была с другой
     EM.push({detail:spec.detail, qty:1, level:(kind==='product'?'изделие':'деталь'), ops:[{op:spec.op, rate:rate, on:true, orig:null}]}); DIRTY=true;
     compRender();
