@@ -1425,7 +1425,7 @@ function packPushRates(done){
 var DIRTY=false, DOPEN={}, DRREG=null, DRBUSY=false;
 function emDirty(){ DIRTY=true; var b=$('edBar'); if(b) b.style.display=''; }
 function emCancel(){ DIRTY=false; EMODE=false; delete EDC[pkey(EDART)]; compRender(); }
-function emOpen(di){ var k=pkey(EM[di].detail); DOPEN[k]=!DOPEN[k]; compRender(); }
+function emOpen(di){ var k=pkey(EM[di].detail); DOPEN[k]=!DOPEN[k]; if(DOPEN[k]) DIMGAT=di; compRender(); }
 // нажатие в любом месте строки раскрывает деталь; поля и кнопки внутри строки работают сами
 function emRowClick(e,di){ var t=e.target; if(t&&t.closest&&t.closest('input,button,a,select')) return; emOpen(di); }
 // «не указан материал» в строке: раскрыть деталь и встать в поле, которого не хватает
@@ -1533,6 +1533,20 @@ function emPanel(d,di,b,pk){
 // ─── картинка детали: видна в раскрытой детали; по ней считается, какую долю прямоугольника габаритов деталь занимает на самом деле ───
 // DIMG — сохранённые картинки по имени детали, DIMGNEW — выбранная, ещё не сохранённая
 var DIMG={}, DIMGNEW={};
+// DIMGAT — деталь, с которой сейчас работают (последняя раскрытая или та, в которую нажали): туда попадёт картинка из буфера
+var DIMGAT=-1;
+document.addEventListener('click',function(e){ var p=e.target&&e.target.closest&&e.target.closest('.dpanel'); if(p&&p.id) DIMGAT=Number(p.id.slice(3)); });
+// ⌘V / Ctrl+V: картинка из буфера — в раскрытую деталь. Текст в поле вставляется как обычно (Excel кладёт в буфер и текст, и картинку).
+document.addEventListener('paste',function(e){
+  var cd=e.clipboardData, its=(cd&&cd.items)||[], f=null, i, t=e.target, inField=t&&/^(INPUT|TEXTAREA)$/.test(t.tagName||'')&&t.type!=='file';
+  for(i=0;i<its.length;i++) if(its[i].kind==='file'&&/^image\//.test(its[i].type)){ f=its[i].getAsFile(); break; }
+  if(!f) return;
+  if(inField && cd.getData('text/plain')) return;
+  var open=document.querySelectorAll('.dpanel'), di=$('be_img_'+DIMGAT)?DIMGAT:(open.length===1?Number(open[0].id.slice(3)):-1);
+  if(di<0||!$('be_img_'+di)) return;
+  e.preventDefault(); emImgFile(di,f);
+  $('be_img_'+di).scrollIntoView({block:'nearest'});
+});
 function emImgNum(id){ var e=$(id); return e?Number(String(e.value).replace(',','.'))||0:0; }
 // площадь под покрытие, м²: обе стороны (с долей по картинке) и торцы — та же формула, что на сервере
 function emImgArea(L,B,h,fill){ return (2*L*B*(fill>0&&fill<1?fill:1)+2*(L+B)*h)/1e6; }
@@ -1560,7 +1574,7 @@ function emImgHtml(di,b){
       +'<button class="btn sm danger" onclick="emImgDel('+di+')">Убрать</button><span class="msg" id="be_imsg_'+di+'"></span></div>';
   }
   return h+'<div class="muted" style="margin-bottom:var(--s-2)">Габариты — это прямоугольник, а у детали вырезы и скругления. Загрузите её контур — посчитаю настоящую площадь под лак и краску, и картинка будет видна здесь.</div>'
-    +emImgPickBtn(di,'🖼 Загрузить картинку')+'<span class="msg" id="be_imsg_'+di+'"></span>';
+    +'<div class="row">'+emImgPickBtn(di,'🖼 Загрузить картинку')+'<span class="muted">или скопируйте картинку и нажмите ⌘V (Ctrl+V)</span><span class="msg" id="be_imsg_'+di+'"></span></div>';
 }
 function emImgDraw(di){ var e=$('be_img_'+di); if(e&&EM[di]) e.innerHTML=emImgHtml(di,bomDetOf(EM[di].detail)); }
 function emImgMsg(di,t){ var m=$('be_imsg_'+di); if(m){ m.className='msg err'; m.textContent=t; } }
@@ -1576,8 +1590,8 @@ function emImgScale(img,max){
   x=c.getContext('2d'); x.fillStyle='#fff'; x.fillRect(0,0,c.width,c.height); x.drawImage(img,0,0,c.width,c.height);
   return c;
 }
-function emImgPick(di,inp){
-  var f=inp.files&&inp.files[0]; if(!f) return;
+function emImgPick(di,inp){ var f=inp.files&&inp.files[0]; if(f) emImgFile(di,f); }
+function emImgFile(di,f){
   var url=URL.createObjectURL(f), img=new Image();
   img.onload=function(){ URL.revokeObjectURL(url); emImgUse(di,img); };
   img.onerror=function(){ URL.revokeObjectURL(url); emImgMsg(di,'Этот файл не открылся как картинка — нужен JPG или PNG.'); };
