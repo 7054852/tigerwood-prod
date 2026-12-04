@@ -86,7 +86,8 @@
     match.forEach(function (c) {
       if (drop[c.id]) return;
       var live = match.filter(function (o) { return !drop[o.id]; });
-      if (isFrame(c, live)) { drop[c.id] = 1; return; }
+      // рамка: внутри такие же по пропорциям фигуры; а область почти во всю картинку с любыми фигурами внутри — лист, не деталь
+      if (isFrame(c, live) || (bw(c) >= 0.6 * w && bh(c) >= 0.6 * h && isFrame(c, cands))) { drop[c.id] = 1; return; }
       live.forEach(function (o) { if (inside(o, c)) drop[o.id] = 1; });
       picks.push(c);
     });
@@ -95,17 +96,21 @@
     free.forEach(function (c) {
       var g = free.filter(function (o) { return Math.abs(bw(o) - bw(c)) <= 0.06 * bw(c) + 1 && Math.abs(bh(o) - bh(c)) <= 0.06 * bh(c) + 1; });
       var score = g.length * bw(c) * bh(c);
-      if (!bestG || score > bestG.score) bestG = { score: score, count: g.length, w: bw(c) + pad, h: bh(c) + pad };
+      if (!bestG || score > bestG.score) bestG = { score: score, count: g.length, w: bw(c) + pad, h: bh(c) + pad, items: g };
     });
-    // по пропорциям нашлось что-то вдвое мельче главных фигур картинки — это вырезы и промежутки, а не деталь
-    if (picks.length && bestG && bw(picks[0]) * bh(picks[0]) < 0.5 * (bestG.w - pad) * (bestG.h - pad)) picks = [];
+    // по пропорциям нашлось что-то вдвое мельче главных фигур картинки: внутри главной фигуры — это её вырез, не деталь;
+    // лежит отдельно и таких несколько — мелкие детали, которыми заняли свободное место листа
+    if (picks.length && bestG && bw(picks[0]) * bh(picks[0]) < 0.5 * (bestG.w - pad) * (bestG.h - pad)) {
+      picks = picks.filter(function (c) { return !bestG.items.some(function (o) { return inside(c, o); }); });
+      if (picks.length < 2) picks = [];
+    }
     // детали на раскладке одинаковые: фигура тех же пропорций, но другого размера (промежуток у края листа) — не деталь
     if (picks.length > 2) {
       var mL = median(picks.map(function (c) { return Math.max(bw(c), bh(c)); })), mS = median(picks.map(function (c) { return Math.min(bw(c), bh(c)); }));
       picks = picks.filter(function (c) { return Math.abs(Math.max(bw(c), bh(c)) - mL) <= 0.1 * mL + 1 && Math.abs(Math.min(bw(c), bh(c)) - mS) <= 0.1 * mS + 1; });
     }
     var res = { ok: picks.length > 0, mode: solid ? 'fill' : 'line', pad: pad };
-    if (!picks.length) { res.seen = bestG; res.why = 'нет фигуры'; return res; }
+    if (!picks.length) { res.seen = bestG && { score: bestG.score, count: bestG.count, w: bestG.w, h: bestG.h }; res.why = 'нет фигуры'; return res; }
     var ids = {}, own = new Int32Array(n), mask = new Uint8Array(n), c2, q2, x2, y2;
     picks.forEach(function (c) { ids[c.id] = c; c.area = c.n; });
     for (i = 0; i < n; i++) if (ids[src.lab[i]]) { own[i] = src.lab[i]; mask[i] = 1; }
@@ -145,7 +150,7 @@
 
   // px — RGBA из canvas (прозрачное заранее залито белым), ratio — длина ÷ ширина детали.
   // Ответ: { ok, fill, edge, count — сколько таких деталей на картинке, mask — что посчитано (для подсветки), part — деталь в точках,
-  //          sheet — рамка листа в точках (если нарисована) } или { ok:false, why, seen — какие фигуры на картинке есть, sheet }.
+  //          sheet — рамка листа в точках (если нарисована), share — какую часть листа занимают эти детали } или { ok:false, why, seen — какие фигуры на картинке есть, sheet }.
   function analyze(px, w, h, ratio) {
     var n = w * h, i, x, y, bins = {}, best = '', bestN = 0;
     if (!(ratio > 0)) return { ok: false, why: 'нет габаритов' };
@@ -168,6 +173,8 @@
     var sh = label(inkOf(px, n, bg, INK_SHEET), w, h, 0, false).comps, sheet = null;
     for (i = 1; i < sh.length; i++) if (!sh[i].edge && bw(sh[i]) >= 0.6 * w && bh(sh[i]) >= 0.6 * h && (!sheet || sh[i].n > sheet.n)) sheet = sh[i];
     res.sheet = sheet ? { w: bw(sheet) + 1, h: bh(sheet) + 1 } : null;
+    // какую часть листа занимают найденные детали (по их прямоугольникам): мало — лист не про них, ими заняли свободное место
+    if (res.ok && sheet) res.share = Math.round(res.count * res.part.long * res.part.short / (res.sheet.w * res.sheet.h) * 1000) / 1000;
     return res;
   }
 

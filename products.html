@@ -5,7 +5,7 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <script src="tw-theme.js"></script>
 <script src="tw-config.js"></script>
-<script src="tw-shape.js?v=2"></script>
+<script src="tw-shape.js?v=3"></script>
 <title>Тигервуд — Товары</title>
 <style>
   .card{ margin-bottom:var(--s-4); } .card + .card{ margin-top:0; }
@@ -1555,13 +1555,17 @@ function emImgEstHtml(di,nw){ return nw.est?' <button class="btn sm" onclick="em
 // раскладка на лист: сколько таких деталей на картинке — это «штук из листа». Пустое поле заполняем сами (подсвечено), заполненное не трогаем — показываем расхождение.
 function emImgCountNote(di,nw){
   if(!(nw.parts>1)) return '';
+  // деталями заняли свободное место чужого листа: их число на картинке — не «штук из листа»
+  if(nw.spare) return '<div class="warn" style="margin-top:var(--s-1)">Таких деталей на картинке <b>'+nw.parts+'</b>, но они занимают только '+bomNum(nw.spare.pct,0)+' % листа — похоже, ими заняли свободное место. '
+    +'В «Штук из листа» нужно число с целого листа таких деталей: по площади это примерно '+nw.spare.est+'. <button class="btn sm" onclick="emImgPs('+di+','+nw.spare.est+')">Подставить '+nw.spare.est+'</button></div>';
   if(nw.psSet) return '<div style="margin-top:var(--s-1)">Это раскладка на лист: таких деталей <b>'+nw.parts+'</b> — вписал в «Штук из листа» (поле подсвечено). Проверьте: сохранится вместе с картинкой.</div>';
   if(nw.psDiff) return '<div class="warn" style="margin-top:var(--s-1)">⚠ На картинке таких деталей <b>'+nw.parts+'</b>, а в «Штук из листа» стоит '+bomNum(nw.psDiff,0)+'. <button class="btn sm" onclick="emImgPs('+di+')">Подставить '+nw.parts+'</button></div>';
   return '<div style="margin-top:var(--s-1)">Таких деталей на картинке: '+nw.parts+(nw.sheetN?' — совпадает со «Штук из листа»':'')+'.</div>';
 }
-function emImgPs(di){
+function emImgPs(di,n){
   var nw=DIMGNEW[pkey(EM[di].detail)], pe=$('be_ps_'+di); if(!nw||!pe) return;
-  pe.value=nw.parts; pe.parentNode.classList.add('need'); nw.psSet=true; nw.psWas=nw.psDiff; delete nw.psDiff; emImgDraw(di);
+  if(!nw.psSet) nw.psWas=pe.value;
+  pe.value=n||nw.parts; pe.parentNode.classList.add('need'); nw.psSet=true; delete nw.psDiff; emImgDraw(di);
 }
 function emImgEstNote(nw){ return nw.est?'примерно '+nw.est.L+' × '+nw.est.B+' мм, если рамка на картинке — лист '+nw.est.sheet:''; }
 function emImgPickBtn(di,text){ return '<label class="btn sm">'+text+'<input type="file" accept="image/*" hidden onchange="emImgPick('+di+',this)"></label>'; }
@@ -1648,9 +1652,16 @@ function emImgUse(di,img){
     // рамка листа и несколько одинаковых деталей — это раскладка на лист: число деталей и есть «штук из листа»
     if(r.ok&&r.count>1&&r.sheet&&sheetOk!==false){
       var pe=$('be_ps_'+di), ps=emImgNum('be_ps_'+di);
-      nw.sheetN=r.count;
-      if(pe&&(!ps||(prev&&prev.psSet))){ pe.value=r.count; pe.parentNode.classList.add('need'); nw.psSet=true; nw.psWas=prev&&prev.psWas; }
-      else if(ps!==r.count) nw.psDiff=ps;
+      if(r.share<0.5){
+        // детали занимают меньше половины листа — лист не про них. Сколько выйдет из целого листа, прикидываем по площади.
+        // ponytail: запас на отход 20 % — грубая прикидка, число подтверждает человек; точное даёт только раскладка целого листа
+        var est=Math.floor(0.8*r.count/r.share); if(est>=100) est=Math.floor(est/10)*10;
+        nw.spare={ pct:r.share*100, est:est };
+        // вписанное по прошлому расчёту число деталей убираем
+        if(pe&&prev&&prev.psSet){ pe.value=prev.psWas||''; pe.parentNode.classList.remove('need'); }
+      }
+      else if(pe&&(!ps||(prev&&prev.psSet))){ nw.sheetN=r.count; pe.value=r.count; pe.parentNode.classList.add('need'); nw.psSet=true; nw.psWas=prev&&prev.psWas; }
+      else { nw.sheetN=r.count; if(ps!==r.count) nw.psDiff=ps; }
     }
   }
   DIMGNEW[k]=nw; emImgDraw(di);
