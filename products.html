@@ -1741,6 +1741,48 @@ function emImgPs(di,n){
   if(!nw.psSet) nw.psWas=pe.value;
   pe.value=n||nw.parts; pe.parentNode.classList.add('need'); nw.psSet=true; delete nw.psDiff; emImgDraw(di);
 }
+// рамка листа на картинке и размер листа материала дают масштаб: какого размера деталь на самом деле.
+// est — только если размер с картинки расходится с карточкой больше чем на 7 %.
+function emImgEst(r,b,L,B){
+  var pt=r.part||(r.seen&&{ long:Math.max(r.seen.w,r.seen.h), short:Math.min(r.seen.w,r.seen.h) });
+  if(!(pt&&r.sheet&&b.sheetW>0&&b.sheetL>0)) return {};
+  var mmA=Math.max(b.sheetW,b.sheetL), mmB=Math.min(b.sheetW,b.sheetL), pxA=Math.max(r.sheet.w,r.sheet.h), pxB=Math.min(r.sheet.w,r.sheet.h), sc=mmA/pxA;
+  // рамка должна быть тех же пропорций, что лист, — иначе это не лист, и масштаба нет
+  if(Math.abs(pxB*sc/mmB-1)>0.05) return { sheetOk:false };
+  var eL=Math.round(pt.long*sc), eB=Math.round(pt.short*sc), cL=Math.max(L,B), cB=Math.min(L,B);
+  if(!r.ok||Math.abs(eL/cL-1)>0.07||Math.abs(eB/cB-1)>0.07) return { sheetOk:true, est:{ L:eL, B:eB, sheet:b.sheetW+' × '+b.sheetL } };
+  return { sheetOk:true };
+}
+// сохранённая картинка без посчитанной фигуры: проверяем её против габаритов карточки, чтобы сказать, почему не считается
+function emImgWhy(di,b){
+  var k=pkey(EM[di].detail), im=DIMG[k]; if(!im||!im.data||im.why||im.checking) return;
+  im.checking=true;
+  var img=new Image();
+  img.onload=function(){
+    var c=emImgScale(img,1600), x=c.getContext('2d'), r=twShape.analyze(x.getImageData(0,0,c.width,c.height).data,c.width,c.height,b.L/b.B);
+    im.why={ ok:!!r.ok, seen:r.seen&&Math.max(r.seen.w,r.seen.h)/Math.min(r.seen.w,r.seen.h), est:emImgEst(r,b,b.L,b.B).est, L:b.L, B:b.B };
+    im.checking=false; emImgDraw(di);
+  };
+  img.onerror=function(){ im.checking=false; };
+  img.src=im.data;
+}
+function emImgWhyHtml(w){
+  var card=bomNum(w.L,0)+' × '+bomNum(w.B,0);
+  if(w.ok) return '<div class="warn">Площадь пока по прямоугольнику. Размеры в карточке теперь подходят к картинке — нажмите «↻ Посчитать заново» и сохраните.</div>';
+  if(w.seen) return '<div class="warn">⚠ Площадь по картинке не считается: размеры не совпадают. На картинке деталь '
+    +(w.est?'примерно <b>'+w.est.L+' × '+w.est.B+' мм</b> (если рамка — лист '+w.est.sheet+')':'с пропорциями <b>'+bomNum(w.seen,2)+' : 1</b>')
+    +', а в карточке <b>'+card+'</b>'+(w.est?'':' ('+bomNum(Math.max(w.L,w.B)/Math.min(w.L,w.B),2)+' : 1)')
+    +'. Поправьте длину и ширину или замените картинку. Пока площадь — по прямоугольнику.</div>';
+  return '<div class="warn">⚠ Площадь по картинке не считается: не нашёл на ней фигуру '+card+' мм. Нужен контур или заливка на однотонном фоне. Пока площадь — по прямоугольнику.</div>';
+}
+function emImgSavedNote(di,b,im){
+  if(!b||b.D>0) return '<div class="muted">У круглой детали площадь считается по диаметру — картинка для просмотра.</div>';
+  if(!(b.L>0&&b.B>0)) return '<div class="warn">Площадь по картинке не считается: впишите длину и ширину детали и нажмите «↻ Посчитать заново».</div>';
+  // габариты поменяли — проверка устарела
+  if(im.why&&(im.why.L!==b.L||im.why.B!==b.B)) delete im.why;
+  if(!im.why){ emImgWhy(di,b); return '<div class="muted">Площадь пока по прямоугольнику — проверяю картинку…</div>'; }
+  return emImgWhyHtml(im.why);
+}
 function emImgEstNote(nw){ return nw.est?'примерно '+nw.est.L+' × '+nw.est.B+' мм, если рамка на картинке — лист '+nw.est.sheet:''; }
 function emImgPickBtn(di,text){ return '<label class="btn sm">'+text+'<input type="file" accept="image/*" hidden onchange="emImgPick('+di+',this)"></label>'; }
 function emImgHtml(di,b){
@@ -1754,7 +1796,7 @@ function emImgHtml(di,b){
       +(nw.estBad?'<div class="warn" style="margin-top:var(--s-1)">⚠ По картинке деталь '+emImgEstNote(nw)+', а в карточке '+bomNum(nw.L,0)+' × '+bomNum(nw.B,0)+'. Проверьте габариты — от них зависит площадь.'+emImgEstHtml(di,nw)+'</div>':'');
     else h+='<div class="warn">'+(nw.why==='round'?'У круглой детали площадь считается по диаметру — картинка сохранится для просмотра.'
       :nw.why==='dims'?'Сначала впишите длину и ширину детали — по ним я найду её на картинке. Картинку можно сохранить и посчитать позже.'
-      :nw.seen?'На картинке '+(nw.seen.count>1?nw.seen.count+' одинаковых фигур':'фигура')+' с пропорциями '+bomNum(nw.seen.ratio,2)+' : 1'+(nw.est?' — '+emImgEstNote(nw):'')
+      :nw.seen?'Площадь по картинке не считается — размеры не совпадают. На картинке '+(nw.seen.count>1?nw.seen.count+' одинаковых фигур':'фигура')+' с пропорциями '+bomNum(nw.seen.ratio,2)+' : 1'+(nw.est?' — '+emImgEstNote(nw):'')
         +'. В карточке '+bomNum(nw.L,0)+' × '+bomNum(nw.B,0)+' — это '+bomNum(Math.max(nw.L,nw.B)/Math.min(nw.L,nw.B),2)+' : 1. Поправьте длину и ширину — посчитаю заново.'+emImgEstHtml(di,nw)
       :'Не нашёл на картинке фигуру с пропорциями '+bomNum(nw.L,0)+' × '+bomNum(nw.B,0)+' мм. Нужен контур или заливка на однотонном фоне, деталь лежит ровно. Картинку можно сохранить как есть — площадь останется по прямоугольнику.')+'</div>';
     return h+'<div class="row" style="margin-top:var(--s-2)"><button class="btn sm pri" onclick="emImgSave('+di+')">Сохранить картинку</button>'+emImgPickBtn(di,'Другая картинка')
@@ -1765,8 +1807,8 @@ function emImgHtml(di,b){
   if(im&&im.data){
     h+='<img class="dimg-pic" src="'+im.data+'" alt="" title="нажмите — крупнее" onclick="emImgZoom(this.src)">';
     h+=(im.fill>0?'<div>По картинке деталь занимает <b>'+bomNum(im.fill*100,0)+' %</b> прямоугольника габаритов'+(im.edge>0?', торцы посчитаны по настоящему контуру (он в '+bomNum(im.edge,2)+' раза длиннее периметра прямоугольника)':'')+'.'+(im.parts>1?' Таких деталей на картинке: '+im.parts+'.':'')+'</div>'
-      :'<div class="warn">Площадь пока по прямоугольнику: фигура на картинке не совпала с габаритами '+bomNum((b&&b.L)||0,0)+' × '+bomNum((b&&b.B)||0,0)+' мм. «↻ Посчитать заново» покажет, что не так.</div>');
-    return h+'<div class="row" style="margin-top:var(--s-2)">'+emImgPickBtn(di,'Заменить')+'<button class="btn sm" onclick="emImgRecalc('+di+')" title="если поменяли длину или ширину">↻ Посчитать заново</button>'
+      :emImgSavedNote(di,b,im));
+    return h+'<div class="row" style="margin-top:var(--s-2)">'+emImgPickBtn(di,'Заменить')+(im.why&&!(im.fill>0)?emImgEstHtml(di,im.why):'')+'<button class="btn sm" onclick="emImgRecalc('+di+')" title="если поменяли длину или ширину">↻ Посчитать заново</button>'
       +'<button class="btn sm danger" onclick="emImgDel('+di+')">Убрать</button><span class="msg" id="be_imsg_'+di+'"></span></div>';
   }
   return h+'<div class="muted" style="margin-bottom:var(--s-2)">Габариты — это прямоугольник, а у детали вырезы и скругления. Загрузите её контур — посчитаю настоящую площадь под лак и краску, и картинка будет видна здесь.</div>'
@@ -1812,17 +1854,8 @@ function emImgUse(di,img){
       for(i=0;i<r.mask.length;i++) if(r.mask[i]){ p[i*4]=Math.round(p[i*4]*0.5+30); p[i*4+1]=Math.round(p[i*4+1]*0.5+55); p[i*4+2]=Math.round(p[i*4+2]*0.5+110); }
       x.putImageData(id,0,0); nw.view=c.toDataURL('image/jpeg',0.8); nw.fill=r.fill; nw.edge=r.edge; nw.parts=r.count;
     } else { nw.why='shape'; if(r.seen) nw.seen={ count:r.seen.count, ratio:Math.max(r.seen.w,r.seen.h)/Math.min(r.seen.w,r.seen.h) }; }
-    // рамка листа на картинке и размер листа материала дают масштаб: какого размера деталь на самом деле
-    var b=bomDetOf(EM[di].detail)||{}, pt=r.part||(r.seen&&{ long:Math.max(r.seen.w,r.seen.h), short:Math.min(r.seen.w,r.seen.h) });
-    if(pt&&r.sheet&&b.sheetW>0&&b.sheetL>0){
-      var mmA=Math.max(b.sheetW,b.sheetL), mmB=Math.min(b.sheetW,b.sheetL), pxA=Math.max(r.sheet.w,r.sheet.h), pxB=Math.min(r.sheet.w,r.sheet.h), sc=mmA/pxA;
-      // рамка должна быть тех же пропорций, что лист, — иначе это не лист, и масштаба нет
-      sheetOk=Math.abs(pxB*sc/mmB-1)<=0.05;
-      if(sheetOk){
-        var eL=Math.round(pt.long*sc), eB=Math.round(pt.short*sc), cL=Math.max(nw.L,nw.B), cB=Math.min(nw.L,nw.B);
-        if(!r.ok||Math.abs(eL/cL-1)>0.07||Math.abs(eB/cB-1)>0.07){ nw.est={ L:eL, B:eB, sheet:b.sheetW+' × '+b.sheetL }; nw.estBad=!!r.ok; }
-      }
-    }
+    var es=emImgEst(r,bomDetOf(EM[di].detail)||{},nw.L,nw.B);
+    sheetOk=es.sheetOk; if(es.est){ nw.est=es.est; nw.estBad=!!r.ok; }
     // рамка листа и несколько одинаковых деталей — это раскладка на лист: число деталей и есть «штук из листа»
     if(r.ok&&r.count>1&&r.sheet&&sheetOk!==false){
       var pe=$('be_ps_'+di), ps=emImgNum('be_ps_'+di);
@@ -1842,7 +1875,8 @@ function emImgUse(di,img){
 }
 // подставить габариты с картинки в поля детали и посчитать заново (длинная сторона — в то поле, где сейчас большее число)
 function emImgFit(di){
-  var nw=DIMGNEW[pkey(EM[di].detail)]; if(!nw||!nw.est) return;
+  // новая картинка (DIMGNEW) или сохранённая, проверенная emImgWhy
+  var k=pkey(EM[di].detail), src=DIMGNEW[k]||DIMG[k], nw={ est:src&&(src.est||(src.why&&src.why.est)), data:src&&src.data }; if(!nw.est) return;
   var eL=$('be_L_'+di), eB=$('be_B_'+di), swap=emImgNum('be_B_'+di)>emImgNum('be_L_'+di);
   if(eL) eL.value=swap?nw.est.B:nw.est.L; if(eB) eB.value=swap?nw.est.L:nw.est.B;
   var img=new Image(); img.onload=function(){ emImgUse(di,img); }; img.src=nw.data;
