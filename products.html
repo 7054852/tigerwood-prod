@@ -96,6 +96,15 @@
   .pblk{ background:var(--bg2); border:1px solid var(--line); border-radius:var(--r-ctl); padding:var(--s-2) var(--s-3); }
   .prow{ gap:var(--s-2); margin:var(--s-1) 0; font:var(--t-small); align-items:center; flex-wrap:wrap; }
   .sbar{ display:inline-block; height:8px; border-radius:var(--r-pill); background:var(--bar); }
+  /* ── открытая карточка (владелец 06.12.2026: «не сразу понимаешь, что зашёл в товар и у него несколько вкладок»): вкладки и панель реестра
+     прячутся, у товара своя шапка; вкладки товара и состояние сохранения липнут к верху; сообщения — плашкой внизу, чтобы их было видно с любого места ── */
+  #app.incard>#tabsrow, #app.incard>.toolbar, #app.incard>.note.hint{ display:none; }
+  #app.incard>#msg{ position:fixed; left:50%; transform:translateX(-50%); bottom:var(--s-4); z-index:20; margin:0; max-width:min(720px,92vw); box-shadow:var(--shadow-pop); }
+  .cardbar{ position:sticky; top:0; z-index:6; background:var(--bg); padding:var(--s-2) 0; border-bottom:1px solid var(--line); }
+  .ctitle{ display:flex; flex-direction:column; min-width:0; } .ctitle b{ font:var(--t-heading); }
+  .ctitle span{ font:var(--t-small); color:var(--muted); overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+  .svst{ font:var(--t-small); color:var(--muted); } .svst.warn{ color:var(--amber); font-weight:600; } .svst.ok{ color:var(--green); }
+  .livewho{ font:var(--t-small); color:var(--muted); }
 </style>
 </head>
 <body>
@@ -183,6 +192,12 @@ function codesOf(t){ return CODES.filter(function(c){return c.type===t;}); }
    Возврат в раздел (оболочка шлёт refresh на каждый показ) НЕ должен ронять экран
    в «Загрузка…» — данные товаров меняются редко, обновляемся фоном и не чаще раза в 5 минут. ══ */
 var LASTLOAD=0, CACHE_KEY='twProdsCache';
+// вдвоём в каталоге (06.12.2026): LIVE.rev — номер журнала правок из последнего опроса; PREV / FORMREV / BOMREV / EDCREV / EMREV — на каком номере
+// прочитаны реестр, поля открытой карточки, состав с ценами, состав для редактора и сам редактор. Запись «целиком» шлёт свой номер — сервер не даст
+// затереть чужую правку, сделанную после него
+var LIVE={rev:0,busy:false,here:[],note:'',warn:false,nt:0,regAt:0}, PREV=0, FORMREV=0, BOMREV=0, EDCREV=0, EMREV=0;
+// номер приходит в самом ответе чтения (rev); при сравнении «изменилось ли» его не считаем
+function noRev(x){ return JSON.stringify(x||null,function(k,v){ return k==='rev'?undefined:v; }); }
 function applyData(pr,ac,cat){
   P=pr.products||[]; GF=pr.groupsFull||[];
   CODES=(ac&&ac.ok&&ac.codes)||[];
@@ -212,16 +227,18 @@ function cacheLoad(){
     if(c&&c.pr&&c.pr.ok){ applyData(c.pr,c.ac,c.cat); return true; } }catch(e){}
   return false;
 }
-function load(silent){
+function load(silent,quiet,then){
   if(!silent) $('app').innerHTML='<div class="center">Загрузка…</div>';
-  Promise.all([ api({vapi:'productsfull'}), api({vapi:'artcodes'}), api({vapi:'catalog'}) ]).then(function(rs){
+  var get=(quiet&&apiQuiet)?apiQuiet:api;
+  Promise.all([ get({vapi:'productsfull'}), get({vapi:'artcodes'}), get({vapi:'catalog'}) ]).then(function(rs){
     var pr=rs[0], ac=rs[1], cat=rs[2];
     if(!pr||!pr.ok){
       if(!silent) $('app').innerHTML='<div class="center">Ошибка: '+esc((pr&&pr.error)||'нет данных')+'<br><br><button class="btn" onclick="load()">↻ Повторить</button></div>';
       return;
     }
-    LASTLOAD=Date.now();
+    LASTLOAD=Date.now(); PREV=pr.rev||0;
     applyData(pr,ac,cat); cacheSave(pr,ac,cat);
+    if(then) then();
     if(silent){
       // мягко: не трогаем открытую карточку, правку ячейки и выделение; сохраняем прокрутку
       if(CARD!==null||BUSY||document.querySelector('[data-e]')) return;
@@ -297,8 +314,11 @@ function toggleGrp(key){
 function renderBody(){
   var b=$('tabbody'); if(!b) return;
   regBar('','');                   // счётчик и «колонки / развернуть» — только на самом реестре
+  var ap=$('app'); if(ap) ap.className=(CMPV||CARD!==null)?'incard':'';
   if(CMPV){ b.innerHTML=compareHtml(); return; }
-  if(CARD!==null){ b.innerHTML=cardView(); compRender(); cardTab(CTAB); return; }
+  if(CARD!==null){ b.innerHTML=cardView(); compRender(); cardTab(CTAB);
+    var cm=$('cardMain'); if(cm){ cm.addEventListener('input',cardTouched); cm.addEventListener('change',cardTouched); }
+    return; }
   if(TAB==='reg'){
     var ow=b.querySelector('.tbwrap'), st=ow?ow.scrollTop:0, sl=ow?ow.scrollLeft:0, wy=window.scrollY;
     b.innerHTML=regView();
@@ -318,10 +338,11 @@ function msg(t,ok){
 function msgOff(){ var m=$('msg'); if(m){ m.className=''; m.innerHTML=''; } }
 
 /* ══ Общая запись с BUSY ══ */
-function run(promise, done, failMsg){
+function run(promise, done, failMsg, onStale){
   if(BUSY) return; BUSY=1;
   promise.then(function(r){
     BUSY=0;
+    if(r&&r.stale&&onStale){ onStale(r); return; }
     if(!r||!r.ok){ msg('⚠ '+esc((r&&r.error)||failMsg||'не сохранилось')); return; }
     if(done) done(r);
   }).catch(function(e){ BUSY=0; msg('⚠ связь оборвалась: '+esc(e.message||e)); });
@@ -551,7 +572,7 @@ function asmTgl(sku,what){
   if(!mat&&!ci.hasComp){ msg('⚠ у «'+esc(sku)+'» не задан состав — сначала распишите операции в карточке'); return; }
   var on=mat?!ci.matAssembled:!ci.assembled;
   var put=function(v){ if(mat){ ci.matAssembled=v; p._mat=v?'✔':''; } else { ci.assembled=v; p._asm=v?'✔':''; }
-    renderBody(); if($('bomSec')&&CARD&&pkey(CARD)===pkey(sku)&&CTAB!=='main') bomRender(); };
+    if(CARD!==null){ if(pkey(CARD)===pkey(sku)) keepView(function(){ compRender(); bomRender(); }); } else renderBody(); };
   put(on);
   api({vapi:'setassembled',art:sku,val:on?'1':'',what:mat?'mat':''}).then(function(r){
     if(!r||!r.ok){ put(!on); msg('⚠ '+esc((r&&r.error)||'не сохранилось')); }
@@ -795,8 +816,10 @@ function statView(){
 
 /* ══════ КАРТОЧКА ТОВАРА (полноэкранно, паттерн «Кадров») ══════ */
 function dupProd(sku){ if(!prodBy(sku)) return; CLONESRC=sku; SEL={}; openCard(''); }
-function openCard(sku){ if(EMODE && pkey(EDART)!==pkey(sku)){ EMODE=false; EM=[]; }   // редактор состава — только своего товара (22.10.2026: открывался состав прежнего)
-  CARD=sku; ARTSEL={}; PENDCONF=null; DIRTY=false; DOPEN={}; renderTabs(); renderBody(); skuHintDraw(); window.scrollTo(0,0); }
+function openCard(sku){ EMODE=false; EM=[];   // редактор состава — только своего товара (22.10.2026: открывался состав прежнего)
+  // карточка всегда открывается со свежим составом: пока она была закрыта, его мог поменять другой человек
+  var ok0=pkey(sku); delete BOM[ok0]; delete COMP[ok0]; delete EDC[ok0]; BOMREV=EDCREV=EMREV=0; LIVE.note=''; LIVE.here=[];
+  CARD=sku; ARTSEL={}; PENDCONF=null; DIRTY=false; CARDDIRTY=false; LEAVEASK=false; DOPEN={}; renderTabs(); renderBody(); skuHintDraw(); window.scrollTo(0,0); }
 function fld(id,label,val,ph,wide,listId,oninput){
   return '<div'+(wide?' style="grid-column:1/-1"':'')+'><label class="f">'+label+'</label><input id="c_'+id+'" value="'+esc(val||'')+'"'
     +(ph?' placeholder="'+esc(ph)+'"':'')+(listId?' list="'+listId+'"':'')+(oninput?' oninput="'+oninput+'"':'')+'></div>';
@@ -838,6 +861,7 @@ function skuHintDraw(){
 function cardView(){
   var p=CARD?prodBy(CARD):null;
   var isNew=!p;
+  FORMREV=PREV;
   if(!isNew) CLONESRC='';
   var src=isNew&&CLONESRC?prodBy(CLONESRC):null; if(!src) CLONESRC='';
   var d=p||{};
@@ -847,19 +871,22 @@ function cardView(){
   SKUAUTO=isNew&&!src;   // у копии поля те же — собранный артикул совпал бы с источником
   var h=dlOptions('brand','brand')+dlOptions('equip','equip')+dlOptions('model','model')
     +dlOptions('size','size')+dlOptions('color','color')+dlOptions('pack','kit');
-  h+='<div class="toolbar"><button class="btn back" onclick="CARD=null;renderTabs();renderBody()">← к реестру</button>'
-    +'<b style="font:var(--t-heading)">'+(src?'Копия «'+esc(src.sku)+'»':isNew?'Новый товар':esc(d.sku))+'</b>'
+  var sub=[d.equip,d.model].filter(function(x,i,a){ return x&&a.indexOf(x)===i; }).join(' · ');
+  h+='<div class="toolbar"><button class="btn back" onclick="cardBack()">← Товары</button>'
+    +'<div class="ctitle"><b>'+(src?'Копия «'+esc(src.sku)+'»':isNew?'Новый товар':esc(d.sku))+'</b>'+(!isNew&&sub?'<span>'+esc(sub)+'</span>':'')+'</div>'
     +(d.src==='хаб'?'<span class="reghub">хаб</span>':'')
     +'<div class="end">'
     +(!isNew?'<button class="btn sec" onclick="dupProd(d.sku)" title="новый товар с теми же полями и составом">⎘ Дублировать</button>':'')
     +(!isNew?'<button class="btn sec" onclick="cardFolder()">'+(d.folder?'📁 Папка':'📁 Создать папку')+'</button>':'')
     +(!isNew?'<button class="btn sec" onclick="eqRenameAsk()" title="переименовать оборудование везде: товары, составы, заказы, выработка, склад">✎ Оборудование</button>':'')
     +(!isNew?'<button class="btn danger" onclick="cardDelAsk()">🗑 Удалить</button>':'')
-    +'<button class="btn pri" onclick="cardSave()">💾 Сохранить</button>'
     +'</div></div>';
-  // вкладки карточки (04.12.2026, «Состав изделий»): «Карточка» — поля товара; «Состав» — из чего сделан и сколько стоит. Обе части в странице сразу:
-  // «Сохранить» читает поля карточки и с вкладки «Состав»
-  if(!isNew) h+='<div class="tabs" id="cardTabs"><button data-t="main" onclick="cardTab(\'main\')">Карточка</button><button data-t="comp" onclick="cardTab(\'comp\')">Состав</button><button data-t="mats" onclick="cardTab(\'mats\')">Материалы</button></div>';
+  // вкладки товара (04.12.2026) и состояние сохранения (06.12.2026) — одна липкая строка: видно, что ты в товаре, на какой вкладке и нужно ли что-то сохранять.
+  // «Карточка» — поля товара (кнопка «Сохранить» появляется, когда поле изменили); «Состав» и «Материалы» сохраняются сразу, кроме списка деталей и операций —
+  // у него «Сохранить состав» (состав пишется целиком, от него пересобираются заказы)
+  h+='<div class="toolbar cardbar">'
+    +(!isNew?'<div class="tabs seg" id="cardTabs"><button data-t="main" onclick="cardTab(\'main\')">Карточка<span id="tb_main"></span></button><button data-t="comp" onclick="cardTab(\'comp\')">Состав<span id="tb_comp"></span></button><button data-t="mats" onclick="cardTab(\'mats\')">Материалы</button></div>':'')
+    +'<span class="livewho" id="liveWho"></span><div class="end" id="saveBar"></div></div>';
   h+='<div id="cardMain">';
   if(!isNew && d.photos && d.photos.length) h+=photoStrip(d.photos);
   h+='<div class="card"><b>Основное</b><div class="grid" style="margin-top:var(--s-2)">'
@@ -869,7 +896,7 @@ function cardView(){
     +'<div id="cardArtBox" style="display:none;margin-top:var(--s-2);border:1px dashed var(--line2);border-radius:var(--r-ctl);padding:var(--s-3)">'
     +'<div class="grid" id="cardArt"></div>'
     +'<div class="row" style="margin-top:var(--s-2)"><b id="cardArtPrev">—</b>'
-    +'<button class="btn sm pri" onclick="var v=artPreview();if(v)$(\'c_sku\').value=v;cardArtTgl()">применить</button></div></div></div>'
+    +'<button class="btn sm pri" onclick="var v=artPreview();if(v){$(\'c_sku\').value=v;cardTouched();}cardArtTgl()">применить</button></div></div></div>'
     +fld('brand','Бренд',d.brand,'BusyKids / Tigerwood',0,'dl_brand','skuAutoFill()')
     +fld('equip','Оборудование *',d.equip,'',0,'dl_equip','skuAutoFill()')
     +fld('model','Модель *',d.model,'',0,'dl_model','skuAutoFill()')
@@ -924,14 +951,16 @@ function cardCollect(){
   ['priceByn','priceEur','discountPercent'].forEach(function(k){ var e=$('c_'+k); if(e) d[k]=e.value.trim(); });   // цена: пусто = не менять
   return d;
 }
-function cardSave(){
+function cardSave(force){
   var d=cardCollect();
-  var oldSku=CARD||'';
+  var oldSku=CARD||'', was=oldSku?prodBy(oldSku):null;
   if(!d.sku){ msg('⚠ артикул обязателен'); return; }
   if(!d.equip||!d.model){ msg('⚠ нужны оборудование и модель'); return; }
   if(oldSku && pkey(oldSku)!==pkey(d.sku)) twSay('Каскад по системе: составы, заказы, продажи, склад…');
   var cloneFrom=(!oldSku&&CLONESRC&&prodBy(CLONESRC)&&prodBy(CLONESRC)._hasComp)?CLONESRC:'';
-  run(apiPost({vapi:'productsave',data:JSON.stringify(d),oldsku:oldSku}), function(r){
+  // цена: поле, которое не трогали, не шлём («пусто = не менять») — иначе старая цена с экрана затёрла бы ту, что только что поставил другой
+  if(oldSku) ['priceByn','priceEur','discountPercent'].forEach(function(k){ var e=$('c_'+k); if(e&&e.value.trim()===String(e.defaultValue||'').trim()) d[k]=''; });
+  run(apiPost({vapi:'productsave',data:JSON.stringify(d),oldsku:oldSku,rev:(oldSku&&FORMREV)||'',force:force?'1':''}), function(r){
     CLONESRC='';
     IZDREF=null;
     if(cloneFrom){   // копия: состав источника на новый артикул (как «⎘ как …» в карточке)
@@ -948,10 +977,19 @@ function cardSave(){
     // новой модели заведены записи в реестрах фурнитуры и упаковки (Операции → «Фурнитура», «Упаковка»)
     if((r.kits||[]).length) fol+=' · в реестрах заведены: '+esc(r.kits.join(', '));
     msg('✓ сохранено'+(r.created?' (создан)':'')+(r.priceChanged?' · цена с сегодня':'')+casc+fol,1);
+    CARDDIRTY=false; LEAVEASK=false;
+    // те же артикул, оборудование и модель — остаёмся в товаре; иначе связи карточки поменялись — в реестр, как раньше
+    if(was&&pkey(was.sku)===pkey(d.sku)&&was.equip===d.equip&&was.model===d.model){ saveBarDraw(); load(true); return; }
     CARD=null;
     load(true); renderBody();
+  }, null, function(r){
+    msg(esc(r.error)+' <button class="btn sm" onclick="msgOff();CARDDIRTY=false;load(true,false,cardMainRedraw)">Показать его правку — мои пропадут</button>'
+      +'<button class="btn sm danger" onclick="msgOff();cardSave(1)">Сохранить мои поверх</button>');
   });
 }
+// перерисовать только поля карточки (вкладка «Карточка») свежими данными — состав и то, что в нём набрано, не трогаем
+function cardMainRedraw(){ var b=$('cardMain'); if(!b||!prodBy(CARD)) return; var t=document.createElement('div'); t.innerHTML=cardView();
+  var a=t.querySelector('#cardMain'); if(a){ b.innerHTML=a.innerHTML; skuHintDraw(); } CARDDIRTY=false; saveBarDraw(); }
 function cardFolder(){
   var p=prodBy(CARD); if(!p) return;
   if(p.folder){ window.open(p.folder,'_blank'); return; }
@@ -1012,20 +1050,84 @@ function cardDelDo(){
 // ── вкладка «Состав» товара (04.12.2026): детали с «из чего», материалы товара по видам, работа и итог на штуку. Данные — prodbom.
 // Правка детали сохраняется в реестр деталей (detsrcsave) и действует во всех товарах; материалы товара — prodmatsave (список целиком).
 var CTAB='main', BOM={};
+// ── состояние сохранения (владелец 06.12.2026: «кнопка сохранить — нужно ли её нажимать?»). Одно место на все вкладки: справа от вкладок.
+// «✓ сохранено» — нажимать нечего; изменили поле карточки или список деталей и операций — там же появляется кнопка и «не сохранено».
+var CARDDIRTY=false, LEAVEASK=false;
+function cardTouched(){ if(CARDDIRTY||CARD===null) return; CARDDIRTY=true; saveBarDraw(); }
+function cardBack(force){
+  if(!force&&(CARDDIRTY||DIRTY)&&prodBy(CARD)){ LEAVEASK=true; saveBarDraw(); return; }
+  if(DIRTY){ DIRTY=false; EMODE=false; delete EDC[pkey(EDART)]; }
+  LEAVEASK=false; CARDDIRTY=false; CARD=null; renderTabs(); renderBody();
+}
+function saveBarDraw(){
+  var b=$('saveBar'); if(!b) return; var isNew=!prodBy(CARD), h;
+  var ok=function(tip){ return '<span class="svst" title="'+tip+'">✓ сохранено</span>'; };
+  if(LEAVEASK) h='<span class="svst warn">не сохранено</span> <button class="btn sm" onclick="LEAVEASK=false;saveBarDraw()">Остаться</button> <button class="btn sm danger" onclick="cardBack(1)">Выйти без сохранения</button>';
+  else if(isNew) h='<button class="btn pri" onclick="cardSave()">💾 Создать товар</button>';
+  else if(DIRTY&&CTAB!=='main') h='<span class="svst warn">не сохранено</span> <button class="btn sm" onclick="emCancel()">Отменить</button> <button class="btn pri" onclick="editSave()">💾 Сохранить состав</button>';
+  else if(CTAB==='main') h=CARDDIRTY?'<span class="svst warn">не сохранено</span> <button class="btn pri" onclick="cardSave()">💾 Сохранить</button>'
+    :ok('поля карточки сохраняются кнопкой — она появится здесь, когда что-нибудь измените');
+  else h=ok('здесь правки сохраняются сразу; изменили детали или операции — появится кнопка «Сохранить состав»');
+  b.innerHTML=h;
+  var bm=$('tb_main'), bc=$('tb_comp'), bb=BOM[pkey(CARD)], g=(bb&&bb.ok&&bb.totals&&bb.totals.gaps)||0;
+  if(bm) bm.innerHTML=CARDDIRTY?'<span class="tbadge warn" title="в карточке есть несохранённые изменения">●</span>':'';
+  if(bc) bc.innerHTML=DIRTY?'<span class="tbadge warn" title="состав не сохранён">●</span>':(g?'<span class="tbadge warn" title="не заполнено строк: '+g+'">'+g+'</span>':'');
+}
+// ── перерисовка без прыжка (владелец 06.12.2026: «экран перезагружается и поднимается в самый верх»). Правило для любого экрана: после записи блок
+// НЕ стирается до «⏳ загрузка» — свежие данные грузятся за кадром и подменяют старые; прокрутка и поле, в котором стоит человек, остаются на месте.
+function fieldSig(a){ return a?(a.id?'#'+a.id:(a.getAttribute('onchange')||a.getAttribute('oninput')||'')):''; }
+function keepView(fn){
+  var tb=$('tabbody'), y=window.scrollY, a=document.activeElement, sig='', sel=null;
+  if(tb&&a&&tb.contains(a)&&/^(INPUT|SELECT|TEXTAREA)$/.test(a.tagName)){ sig=fieldSig(a); try{ sel=[a.selectionStart,a.selectionEnd]; }catch(e){} }
+  if(tb) tb.style.minHeight=tb.offsetHeight+'px';
+  fn();
+  if(tb) tb.style.minHeight='';
+  if(Math.abs(window.scrollY-y)>1) window.scrollTo(0,y);
+  if(sig&&tb&&!tb.contains(document.activeElement)){
+    var n=null; Array.prototype.forEach.call(tb.querySelectorAll(a.tagName),function(x){ if(!n&&fieldSig(x)===sig) n=x; });
+    if(n){ try{ n.focus({preventScroll:true}); if(sel&&sel[0]!=null) n.setSelectionRange(sel[0],sel[1]); }catch(e){} }
+  }
+}
+// человек печатает в поле состава и ещё не вышел из него — экран не трогаем, пока не выйдет (иначе набранное пропадёт)
+function typingIn(){ var a=document.activeElement, c=$('cardComp'), m=$('cardMats');
+  return !!(a&&((c&&c.contains(a))||(m&&m.contains(a)))&&/^(INPUT|TEXTAREA)$/.test(a.tagName)&&a.type!=='checkbox'&&a.type!=='radio'&&a.value!==a.defaultValue); }
+var PAINTQ=false;
+function cardPaint(){
+  if(CARD===null) return;
+  if(typingIn()){ if(!PAINTQ){ PAINTQ=true; document.addEventListener('focusout',function(){ setTimeout(function(){ PAINTQ=false; cardPaint(); },250); },{once:true}); } return; }
+  keepView(function(){ if(!DIRTY) EMODE=false; compRender(); bomRender(); });
+}
+// перечитать состав открытого товара за кадром и подменить на экране: после своей записи и когда состав изменил кто-то другой
+var REFN=0;
+function cardRefresh(then,quiet){
+  var p=prodBy(CARD); if(!p){ if(then) then(false); return; } var k=pkey(p.sku), n=++REFN, get=(quiet&&apiQuiet)?apiQuiet:api;
+  Promise.all([ get({vapi:'prodbom',art:p.sku}), (p.equip&&p.model)?get({vapi:'izdcomp',eq:p.equip,mod:p.model,artikul:p.sku,blk:'1'}):Promise.resolve(null), get({vapi:'varcomp',art:p.sku,blk:'1'}) ]).then(function(rs){
+    // пришёл ответ на более ранний запрос или карточку уже закрыли
+    if(n!==REFN||CARD===null||pkey(CARD)!==k) return;
+    var was=noRev([BOM[k]||null,EDC[k]||null]), now=noRev([rs[0]||null,(rs[1]&&rs[1].ok)?rs[1]:null]), changed=was!==now;
+    BOM={}; BOM[k]=(rs[0]&&rs[0].ok)?rs[0]:{ok:false,error:(rs[0]&&rs[0].error)||'не загрузился'}; BOMREV=(rs[0]&&rs[0].rev)||0;
+    if(!DIRTY){ if(rs[1]&&rs[1].ok) EDC[k]=rs[1]; else delete EDC[k]; EDCREV=(rs[1]&&rs[1].rev)||0; }
+    COMP[k]=(rs[2]&&rs[2].ok)?rs[2]:{ok:false,error:(rs[2]&&rs[2].error)||'не загрузился'};
+    // тихая проверка (кто-то что-то менял в каталоге) и ничего не изменилось — экран не трогаем
+    if(changed||!quiet) cardPaint();
+    if(then) then(changed);
+  }).catch(function(){ if(n===REFN) cardPaint(); });
+}
 function cardTab(t){ CTAB=((t==='comp'||t==='mats')&&$('cardComp'))?t:'main';
   if($('cardMain')) $('cardMain').style.display=CTAB==='main'?'':'none';
   if($('cardComp')) $('cardComp').style.display=CTAB==='comp'?'':'none';
   if($('cardMats')) $('cardMats').style.display=CTAB==='mats'?'':'none';
   var tb=$('cardTabs'); if(tb) Array.prototype.forEach.call(tb.querySelectorAll('button'),function(b){ b.className=b.getAttribute('data-t')===CTAB?'on':''; });
-  if(CTAB!=='main') bomRender(); }
+  if(CTAB!=='main') bomRender(); saveBarDraw(); }
 function bomNum(v,dg){ return (Number(v)||0).toLocaleString('ru-RU',{minimumFractionDigits:dg==null?2:dg,maximumFractionDigits:dg==null?2:dg}); }
-function bomLoad(sku,then){ api({vapi:'prodbom',art:sku}).then(function(r){ BOM[pkey(sku)]=(r&&r.ok)?r:{ok:false,error:(r&&r.error)||'не загрузился'}; if(then) then(); else { bomRender(); if(EMODE&&CTAB==='comp') compRender(); } })
-  .catch(function(e){ BOM[pkey(sku)]={ok:false,error:String(e.message||e)}; bomRender(); }); }
+var BOMBUSY={};
+function bomLoad(sku,then){ BOMBUSY[pkey(sku)]=1; api({vapi:'prodbom',art:sku}).then(function(r){ delete BOMBUSY[pkey(sku)]; BOM[pkey(sku)]=(r&&r.ok)?r:{ok:false,error:(r&&r.error)||'не загрузился'}; if(r&&r.ok&&CARD!==null&&pkey(sku)===pkey(CARD)) BOMREV=r.rev||0; if(then) then(); else { bomRender(); if(EMODE&&CTAB==='comp') compRender(); } })
+  .catch(function(e){ delete BOMBUSY[pkey(sku)]; BOM[pkey(sku)]={ok:false,error:String(e.message||e)}; bomRender(); }); }
 function bomRender(){
   var box=$('bomSec'); if(!box) return; var p=prodBy(CARD); if(!p){ box.innerHTML=''; return; }
   var b=BOM[pkey(p.sku)];
   matsRender(b);
-  if(!b){ box.innerHTML='<div class="card"><div class="empty">⏳ считаю состав…</div></div>'; bomLoad(p.sku); return; }
+  if(!b){ box.innerHTML='<div class="card"><div class="empty">⏳ считаю состав…</div></div>'; if(!BOMBUSY[pkey(p.sku)]) bomLoad(p.sku); return; }
   if(!b.ok){ box.innerHTML='<div class="card"><div class="empty">'+esc(b.error)+'</div></div>'; return; }
   var t=b.totals, ci=CATIDX[pkey(p.sku)]||{};
   var tile=function(label,val,sub){ return '<div class="bomt"><div class="l">'+label+'</div><div class="v">'+val+'</div>'+(sub?'<div class="s">'+sub+'</div>':'')+'</div>'; };
@@ -1064,7 +1166,8 @@ function bomRender(){
     +'</tbody></table></div>';
   h+='<div id="bomAdd"></div><div class="msg" id="bomMsg"></div></div>';
   mb.innerHTML=h;
-  if(KITFOCUS>=0){ var kf=$('kit_n_'+KITFOCUS); if(kf){ kf.focus(); KITFOCUS=-1; } }
+  if(KITFOCUS>=0){ var kf=$('kit_n_'+KITFOCUS); if(kf){ try{ kf.focus({preventScroll:true}); }catch(e){} KITFOCUS=-1; } }
+  saveBarDraw();
 }
 // Вкладка «Материалы» (владелец 05.12.2026): один материал — одна строка, сколько уходит на штуку товара по всем деталям,
 // комплектующим, упаковке и покрытию. Нажатие на строку — куда он уходит. Покрытие считается само: площадь деталей × расход на м².
@@ -1140,7 +1243,7 @@ function pkCardHtml(b,kind){
     +'<div class="end"><span class="muted" style="font:var(--t-small)">материал</span> <b>'+(gap&&!mat?'—':(gap?'от ':'')+bomNum(mat)+' ₽')+'</b> <span class="muted" style="font:var(--t-small)">· работа</span> <b>'+bomNum(work)+' ₽</b></div></div>'
     +'<div class="note hint"><div>Ответ и операции хранятся в реестре «'+reg+'» («Операции» → «'+reg+'»): поменяли здесь или там — поменялось у всех товаров записи.'
       +(box?' «Упаковка товара» — расценка за упаковку одной штуки. Общая тара входит в стоимость долей: тара ÷ сколько в неё входит.':'')+'</div></div>'
-    +'<div class="chips" style="margin-top:var(--s-2)">'+PK_Q[kind].map(function(q){ return '<span class="chip'+(mode===q[0]?' on':'')+'" onclick="pkMode(\''+kind+'\',\''+q[0]+'\')">'+q[1]+'</span>'; }).join('')
+    +'<div class="chips" style="margin-top:var(--s-2)">'+PK_Q[kind].map(function(q){ return '<span class="chip'+(mode===q[0]?' on':'')+'" onclick="pkMode(\''+kind+'\',\''+q[0]+'\',this)">'+q[1]+'</span>'; }).join('')
       +(mode?'':'<span class="muted" style="font:var(--t-small);align-self:center">не отвечено</span>')+'</div>';
   var live=!!rec&&mode!=='none', ownBox=live&&(box?mode!=='tare':mode==='box'), row=[];
   var grp=function(x){ return '<span style="display:inline-flex;align-items:center;gap:var(--s-1);white-space:nowrap">'+x+'</span>'; };
@@ -1149,7 +1252,13 @@ function pkCardHtml(b,kind){
   var mo=(!box&&live)?pkMainOp(rec):null;
   if(!box&&live) row.push(grp('Упаковка фурнитуры '+rate('',mo?mo.rate:'','pkMainRate(this.value)')));
   if(box&&live) row.push(grp('<label title="в упаковку кладём инструкцию — по отметке считается, сколько инструкций нужно"><input type="checkbox" '+(rec.instr?'checked':'')+' onchange="pkSave(\'box\',{instr:this.checked})"> инструкция</label>'));
-  if(box&&live&&rec.tape) row.push(grp('<span class="muted" style="font:var(--t-small)" title="скотч идёт в каждую коробку и считается сам по её размеру: оборот на каждые 30 см и запас 10 %; количество можно поправить в реестре «Упаковка»">скотч '+pkNum(rec.tape)+' м</span>'));
+  if(box&&ownBox){ var kb=null, bx=''; kits.forEach(function(k){ if(pkey(k.name)===pkey(rec.name)) kb=k; });
+    ((kb&&kb.parts)||[]).forEach(function(x){ if(!bx&&pkey(x.name).indexOf('коробка')===0) bx=x.name; });
+    // владелец 06.12.2026: «скотч не вижу, где появился» — скотч считается по коробке, поэтому коробка выбирается здесь же, а скотч стоит рядом
+    if(kb) row.push(grp('Коробка <input list="pkBoxList" value="'+esc(bx)+'" placeholder="выберите коробку" title="коробка из накладных; по её размеру считается скотч" style="width:260px'+(bx?'':';border-color:var(--amber)')+'" onchange="pkBoxSet(this.value)">'));
+    row.push(grp('<span class="'+(rec.tape?'muted':'warn')+'" style="font:var(--t-small)" title="скотч идёт в каждую коробку и считается сам по её размеру: оборот на каждые 30 см и запас 10 %; количество можно поправить ниже, в «Что включает упаковка»">'
+      +(rec.tape?'скотч '+pkNum(rec.tape)+' м':(bx?'скотч не посчитан':'скотч — после выбора коробки'))+'</span>')); }
+  else if(box&&live&&rec.tape) row.push(grp('<span class="muted" style="font:var(--t-small)">скотч '+pkNum(rec.tape)+' м</span>'));
   if(ownBox) row.push(grp('<label><input type="checkbox" '+(rec.assemble?'checked':'')+' onchange="pkAsm(\''+kind+'\',this.checked)"> '+PK_BOXOP+'</label> '+rate('pk_asm_'+kind,rec.assembleRate,rec.assemble?'pkAsm(\''+kind+'\',true)':'')));
   if(live){
     rec.ops.forEach(function(o,i){ if((ownBox&&pkey(o.op)===pkey(PK_BOXOP))||o===mo) return;
@@ -1189,6 +1298,7 @@ function kitsHtml(b){
   if(!b.pack) return '';
   return '<datalist id="kitMats">'+(b.matList||[]).map(function(m){ return '<option value="'+esc(m.name)+'">'+esc((m.role||'')+' · '+(m.unit||'')+(m.price?' · '+String(m.price).replace('.',',')+' ₽':' · без цены'))+'</option>'; }).join('')+'</datalist>'
     +'<datalist id="pkBoxMats">'+(b.matList||[]).filter(function(m){ return m.role==='упаковка'; }).map(function(m){ return '<option value="'+esc(m.name)+'">'+(m.price?String(m.price).replace('.',',')+' ₽':'без цены')+'</option>'; }).join('')+'</datalist>'
+    +'<datalist id="pkBoxList">'+(b.matList||[]).filter(function(m){ return pkey(m.name).indexOf('коробка')===0; }).map(function(m){ return '<option value="'+esc(m.name)+'">'+(m.price?String(m.price).replace('.',',')+' ₽':'без цены')+'</option>'; }).join('')+'</datalist>'
     +'<datalist id="pkOps">'+(b.pack.opList||[]).map(function(o){ return '<option value="'+esc(o)+'">'; }).join('')+'</datalist>'
     +pkCardHtml(b,'box')+pkCardHtml(b,'furn');
 }
@@ -1196,17 +1306,26 @@ function pkMsg(t,ok){ var m=$('pkMsg_'+PKKIND); if(m){ m.className='msg '+(ok?'o
 function pkBusy(){ if(!DIRTY) return false; pkMsg('Выше есть несохранённые правки состава — сначала «Сохранить состав» или «Отмена».'); return true; }
 // после записи перечитать состав с ценой — операции упаковки и фурнитуры в составе ставит реестр
 function pkDone(r){
-  if(!r||!r.ok){ bomRender(); pkMsg(esc((r&&r.error)||'не сохранилось')); return; }
+  if(!r||!r.ok){ keepView(bomRender); pkMsg(esc((r&&r.error)||'не сохранилось')); return; }
   var p=prodBy(CARD), bad=r.failed||[], ch=(r.changed||[]).filter(function(x){ return !p||pkey(x)!==pkey(p.sku); });
   PKNOTE='✓ сохранено'+(ch.length?' · обновлено ещё у товаров: '+ch.length:'')
     +(bad.length?' · <span class="warn">не обновился: '+esc(bad.map(function(x){ return x.sku+' — '+x.error; }).join('; '))+'</span>':'');
-  DIRTY=false; EMODE=false; if(p){ delete COMP[pkey(p.sku)]; delete EDC[pkey(p.sku)]; } BOM={};
-  compRender(); bomRender();
+  DIRTY=false; cardRefresh();
 }
 function pkSend(q,kind){ if(kind) PKKIND=kind; if(pkBusy()) return; PKNOTE=''; pkMsg('⏳ записываю…',1);
-  apiPost(q).then(pkDone).catch(function(e){ bomRender(); pkMsg(esc(e.message||e)); }); }
+  apiPost(q).then(pkDone).catch(function(e){ keepView(bomRender); pkMsg(esc(e.message||e)); }); }
 function pkSave(kind,data){ var p=prodBy(CARD); if(!p) return; pkSend({vapi:'kitask',art:p.sku,kind:kind,data:JSON.stringify(data)},kind); }
-function pkMode(kind,m){ var rec=pkRec(kind); if(rec&&rec.mode===m) return; pkSave(kind,{mode:m}); }
+// ответ отмечается сразу, не дожидаясь сервера (не сохранилось — вернётся прежний)
+function pkMode(kind,m,el){ var rec=pkRec(kind); if(rec&&rec.mode===m) return;
+  if(el&&!DIRTY){ Array.prototype.forEach.call(el.parentNode.querySelectorAll('.chip'),function(c){ c.className='chip'; }); el.className='chip on'; }
+  pkSave(kind,{mode:m}); }
+// коробка упаковки — материал из накладных; скотч по её размеру сервер ставит сам
+function pkBoxSet(v){ var rec=pkRec('box'), b=BOM[pkey(CARD)], ki=-1; if(!rec||!b) return;
+  (b.kits||[]).forEach(function(k,i){ if(pkey(k.name)===pkey(rec.name)) ki=i; }); if(ki<0) return;
+  v=String(v||'').trim(); if(!v) return;
+  var l=kitParts(b.kits[ki]), at=-1; l.forEach(function(x,i){ if(at<0&&pkey(x.material||x.detail).indexOf('коробка')===0) at=i; });
+  if(at>=0){ if(pkey(l[at].material||l[at].detail)===pkey(v)) return; l[at]={material:v,qty:l[at].qty}; } else l.unshift({material:v,qty:1});
+  PKKIND='box'; pkMsg('⏳ записываю…',1); kitPut(ki,l); }
 function pkAsm(kind,on){ var r=$('pk_asm_'+kind); pkSave(kind,{assemble:!!on,assembleRate:r?r.value:''}); }
 function pkTare(v){ if(v==='+'){ PKTARE=true; bomRender(); var e=$('pkTn'); if(e) e.focus(); return; } pkSave('box',{tare:v}); }
 function pkPer(v){ pkSave('box',{perTare:v}); }
@@ -1233,9 +1352,11 @@ function pkDupFix(){ PKKIND='box'; if(pkBusy()) return; var b=BOM[pkey(CARD)], d
 function kitOf(ki){ var b=BOM[pkey(CARD)]; return b&&b.kits&&b.kits[ki]; }
 function kitParts(k){ return (k.parts||[]).map(function(x){ return x.type==='material'?{material:x.name,qty:x.qty}:{detail:x.name,qty:x.qty}; }); }
 function kitPut(ki,parts){ var k=kitOf(ki); if(!k) return;
-  apiPost({vapi:'compsave', name:k.name, data:JSON.stringify({parts:parts})}).then(function(r){
-    PKKIND=k.packKind==='furn'?'furn':'box'; if(!r||!r.ok){ pkMsg(esc((r&&r.error)||'не сохранилось')); return; }
-    delete BOM[pkey(CARD)]; KITFOCUS=ki; bomRender(); });
+  apiPost({vapi:'compsave', name:k.name, data:JSON.stringify({parts:parts}), rev:BOMREV||''}).then(function(r){
+    PKKIND=k.packKind==='furn'?'furn':'box';
+    if(r&&r.stale){ cardRefresh(function(){ pkMsg(esc(r.error)+' Экран обновлён — повторите правку.'); }); return; }
+    if(!r||!r.ok){ pkMsg(esc((r&&r.error)||'не сохранилось')); return; }
+    KITFOCUS=ki; cardRefresh(); });
 }
 function kitQty(ki,i,v){ var k=kitOf(ki); if(!k) return; var l=kitParts(k); if(!l[i]) return; l[i].qty=v; kitPut(ki,l); }
 function kitDel(ki,i){ var k=kitOf(ki); if(!k) return; var l=kitParts(k); l.splice(i,1); kitPut(ki,l); }
@@ -1248,7 +1369,7 @@ function bomEditSave(di){
   apiPost({vapi:'detsrcsave', detail:d.detail, data:JSON.stringify(data)}).then(function(r){
     var m=$('be_msg_'+di);
     if(!r||!r.ok){ if(m){ m.className='msg err'; m.textContent=(r&&r.error)||'не сохранилось'; } return; }
-    BOM={}; DRREG=null; bomLoad(CARD,function(){ bomRender(); if(EMODE) compRender(); });
+    DRREG=null; cardRefresh();
   });
 }
 // покрытие: выбор материала и расход на м² — один раз для всех товаров с таким покрытием (и цветом)
@@ -1256,14 +1377,15 @@ function coatPut(i,material,norm){
   var b=BOM[pkey(CARD)], c=b&&b.coat&&b.coat[i]; if(!c) return;
   apiPost({vapi:'coatsave', kind:c.kind, colour:b.colour||'', material:material||c.material, norm:norm}).then(function(r){
     if(!r||!r.ok){ var m=$('coatMsg'); if(m){ m.className='msg err'; m.textContent=(r&&r.error)||'не сохранилось'; } return; }
-    BOM={}; bomRender(); });
+    cardRefresh(); });
 }
 // комплектующие и покупные детали без операций — список товара целиком
 function bomPartLines(){ var b=BOM[pkey(CARD)]; return ((b&&b.components)||[]).map(function(c){ return { detail:c.name, qty:c.qty }; }); }
 function bomPartPut(lines){
-  apiPost({vapi:'prodpartsave', art:CARD, lines:JSON.stringify(lines)}).then(function(r){
+  apiPost({vapi:'prodpartsave', art:CARD, lines:JSON.stringify(lines), rev:BOMREV||''}).then(function(r){
+    if(r&&r.stale){ cardRefresh(function(){ var m=$('bomMsg'); if(m){ m.className='msg err'; m.textContent=r.error+' Экран обновлён — повторите правку.'; } }); return; }
     if(!r||!r.ok){ var m=$('bomMsg'); if(m){ m.className='msg err'; m.textContent=(r&&r.error)||'не сохранилось'; } return; }
-    delete BOM[pkey(CARD)]; bomRender(); });
+    cardRefresh(); });
 }
 function bomPartQty(i,v){ var l=bomPartLines(); if(!l[i]) return; l[i].qty=v; bomPartPut(l); }
 function bomPartDel(i){ var l=bomPartLines(); l.splice(i,1); bomPartPut(l); }
@@ -1279,9 +1401,10 @@ function bomPartAdd(){
 function bomPartAddGo(){ var l=bomPartLines(); l.push({ detail:$('bp_det').value, qty:$('bp_qty').value }); bomPartPut(l); }
 function bomMatLines(){ var b=BOM[pkey(CARD)]; return ((b&&b.materials)||[]).map(function(m){ return { material:m.name, qty:m.qty }; }); }
 function bomMatPut(lines){
-  apiPost({vapi:'prodmatsave', art:CARD, lines:JSON.stringify(lines)}).then(function(r){
+  apiPost({vapi:'prodmatsave', art:CARD, lines:JSON.stringify(lines), rev:BOMREV||''}).then(function(r){
+    if(r&&r.stale){ cardRefresh(function(){ var m=$('bomMsg'); if(m){ m.className='msg err'; m.textContent=r.error+' Экран обновлён — повторите правку.'; } }); return; }
     if(!r||!r.ok){ var m=$('bomMsg'); if(m){ m.className='msg err'; m.textContent=(r&&r.error)||'не сохранилось'; } return; }
-    delete BOM[pkey(CARD)]; bomRender(); });
+    cardRefresh(); });
 }
 function bomMatQty(i,v){ var l=bomMatLines(); if(!l[i]) return; l[i].qty=v; bomMatPut(l); }
 function bomMatDel(i){ var l=bomMatLines(); l.splice(i,1); bomMatPut(l); }
@@ -1329,6 +1452,7 @@ var EMODE=false, EM=[], EDART='', EDEQ='', EDMOD='', EDWARNS=[], IZDREF_AT=0, ED
 function hrs(min){ var h=Math.floor(min/60), m=Math.round(min%60); return (h?h+' ч ':'')+m+' мин'; }
 function compRender(){
   var box=$('compSec'); if(!box) return;
+  saveBarDraw();
   var p=prodBy(CARD); if(!p){ box.innerHTML=''; return; }
   if(EMODE){
     box.innerHTML=editHtml();
@@ -1340,6 +1464,7 @@ function compRender(){
     EDC[pkey(p.sku)]='loading';
     api({vapi:'izdcomp',eq:p.equip,mod:p.model,artikul:p.sku,blk:'1'}).then(function(r){
       EDC[pkey(p.sku)]=(r&&r.ok)?r:null;
+      if(r&&r.ok&&CARD!==null&&pkey(CARD)===pkey(p.sku)) EDCREV=r.rev||0;
       // блок упаковки в карточке строится по составу с уровнями строк — дорисовываем, когда он пришёл
       var cur=prodBy(CARD); if(!EMODE && cur && pkey(cur.sku)===pkey(p.sku)) compRender();
     }).catch(function(){ EDC[pkey(p.sku)]=null; });
@@ -1377,9 +1502,8 @@ function cloneFrom(fromSku){
   var p=prodBy(CARD); if(!p) return;
   twSay('Копирую состав…');
   run(api({vapi:'clonevariant',from:fromSku,eq:p.equip,mod:p.model,to:p.sku}), function(){
-    delete COMP[pkey(p.sku)]; delete EDC[pkey(p.sku)]; BOM={};
     msg('✓ состав скопирован с '+esc(fromSku),1);
-    load(true); compRender();
+    load(true); cardRefresh();
   });
 }
 function compDelAsk(){
@@ -1391,9 +1515,8 @@ function compDelDo(){
   msgOff();
   var p=prodBy(CARD); if(!p) return;
   run(api({vapi:'delvariant',artikul:p.sku,eq:p.equip,mod:p.model}), function(){
-    delete COMP[pkey(p.sku)]; delete EDC[pkey(p.sku)]; BOM={};
     msg('✓ состав удалён',1);
-    load(true); compRender();
+    load(true); cardRefresh();
   });
 }
 /* ── редактор: детали блоками, галочки операций, порядок стрелками ── */
@@ -1410,7 +1533,7 @@ function editOpen(){
   EDART=p.sku; EDEQ=p.equip; EDMOD=p.model; EDWARNS=[];
   var cached=EDC[pkey(p.sku)];
   if(cached && cached!=='loading'){          // префетч успел — открываем мгновенно
-    EM=emBuild(cached); EDWARNS=cached.warns||[];
+    EM=emBuild(cached); EDWARNS=cached.warns||[]; EMREV=EDCREV;
     EMODE=true; compRender();
     if(!IZDREF) izdRefEnsure(function(){ if(EMODE) compRender(); });   // datalist деталей дольёт себя
     return;
@@ -1423,7 +1546,7 @@ function editOpen(){
     var r=rs[0], ref=rs[1];
     if(ref&&ref.ok&&ref.details){ IZDREF=ref; IZDREF_AT=Date.now(); }
     if(!r||!r.ok){ msg('⚠ состав не загрузился: '+esc((r&&r.error)||'')); compRender(); return; }
-    EDC[pkey(p.sku)]=r;
+    EDC[pkey(p.sku)]=r; EDCREV=r.rev||0; EMREV=EDCREV;
     EM=emBuild(r);
     EDWARNS=r.warns||[];
     EMODE=true; compRender();
@@ -1601,8 +1724,8 @@ function packPushRates(done){
 // и её операции. Отдельного режима «редактировать» нет: правишь на месте, при изменениях появляется «Сохранить состав» (состав пишется целиком —
 // от него пересобираются заказы, поэтому не на каждый щелчок). «Из чего» сохраняется сразу в реестр деталей.
 var DIRTY=false, DOPEN={}, DRREG=null, DRBUSY=false;
-function emDirty(){ DIRTY=true; var b=$('edBar'); if(b) b.style.display=''; }
-function emCancel(){ DIRTY=false; EMODE=false; delete EDC[pkey(EDART)]; compRender(); }
+function emDirty(){ DIRTY=true; saveBarDraw(); }
+function emCancel(){ DIRTY=false; LEAVEASK=false; cardPaint(); }
 function emOpen(di){ var k=pkey(EM[di].detail); DOPEN[k]=!DOPEN[k]; if(DOPEN[k]) DIMGAT=di; compRender(); }
 // нажатие в любом месте строки раскрывает деталь; поля и кнопки внутри строки работают сами
 function emRowClick(e,di){ var t=e.target; if(t&&t.closest&&t.closest('input,button,a,select')) return; emOpen(di); }
@@ -1621,8 +1744,6 @@ function editHtml(){
   var h='<div class="card"><div class="toolbar"><b>Детали и операции</b>'
     +'<span class="muted" style="font:var(--t-small)">работа: <b id="edTot" style="color:var(--green)">'+emTotal().toLocaleString('ru-RU',{minimumFractionDigits:2})+' р.</b></span>'
     +'<div class="end">'
-    +'<span id="edBar" style="display:'+(DIRTY?'':'none')+'"><span class="warn" style="font:var(--t-small)">есть несохранённые изменения</span> '
-    +'<button class="btn sm" onclick="emCancel()">Отменить</button> <button class="btn sm pri" onclick="editSave()">💾 Сохранить состав</button></span>'
     +'<span class="pill '+(ci.assembled?'ok':'mute')+'" style="cursor:pointer" onclick="asmTgl(\''+jsq(EDART)+'\');compRender()" title="отметка директора: операции расписаны полностью — видна и в заказах">'+(ci.assembled?'✔ операции собраны':'☐ отметить: операции собраны')+'</span>'
     +(ci.hasComp?'<button class="btn sm danger" onclick="compDelAsk()" title="удалить весь состав товара">🗑</button>':'')
     +'</div></div>'
@@ -1973,7 +2094,7 @@ function emImgDel(di){
   if(!confirm('Убрать картинку детали «'+name+'»?\n\nПлощадь снова будет считаться по прямоугольнику габаритов.')) return;
   apiPost({vapi:'detimgdel', detail:name}).then(function(r){
     if(!r||!r.ok){ emImgMsg(di,(r&&r.error)||'не убралось'); return; }
-    DIMG[k]={none:true}; BOM={}; DRREG=null; bomLoad(CARD,function(){ bomRender(); if(EMODE) compRender(); });
+    DIMG[k]={none:true}; DRREG=null; cardRefresh();
   });
 }
 function warnHtml(w){
@@ -2041,7 +2162,7 @@ function emAddDet(){
   compRender();
   var e2=$('edAdd'); if(e2){ e2.value=''; e2.focus(); }
 }
-function editSave(){
+function editSave(force){
   var rows=[];
   EM.forEach(function(d){
     d.ops.forEach(function(o){
@@ -2053,29 +2174,24 @@ function editSave(){
   });
   if(!rows.length){ msg('⚠ в составе не осталось ни одной операции — если нужно удалить состав, есть кнопка 🗑'); return; }
   twSay('Сохраняю состав — заказы пересоберутся…');
-  run(apiPost({vapi:'savemodel',eq:EDEQ,mod:EDMOD,rows:JSON.stringify(rows),art:EDART}), function(r){
-    EDWARNS=r.warns||[]; DIRTY=false;
-    delete COMP[pkey(EDART)]; delete EDC[pkey(EDART)]; BOM={}; DRREG=null;
+  run(apiPost({vapi:'savemodel',eq:EDEQ,mod:EDMOD,rows:JSON.stringify(rows),art:EDART,rev:EMREV||'',force:force?'1':''}), function(r){
+    var warns=r.warns||[], back=function(){ if(!warns.length) return; EDWARNS=warns; var w=$('edWarn'); if(w) w.innerHTML=warnHtml(warns); };
+    EDWARNS=warns; DIRTY=false; LEAVEASK=false; DRREG=null;
     // ⚠ строго ПОСЛЕ сохранения: и savemodel, и запись ставки пишут в лист составов
     packPushRates(function(n){
       if(!n) return;
-      Object.keys(COMP).forEach(function(k){ delete COMP[k]; }); BOM={};
+      Object.keys(COMP).forEach(function(k){ delete COMP[k]; });
       Object.keys(EDC).forEach(function(k){ delete EDC[k]; });
       msg('✓ состав сохранён, ставки упаковки обновлены в справочнике и во всех вариантах товара ('+n+')',1);
-      if(!EMODE) compRender();
-      bomRender();
+      cardRefresh(back);
     });
-    if(EDWARNS.length){
-      var w=$('edWarn'); if(w) w.innerHTML=warnHtml(EDWARNS);
-      msg('Сохранено, но есть замечания к порядку операций — смотрите жёлтую плашку',1);
-    } else {
-      EMODE=false;
-      msg('✓ состав сохранён',1);
-      compRender();
-    }
-    // стоимость и блоки упаковки считаются по сохранённому составу — перечитываем сразу, иначе внизу остаются прежние цифры
-    bomRender();
+    msg(warns.length?'Сохранено, но есть замечания к порядку операций — смотрите жёлтую плашку':'✓ состав сохранён',1);
+    // стоимость и блоки упаковки считаются по сохранённому составу — перечитываем сразу, экран при этом не стирается
+    cardRefresh(back);
     load(true);
+  }, null, function(r){
+    msg(esc(r.error)+' <button class="btn sm" onclick="msgOff();DIRTY=false;cardRefresh()">Показать его правку — мои пропадут</button>'
+      +'<button class="btn sm danger" onclick="msgOff();editSave(1)">Сохранить мои поверх</button>');
   });
 }
 /* ── составы-сироты (без товара в реестре) ── */
@@ -2125,7 +2241,7 @@ function orphDelDo(i){
 }
 
 /* ══ индикаторы (полоска + заслонка) — паттерн planning.html ══ */
-var TWL=0, TWCLICK=0, TWTMR=0;
+var TWL=0, TWCLICK=0, TWTMR=0, apiQuiet=null;
 function twLoadOn(wait){
   TWL++;
   var b=$('twload'); if(b) b.style.display='block';
@@ -2153,6 +2269,7 @@ document.addEventListener('click',function(e){
 },true);
 (function(){
   var _api=api, _post=apiPost;
+  apiQuiet=_api;
   var wrap=function(fn){ return function(p){
     var mine=(TWCLICK&&(Date.now()-TWCLICK)<20000); if(mine) TWCLICK=0;
     twLoadOn(mine);
@@ -2179,7 +2296,47 @@ document.addEventListener('mouseout', function(e){
   tbl.querySelectorAll('th.hl').forEach(function(t){ t.classList.remove('hl'); });
 });
 
+/* ══ вдвоём в каталоге (владелец 06.12.2026): правки другого человека появляются сами, без «обновить» ══ */
+// Раз в 3 секунды экран спрашивает сервер, что изменили другие (catrev). Открыта карточка — её состав перечитывается за кадром и подменяется
+// без прыжка; поля карточки обновляются, если их не трогали. Есть несохранённые правки — экран не трогаем, только предупреждаем
+// (при сохранении сервер не даст затереть чужую правку). Скрытая вкладка и скрытый раздел оболочки не опрашивают.
+function liveDraw(){ var e=$('liveWho'); if(!e) return; var h='';
+  if(LIVE.here.length) h+='<span title="эту карточку сейчас открыл ещё кто-то — его правки появятся у вас сами">👥 '+esc(LIVE.here.join(', '))+' тоже здесь</span>';
+  if(LIVE.note) h+=(h?' · ':'')+'<span'+(LIVE.warn?' class="warn"':'')+'>'+LIVE.note+'</span>';
+  e.innerHTML=h; }
+function liveSay(t,warn){ LIVE.note=t; LIVE.warn=!!warn; liveDraw(); clearTimeout(LIVE.nt); if(!warn) LIVE.nt=setTimeout(function(){ LIVE.note=''; liveDraw(); },10000); }
+var LIVE_REG={product:1,price:1,product_group:1,sku_code:1,product_composition:1};
+function liveApply(ch){
+  var by={}, at=ch[0].at, reg=false;
+  ch.forEach(function(c){ by[c.by]=1; if(LIVE_REG[c.entity]) reg=true; });
+  var who=esc(Object.keys(by).join(', '));
+  if(CARD===null||!prodBy(CARD)){
+    // реестр: не чаще раза в 10 секунд, мягко (прокрутка и правка ячейки остаются)
+    if(reg&&!CMPV&&CARD===null&&Date.now()-LIVE.regAt>10000){ LIVE.regAt=Date.now(); load(true,true); }
+    return;
+  }
+  cardRefresh(function(changed){
+    if(!changed) return;
+    liveSay(DIRTY?'⚠ '+who+' меняет этот товар, пока вы правите состав':'обновлено: '+who+', '+esc(at),DIRTY);
+  },true);
+  if(reg){ var was=JSON.stringify(prodBy(CARD));
+    load(true,true,function(){ var p=prodBy(CARD); if(!p||JSON.stringify(p)===was) return;
+      if(CARDDIRTY) liveSay('⚠ '+who+' изменил(а) карточку, пока вы её правите',true); else { cardMainRedraw(); liveSay('обновлено: '+who+', '+esc(at)); } }); }
+}
+function livePoll(){
+  if(!PROHUB||!apiQuiet||LIVE.busy||document.hidden||!window.innerWidth) return;
+  LIVE.busy=true;
+  apiQuiet({vapi:'catrev',since:LIVE.rev||'',card:(CARD!==null&&prodBy(CARD))?CARD:''}).then(function(r){
+    LIVE.busy=false; if(!r||!r.ok) return;
+    var first=!LIVE.rev; LIVE.rev=r.rev||LIVE.rev;
+    var hs=r.here||[]; if(hs.join('|')!==LIVE.here.join('|')){ LIVE.here=hs; liveDraw(); }
+    if(!first&&r.changes&&r.changes.length) liveApply(r.changes);
+  }).catch(function(){ LIVE.busy=false; });
+}
+setInterval(livePoll,3000);
+
 boot();
+livePoll();
 (function(){
   try{ var m=/[?&]twsec=([^&]+)/.exec(location.search); window.top.postMessage({tw:'hello',sec:m?decodeURIComponent(m[1]):''},'*'); }catch(e){}
   window.addEventListener('message',function(e){ var d=e&&e.data; if(d&&d.tw==='refresh'){
