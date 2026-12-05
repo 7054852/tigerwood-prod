@@ -1139,7 +1139,10 @@ function sendLock(on){
 }
 function sendWork(){
   if(SENDING) return;                    // уже отправляем — повторное нажатие игнорируем
-  var again=BOARDOK; BOARDOK=false;      // повтор после вопроса «мастер уже записал»: подтверждения уже даны
+  // повтор после вопроса «мастер уже записал»: подтверждения уже даны
+  var again=BOARDOK; BOARDOK=false;
+  // повтор после ввода времени прихода: «вне заказа» и «за лист» уже подтвердили, второй раз не спрашиваем
+  var asked=again||TIMEOK; TIMEOK=false;
   twSay('Отправляю наряд мастеру…');
   var worker=curWorker();
   if(!worker){ wmsg('<span class="err">Не выбран рабочий</span>'); return; }
@@ -1148,7 +1151,7 @@ function sendWork(){
   var work=items.filter(function(x){ return !x.dev; });   // часы разработки всегда вне заказа — вопрос «точно без заказа?» не про них
   // ⚠ Наряд, целиком ушедший «вне заказа», не двигает выполнение заказа — и это заметили
   // только на проверке, через полдня. Спрашиваем прямо перед отправкой.
-  if(!again && work.length && work.every(function(x){ return !x.batch; })){
+  if(!asked && work.length && work.every(function(x){ return !x.batch; })){
     var known=(DATA.batches||[]).length;
     if(!known){ wmsg('<span class="err">Список заказов ещё не загрузился — подождите пару секунд и отправьте снова</span>'); return; }
     if(!confirm('Все '+work.length+' операций записаны БЕЗ заказа (🧰 вне заказа).\n\n'
@@ -1157,7 +1160,7 @@ function sendWork(){
   }
   // ⚠ деталь, которую оплачивает лист, поданная обычной формой = ноль в наряде (так вышло 11.09)
   var byLeaf=CART.filter(function(x){ return x.paid===false; });
-  if(!again && byLeaf.length && !confirm('В наряде операций с оплатой ЗА ЛИСТ: '+byLeaf.length+'\n'
+  if(!asked && byLeaf.length && !confirm('В наряде операций с оплатой ЗА ЛИСТ: '+byLeaf.length+'\n'
     +byLeaf.slice(0,3).map(function(x){ return '· '+(x.label||x.detail)+' · '+x.op; }).join('\n')+(byLeaf.length>3?'\n· …':'')
     +'\n\nЗа них начислится 0 р. Такие детали подают во вкладке «🪚 Раскрой» вместе с листом — тогда платит строка листа.'
     +'\n\nВсё равно отправить?')) return;
@@ -1174,7 +1177,8 @@ function sendWork(){
       if(!v) { wmsg('<span class="err">'+(worker===DATA.worker?'Без времени прихода наряд не отправить':'Впишите, во сколько '+esc(worker)+' пришёл на работу — без этого наряд не отправить')+'</span>'); return; }
       setDayTime(worker,dRu,{'in':v},function(r){
         if(!r||!r.ok){ wmsg('<span class="err">'+esc((r&&r.error)||'не записалось')+'</span>'); return; }
-        sendWork();   // время записано — отправляем наряд обычным путём
+        // время записано — отправляем наряд обычным путём
+        TIMEOK=true; sendWork();
       });
     },'time');
     return;
@@ -1205,7 +1209,7 @@ function sendWork(){
 // Сервер возвращает такие строки (needBoard), здесь по каждой выбирают: те же детали (убрать или досдать разницу) или сверх записанного.
 // Умолчание — без задвоения; если в наряде меньше, чем записал мастер (это может быть и остаток, и те же детали), умолчания нет — выбирают сами.
 // Повторная отправка идёт с boardok и больше не спрашивает.
-var BOARDOK=false;
+var BOARDOK=false, TIMEOK=false;
 function askBoard(hits){
   var old=document.getElementById('askbox'); if(old) old.parentNode.removeChild(old);
   var n2=function(v){ return Math.round(v*100)/100; }, pick=hits.map(function(h){ return h.qty<h.have?-1:0; });
@@ -1248,20 +1252,36 @@ function askInline(title, cur, cb, text){
   var old=document.getElementById('askbox'); if(old) old.parentNode.removeChild(old);
   var d=document.createElement('div'); d.id='askbox';
   d.innerHTML='<div class="ab card"><div class="abt"></div>'
-    +(text==='time'?'<input id="askin" type="time"'
+    // время — обычным полем «ЧЧ:ММ»: системный выбор времени в Telegram и во встроенном окне не открывался (05.12.2026, наряд за сотрудника)
+    +(text==='time'?'<input id="askin" type="text" inputmode="decimal" autocomplete="off" placeholder="ЧЧ:ММ, например 8:00"'
       :text==='date'?('<input id="askin" type="date" max="'+attr(todayIso())+'"')
       :(text?'<input id="askin" type="text"':'<input id="askin" type="number" step="1" min="0" inputmode="decimal"'))
-    +' style="width:100%">'
+    +' style="width:100%"><div class="msg err" id="askerr"></div>'
     +'<div class="row" style="margin-top:var(--s-2)"><button class="sm" id="askok">ОК</button><button class="sm sec" id="askno">Отмена</button></div></div>';
   d.querySelector('.abt').textContent=title;
   document.body.appendChild(d);
   var inp=document.getElementById('askin'); inp.value=(cur==null?'':cur);
   function close(){ if(d.parentNode) d.parentNode.removeChild(d); }
   document.getElementById('askno').onclick=close;
-  document.getElementById('askok').onclick=function(){ var v=inp.value; close(); cb(v); };
+  document.getElementById('askok').onclick=function(){
+    var v=inp.value;
+    if(text==='time' && v.trim()){
+      v=hmNorm(v);
+      if(!v){ document.getElementById('askerr').textContent='Время — как 8:00, 8.30 или 830'; inp.focus(); return; }
+    }
+    close(); cb(v);
+  };
   inp.onkeydown=function(e){ if(e.key==='Enter'){ e.preventDefault(); document.getElementById('askok').onclick(); } };
   d.onclick=function(e){ if(e.target===d) close(); };
   setTimeout(function(){ try{ inp.focus(); inp.select(); }catch(e){} },50);
+}
+// «8», «830», «0830», «8.30», «8:30» → «08:30»; не время → ''
+function hmNorm(s){
+  var m=String(s||'').trim().replace(/[.,\-\s]/g,':').match(/^(\d{1,2}):?(\d{2})?$/);
+  if(!m) return '';
+  var h=+m[1], mi=+(m[2]||0);
+  if(h>23||mi>59) return '';
+  return (h<10?'0':'')+h+':'+(mi<10?'0':'')+mi;
 }
 function askNum(title,cur,cb,min0){
   askInline(title,cur,function(v){ var q=Number(String(v).replace(',','.')); if(min0?(isNaN(q)||q<0):!(q>0)){ alert(min0?'Введите число ≥ 0':'Введите число больше 0'); return; } cb(q); });
