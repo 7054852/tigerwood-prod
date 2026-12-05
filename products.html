@@ -5,7 +5,7 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <script src="tw-theme.js"></script>
 <script src="tw-config.js"></script>
-<script src="tw-shape.js?v=3"></script>
+<script src="tw-shape.js?v=4"></script>
 <title>Тигервуд — Товары</title>
 <style>
   .card{ margin-bottom:var(--s-4); } .card + .card{ margin-top:0; }
@@ -83,6 +83,7 @@
   .dttl{ font:var(--t-small); font-weight:600; margin-bottom:var(--s-2); } .dttl .muted{ font-weight:400; }
   .dimg{ margin-top:var(--s-3); padding-top:var(--s-3); border-top:1px dashed var(--line); font:var(--t-small); }
   .dimg-pic{ display:block; max-width:100%; max-height:110px; margin:var(--s-2) 0; border:1px solid var(--line); border-radius:var(--r-xs); cursor:zoom-in; }
+  .dimg-edit{ display:block; max-width:100%; margin:var(--s-2) 0; border:1px solid var(--line); border-radius:var(--r-xs); cursor:crosshair; image-rendering:pixelated; }
   .dimg-full{ max-width:100%; max-height:100%; border-radius:var(--r-xs); cursor:zoom-out; }
   .dform{ display:grid; grid-template-columns:repeat(auto-fit,minmax(150px,1fr)); gap:var(--s-2) var(--s-3); align-items:end; }
   .dform label{ display:block; font:var(--t-small); color:var(--muted); } .dform input, .dform select{ display:block; width:100%; margin-top:var(--s-1); }
@@ -1764,6 +1765,11 @@ function emImgMmpp(r,L,B){ return r.ok&&r.part&&r.part.long>0?Math.max(L,B)/r.pa
 function emImgCoarseHtml(mmpp){
   return mmpp>1.5?'<div class="warn" style="margin-top:var(--s-1)">⚠ Деталь на картинке мелкая: одна точка ≈ '+bomNum(mmpp,1)+' мм. Линии и узкие прорези съедают площадь — расчёт примерный. Для точности загрузите картинку одной этой детали крупно, во всю картинку.</div>':'';
 }
+// ручные отметки [[x, y, 1|0], …] (доли картинки) накладываем на расчёт — та же картинка с теми же отметками даёт те же цифры
+function emImgMarks(r,c,marks){
+  if(!r.ok||!r.box||!marks||!marks.length) return;
+  marks.forEach(function(m){ twShape.set(r,m[0]*c.width,m[1]*c.height,!!m[2]); });
+}
 // сохранённая картинка: считаем её заново против габаритов карточки — показать, что посчитано, и сказать, почему не считается
 function emImgWhy(di,b){
   var k=pkey(EM[di].detail), im=DIMG[k]; if(!im||!im.data||im.why||im.checking) return;
@@ -1771,6 +1777,7 @@ function emImgWhy(di,b){
   var img=new Image();
   img.onload=function(){
     var c=emImgScale(img,1600), x=c.getContext('2d'), id=x.getImageData(0,0,c.width,c.height), r=twShape.analyze(id.data,c.width,c.height,b.L/b.B);
+    emImgMarks(r,c,im.marks);
     im.why={ ok:!!r.ok, fill:r.fill, edge:r.edge, seen:r.seen&&Math.max(r.seen.w,r.seen.h)/Math.min(r.seen.w,r.seen.h), est:emImgEst(r,b,b.L,b.B).est, L:b.L, B:b.B,
       mmpp:emImgMmpp(r,b.L,b.B), view:r.ok?emImgPaint(c,x,id,r.mask):'' };
     im.checking=false; emImgDraw(di);
@@ -1809,7 +1816,8 @@ function emImgHtml(di,b){
     if(nw.fill) h+='<div>Деталь занимает <b>'+bomNum(nw.fill*100,0)+' %</b> прямоугольника '+bomNum(nw.L,0)+' × '+bomNum(nw.B,0)+' мм — на картинке она закрашена синим. '
       +'Площадь под лак и краску: <b>'+bomNum(emImgArea(nw.L,nw.B,nw.h,nw.fill,nw.edge),3)+' м²</b> — две стороны '+bomNum(emImgArea(nw.L,nw.B,0,nw.fill,1),3)+' и торцы по контуру '+bomNum(emImgArea(nw.L,nw.B,nw.h,nw.fill,nw.edge)-emImgArea(nw.L,nw.B,0,nw.fill,1),3)
       +' (по прямоугольнику было бы '+bomNum(emImgArea(nw.L,nw.B,nw.h,1,1),3)+').'
-      +'</div>'+emImgCoarseHtml(nw.mmpp)+emImgCountNote(di,nw)
+      +'</div>'+(nw.ana?'<div class="row" style="margin-top:var(--s-1)"><button class="btn sm" onclick="emImgEdit('+di+')">✎ Поправить закраску</button>'+(nw.marks.length?'<span class="muted">поправлено вручную: '+nw.marks.length+'</span>':'')+'</div>':'')
+      +emImgCoarseHtml(nw.mmpp)+emImgCountNote(di,nw)
       +(nw.estBad?'<div class="warn" style="margin-top:var(--s-1)">⚠ По картинке деталь '+emImgEstNote(nw)+', а в карточке '+bomNum(nw.L,0)+' × '+bomNum(nw.B,0)+'. Проверьте габариты — от них зависит площадь.'+emImgEstHtml(di,nw)+'</div>':'');
     else h+='<div class="warn">'+(nw.why==='round'?'У круглой детали площадь считается по диаметру — картинка сохранится для просмотра.'
       :nw.why==='dims'?'Сначала впишите длину и ширину детали — по ним я найду её на картинке. Картинку можно сохранить и посчитать позже.'
@@ -1824,7 +1832,7 @@ function emImgHtml(di,b){
   if(im&&im.data){
     var note=emImgSavedNote(di,b,im), vw=im.why&&im.why.view;
     h+='<img class="dimg-pic" src="'+(vw||im.data)+'" alt="" title="нажмите — крупнее" onclick="emImgZoom(this.src)">';
-    h+=(im.fill>0?'<div>По картинке деталь занимает <b>'+bomNum(im.fill*100,0)+' %</b> прямоугольника габаритов'+(vw&&Math.abs(im.why.fill-im.fill)<=0.03&&Math.abs((im.why.edge||0)-(im.edge||0))<=0.15?' — посчитанное закрашено синим':'')+(im.edge>0?'; торцы посчитаны по настоящему контуру (он в '+bomNum(im.edge,2)+' раза длиннее периметра прямоугольника)':'')+'.'+(im.parts>1?' Таких деталей на картинке: '+im.parts+'.':'')+'</div>':'')
+    h+=(im.fill>0?'<div>По картинке деталь занимает <b>'+bomNum(im.fill*100,0)+' %</b> прямоугольника габаритов'+(vw&&Math.abs(im.why.fill-im.fill)<=0.03&&Math.abs((im.why.edge||0)-(im.edge||0))<=0.15?' — посчитанное закрашено синим':'')+(im.edge>0?'; торцы посчитаны по настоящему контуру (он в '+bomNum(im.edge,2)+' раза длиннее периметра прямоугольника)':'')+'.'+(im.parts>1?' Таких деталей на картинке: '+im.parts+'.':'')+(im.marks&&im.marks.length?' Поправлено вручную.':'')+'</div>':'')
       +note;
     return h+'<div class="row" style="margin-top:var(--s-2)">'+emImgPickBtn(di,'Заменить')+(im.why&&!(im.fill>0)?emImgEstHtml(di,im.why):'')+'<button class="btn sm" onclick="emImgRecalc('+di+')" title="если поменяли длину или ширину">↻ Посчитать заново</button>'
       +'<button class="btn sm danger" onclick="emImgDel('+di+')">Убрать</button><span class="msg" id="be_imsg_'+di+'"></span></div>';
@@ -1838,11 +1846,51 @@ function emImgZoom(src){
   var close=function(){ if(bg.parentNode) bg.parentNode.removeChild(bg); document.removeEventListener('keydown',key); }, key=function(e){ if(e.key==='Escape') close(); };
   bg.onclick=close; document.addEventListener('keydown',key); document.body.appendChild(bg);
 }
+// правка закраски: нажали на область — белая становится деталью (синей), синяя — отверстием. Деталь показываем крупно.
+function emImgEdit(di){
+  var k=pkey(EM[di].detail), nw=DIMGNEW[k]; if(!nw||!nw.ana) return;
+  var r=nw.ana.r, ac=nw.ana.c, bx=r.box, pad=Math.round(Math.max(bx.x1-bx.x0,bx.y1-bx.y0)*0.06)+4;
+  var sx=Math.max(0,bx.x0-pad), sy=Math.max(0,bx.y0-pad), sw=Math.min(ac.width,bx.x1+pad+1)-sx, sh=Math.min(ac.height,bx.y1+pad+1)-sy;
+  var marks=nw.marks.slice(), undo=[];
+  var bg=document.createElement('div'); bg.className='dlg-bg';
+  bg.innerHTML='<div class="dlg md"><div class="dttl">Поправить закраску</div>'
+    +'<div class="muted">Нажмите на область: белая станет синей — её красим; синяя станет белой — это отверстие.</div>'
+    +'<canvas class="dimg-edit"></canvas><div id="dimg_ed_sum"></div><div class="msg" id="dimg_ed_msg"></div>'
+    +'<div class="row" style="margin-top:var(--s-2)"><button class="btn sm pri" id="dimg_ok">Готово</button><button class="btn sm" id="dimg_undo">↶ Отменить</button><button class="btn sm" id="dimg_no">Закрыть без правки</button></div></div>';
+  document.body.appendChild(bg);
+  var cv=bg.querySelector('canvas'), box=bg.querySelector('.dlg');
+  // крупно: деталь во всю ширину окна, точки картинки — квадратиками, чтобы узкие прорези было видно и куда нажать
+  var sc=Math.max(1,Math.min((Math.min(box.clientWidth||600,900)-8)/sw,(window.innerHeight*0.6)/sh));
+  cv.width=Math.round(sw*sc); cv.height=Math.round(sh*sc);
+  var cx=cv.getContext('2d'), tmp=document.createElement('canvas'), tx; tmp.width=ac.width; tmp.height=ac.height; tx=tmp.getContext('2d');
+  function draw(){
+    var id=new ImageData(new Uint8ClampedArray(nw.ana.base),ac.width,ac.height), p=id.data, i, m=r.mask;
+    for(i=0;i<m.length;i++) if(m[i]){ p[i*4]=Math.round(p[i*4]*0.5+30); p[i*4+1]=Math.round(p[i*4+1]*0.5+55); p[i*4+2]=Math.round(p[i*4+2]*0.5+110); }
+    tx.putImageData(id,0,0); cx.imageSmoothingEnabled=false; cx.drawImage(tmp,sx,sy,sw,sh,0,0,cv.width,cv.height);
+    $('dimg_ed_sum').innerHTML='Деталь занимает <b>'+bomNum(r.fill*100,0)+' %</b> прямоугольника, контур в '+bomNum(r.edge,2)+' раза длиннее периметра.'+(marks.length?' Отметок: '+marks.length+'.':'');
+    $('dimg_undo').disabled=!undo.length;
+  }
+  function close(){ if(bg.parentNode) bg.parentNode.removeChild(bg); }
+  cv.onclick=function(e){
+    var rc=cv.getBoundingClientRect(), x=sx+(e.clientX-rc.left)*sw/rc.width, y=sy+(e.clientY-rc.top)*sh/rc.height, res=twShape.set(r,x,y);
+    var msg=$('dimg_ed_msg'); msg.className='msg'; msg.textContent='';
+    if(!res.ok){ msg.className='msg err'; msg.textContent='Здесь нет замкнутой области детали — нажмите внутрь окошка, прорези или самой детали.'; return; }
+    marks.push([Math.round(x/ac.width*1e4)/1e4,Math.round(y/ac.height*1e4)/1e4,res.on?1:0]); undo.push([x,y,!res.on]); draw();
+  };
+  $('dimg_undo').onclick=function(){ var u=undo.pop(); if(!u) return; twShape.set(r,u[0],u[1],u[2]); marks.pop(); draw(); };
+  $('dimg_no').onclick=function(){ while(undo.length){ var u=undo.pop(); twShape.set(r,u[0],u[1],u[2]); } close(); };
+  $('dimg_ok').onclick=function(){
+    nw.marks=marks; nw.fill=r.fill; nw.edge=r.edge;
+    var id=new ImageData(new Uint8ClampedArray(nw.ana.base),ac.width,ac.height);
+    nw.view=emImgPaint(ac,ac.getContext('2d'),id,r.mask); close(); emImgDraw(di);
+  };
+  draw();
+}
 function emImgDraw(di){ var e=$('be_img_'+di); if(e&&EM[di]) e.innerHTML=emImgHtml(di,bomDetOf(EM[di].detail)); }
 function emImgMsg(di,t){ var m=$('be_imsg_'+di); if(m){ m.className='msg err'; m.textContent=t; } }
 function emImgLoad(di){
   var name=EM[di].detail, k=pkey(name); DIMG[k]={loading:true};
-  api({vapi:'detimg', detail:name}).then(function(r){ DIMG[k]=(r&&r.ok&&r.data)?{data:r.data, fill:r.fill, edge:r.edge, parts:r.parts}:{none:true}; emImgDraw(di); })
+  api({vapi:'detimg', detail:name}).then(function(r){ DIMG[k]=(r&&r.ok&&r.data)?{data:r.data, fill:r.fill, edge:r.edge, parts:r.parts, marks:r.marks||[]}:{none:true}; emImgDraw(di); })
     .catch(function(){ delete DIMG[k]; });
 }
 // картинка в нужном размере: прозрачное заливаем белым, иначе фон после сжатия в JPEG станет чёрным
@@ -1855,19 +1903,23 @@ function emImgScale(img,max){
 function emImgPick(di,inp){ var f=inp.files&&inp.files[0]; if(f) emImgFile(di,f); }
 function emImgFile(di,f){
   var url=URL.createObjectURL(f), img=new Image();
-  img.onload=function(){ URL.revokeObjectURL(url); emImgUse(di,img); };
+  img.onload=function(){ URL.revokeObjectURL(url); emImgUse(di,img,[]); };
   img.onerror=function(){ URL.revokeObjectURL(url); emImgMsg(di,'Этот файл не открылся как картинка — нужен JPG или PNG.'); };
   img.src=url;
 }
 // посчитать по картинке: находим фигуру с пропорциями детали, закрашиваем посчитанное — чтобы было видно, что именно попало в площадь
-function emImgUse(di,img){
+function emImgUse(di,img,marks){
   var k=pkey(EM[di].detail), nw={ L:emImgNum('be_L_'+di), B:emImgNum('be_B_'+di), h:emImgNum('be_h_'+di) }, prev=DIMGNEW[k], sheetOk;
+  nw.marks=(marks||[]).slice();
   nw.data=emImgScale(img,1000).toDataURL('image/jpeg',0.8);
   if(emImgNum('be_D_'+di)>0) nw.why='round';
   else if(!(nw.L>0&&nw.B>0)) nw.why='dims';
   else {
     var c=emImgScale(img,1600), x=c.getContext('2d'), id=x.getImageData(0,0,c.width,c.height), p=id.data, r=twShape.analyze(p,c.width,c.height,nw.L/nw.B), i;
     if(r.ok){
+      emImgMarks(r,c,nw.marks);
+      // для правки вручную: расчёт и картинка без подкраски
+      if(r.box) nw.ana={ r:r, c:c, base:new Uint8ClampedArray(id.data) };
       nw.view=emImgPaint(c,x,id,r.mask); nw.fill=r.fill; nw.edge=r.edge; nw.parts=r.count; nw.mmpp=emImgMmpp(r,nw.L,nw.B);
     } else { nw.why='shape'; if(r.seen) nw.seen={ count:r.seen.count, ratio:Math.max(r.seen.w,r.seen.h)/Math.min(r.seen.w,r.seen.h) }; }
     var es=emImgEst(r,bomDetOf(EM[di].detail)||{},nw.L,nw.B);
@@ -1895,9 +1947,10 @@ function emImgFit(di){
   var k=pkey(EM[di].detail), src=DIMGNEW[k]||DIMG[k], nw={ est:src&&(src.est||(src.why&&src.why.est)), data:src&&src.data }; if(!nw.est) return;
   var eL=$('be_L_'+di), eB=$('be_B_'+di), swap=emImgNum('be_B_'+di)>emImgNum('be_L_'+di);
   if(eL) eL.value=swap?nw.est.B:nw.est.L; if(eB) eB.value=swap?nw.est.L:nw.est.B;
-  var img=new Image(); img.onload=function(){ emImgUse(di,img); }; img.src=nw.data;
+  var mk=(DIMGNEW[k]&&DIMGNEW[k].marks)||(DIMG[k]&&DIMG[k].marks)||[];
+  var img=new Image(); img.onload=function(){ emImgUse(di,img,mk); }; img.src=nw.data;
 }
-function emImgRecalc(di){ var im=DIMG[pkey(EM[di].detail)]; if(!im||!im.data) return; var img=new Image(); img.onload=function(){ emImgUse(di,img); }; img.src=im.data; }
+function emImgRecalc(di){ var im=DIMG[pkey(EM[di].detail)]; if(!im||!im.data) return; var img=new Image(); img.onload=function(){ emImgUse(di,img,im.marks); }; img.src=im.data; }
 function emImgCancel(di){
   var k=pkey(EM[di].detail), nw=DIMGNEW[k], pe=$('be_ps_'+di);
   // вписанное с картинки «штук из листа» возвращаем, как было
@@ -1906,9 +1959,9 @@ function emImgCancel(di){
 }
 function emImgSave(di){
   var name=EM[di].detail, k=pkey(name), nw=DIMGNEW[k]; if(!nw) return;
-  apiPost({vapi:'detimgsave', detail:name, data:nw.data, fill:nw.fill||'', edge:nw.edge||'', parts:nw.parts||''}).then(function(r){
+  apiPost({vapi:'detimgsave', detail:name, data:nw.data, fill:nw.fill||'', edge:nw.edge||'', parts:nw.parts||'', marks:nw.fill&&nw.marks.length?JSON.stringify(nw.marks):''}).then(function(r){
     if(!r||!r.ok){ emImgMsg(di,(r&&r.error)||'не сохранилось'); return; }
-    DIMG[k]={data:nw.data, fill:nw.fill||0, edge:nw.edge||0, parts:nw.parts||0}; delete DIMGNEW[k];
+    DIMG[k]={data:nw.data, fill:nw.fill||0, edge:nw.edge||0, parts:nw.parts||0, marks:nw.fill?nw.marks:[]}; delete DIMGNEW[k];
     // габариты, по которым считали, сохраняем вместе с картинкой — и перечитываем товар: площадь и покрытие пересчитаны
     emImgDraw(di); bomEditSave(di);
   }).catch(function(){ emImgMsg(di,'не сохранилось — нет связи'); });

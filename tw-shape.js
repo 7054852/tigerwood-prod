@@ -140,6 +140,13 @@
       fills.push(c.area / (a * b)); edges.push(contour(own, w, h, c) / (2 * (a + b)));
       ws.push(Math.min(a, b)); hs.push(Math.max(a, b));
     });
+    // одна деталь — её можно поправить вручную (set): нужны области картинки и линии
+    if (picks.length === 1) {
+      var c0 = picks[0];
+      res.box = { x0: c0.x0, y0: c0.y0, x1: c0.x1, y1: c0.y1, a: bw(c0) + half, b: bh(c0) + half };
+      res.w = w; res.h = h; res.solid = solid; res.line = solid ? raw : ink;
+      if (!solid) { res.lab = src.lab; res.comps = src.comps; }
+    }
     res.fill = Math.min(1, Math.round(median(fills) * 1000) / 1000);
     res.edge = Math.max(0.5, Math.round(median(edges) * 100) / 100);
     res.count = picks.length; res.mask = mask;
@@ -178,5 +185,73 @@
     return res;
   }
 
-  root.twShape = { analyze: analyze };
+  // пересчитать долю и контур по маске (после ручной правки): линия, окружённая деталью со всех сторон, — целиком детали, по краю — половина
+  function measure(res) {
+    var w = res.w, h = res.h, m = res.mask, L = res.line, area = 0, i, x, y, k, x2, y2, q, hasM, bx = { id: 1, x0: w, y0: h, x1: 0, y1: 0 }, own = new Int32Array(w * h);
+    for (i = 0; i < w * h; i++) if (m[i]) {
+      area++; own[i] = 1; x = i % w; y = (i - x) / w;
+      if (x < bx.x0) bx.x0 = x; if (x > bx.x1) bx.x1 = x; if (y < bx.y0) bx.y0 = y; if (y > bx.y1) bx.y1 = y;
+    }
+    if (!res.solid) {
+      // линии, со всех сторон окружённые деталью (контур отверстия, которое отметили деталью), — целиком деталь
+      var lm = new Uint8Array(w * h);
+      for (i = 0; i < w * h; i++) if (L[i] && !m[i]) lm[i] = 1;
+      var ll = label(lm, w, h, 1, true), touch = new Uint8Array(ll.comps.length), near = new Uint8Array(ll.comps.length);
+      for (y = 0; y < h; y++) for (x = 0; x < w; x++) {
+        i = y * w + x; if (!lm[i]) continue;
+        for (k = 0; k < 9; k++) {
+          x2 = x + (k % 3) - 1; y2 = y + ((k / 3) | 0) - 1; if (x2 < 0 || x2 >= w || y2 < 0 || y2 >= h) continue;
+          q = y2 * w + x2; if (m[q]) near[ll.lab[i]] = 1; else if (!L[q]) touch[ll.lab[i]] = 1;
+        }
+      }
+      for (y = 0; y < h; y++) for (x = 0; x < w; x++) {
+        i = y * w + x; if (!lm[i]) continue;
+        if (near[ll.lab[i]] && !touch[ll.lab[i]]) {
+          area++; own[i] = 1;
+          if (x < bx.x0) bx.x0 = x; if (x > bx.x1) bx.x1 = x; if (y < bx.y0) bx.y0 = y; if (y > bx.y1) bx.y1 = y;
+          continue;
+        }
+        // линия по краю детали — как в analyze: граница посередине линии, точке рядом с деталью — половина
+        if (near[ll.lab[i]]) {
+          for (k = 0, hasM = false; k < 9 && !hasM; k++) {
+            x2 = x + (k % 3) - 1; y2 = y + ((k / 3) | 0) - 1; if (x2 < 0 || x2 >= w || y2 < 0 || y2 >= h) continue;
+            if (m[y2 * w + x2]) hasM = true;
+          }
+          if (hasM) area += 0.5;
+        }
+      }
+    }
+    var b = res.box;
+    res.fill = Math.min(1, Math.round(area / (b.a * b.b) * 1000) / 1000);
+    res.edge = area ? Math.max(0.5, Math.round(contour(own, w, h, bx) / (2 * (b.a + b.b)) * 100) / 100) : 0;
+  }
+  // область картинки под точкой (x, y): замкнутое пустое место внутри детали; попали на линию — ближайшее в 3 точках
+  function regionAt(res, x, y) {
+    var w = res.w, h = res.h, lab, comps, r, dx, dy, id, c;
+    if (res.solid) { if (!res.pl) res.pl = label(res.line, w, h, 0, false); lab = res.pl.lab; comps = res.pl.comps; }
+    else { lab = res.lab; comps = res.comps; }
+    x = Math.round(x); y = Math.round(y);
+    for (r = 0; r <= 3; r++) for (dy = -r; dy <= r; dy++) for (dx = -r; dx <= r; dx++) {
+      if (x + dx < 0 || y + dy < 0 || x + dx >= w || y + dy >= h) continue;
+      id = lab[(y + dy) * w + x + dx]; if (!id) continue;
+      c = comps[id];
+      // снаружи детали или за её габаритом — не трогаем
+      if (c.edge || c.x0 < res.box.x0 - 2 || c.y0 < res.box.y0 - 2 || c.x1 > res.box.x1 + 2 || c.y1 > res.box.y1 + 2) continue;
+      return { id: id, lab: lab };
+    }
+    return null;
+  }
+  // ручная правка: область под точкой — деталь (on) или отверстие; on не задан — переключить. Только для одной детали на картинке.
+  function set(res, x, y, on) {
+    if (!res || !res.box) return { ok: false, why: 'one' };
+    var g = regionAt(res, x, y), i, n = res.w * res.h, first = -1;
+    if (!g) return { ok: false, why: 'none' };
+    for (i = 0; i < n; i++) if (g.lab[i] === g.id) { first = i; break; }
+    if (on == null) on = !res.mask[first];
+    for (i = first; i < n; i++) if (g.lab[i] === g.id) res.mask[i] = on ? 1 : 0;
+    measure(res);
+    return { ok: true, on: on };
+  }
+
+  root.twShape = { analyze: analyze, set: set, measure: measure };
 })(typeof window !== 'undefined' ? window : globalThis);
