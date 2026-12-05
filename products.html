@@ -1377,7 +1377,7 @@ function rub(x){ return (Number(x)||0).toLocaleString('ru-RU',{minimumFractionDi
 /* редактор состава */
 function packBlockHtml(){
   var h='<div class="pblk" style="margin:var(--s-2) 0">'
-    +'<b style="font:var(--t-small);font-weight:600">📦 Упаковка изделия</b>'
+    +'<b style="font:var(--t-small);font-weight:600">📦 Товар целиком: сборка и упаковка</b>'
     +'<div class="muted" style="font:var(--t-small);margin:var(--s-1) 0 var(--s-1)">Ставка — рубли за одну штуку. Изменённая здесь ставка при «💾 Сохранить состав» запишется в товар и в справочник расценок.</div>';
   PACK_KINDS.forEach(function(kind){
     // все строки этого вида (22.10.2026: показывали только первую — вторая «Фурнитура…»/«Коробка…» пропадала из редактора, её нельзя было ни править, ни удалить)
@@ -1394,9 +1394,10 @@ function packBlockHtml(){
     }
     var d=EM[di];
     h+='<span style="flex:1">'+esc(d.detail)+packNameNote(kind,d.detail,EDEQ,d.block)+'</span>';
-    var packOnly=kind==='product' && d.ops.some(function(o){ return o.on && emIsPackOp(o.op); });   // у изделия здесь — только ставка упаковки, остальные операции — в блоке детали ниже
+    // у товара, кроме упаковки, бывает своя работа (сборка, гравировка, нарезка каната) — тогда операции списком под строкой
+    var multi=kind==='product' && d.ops.length>1;
     d.ops.forEach(function(o,oi){
-      if(!o.on || (packOnly && !emIsPackOp(o.op))) return;
+      if(!o.on || multi) return;
       h+='<span class="muted">'+esc(o.op)+'</span>'
         +'<input type="number" step="0.01" min="0" value="'+o.rate+'" style="width:84px" oninput="EM['+di+'].ops['+oi+'].rate=Number(this.value)||0;emRecalc();emDirty()"> ₽';
     });
@@ -1404,6 +1405,7 @@ function packBlockHtml(){
         ?'<button class="btn sm" onclick="emUnsetProd('+di+')" title="это не товар целиком — вернуть строку в обычные детали">снять пометку</button>'
         :'<button class="btn sm danger" onclick="emDel('+di+')" title="убрать из состава">✕</button>')
       +'</div>';
+    if(multi) h+=prodOpsHtml(d,di);
     });
   });
   // упаковки товара нет, но похожая строка уже заведена деталью — подсказываем
@@ -1413,6 +1415,21 @@ function packBlockHtml(){
     if(ci>=0) h+='<div style="font:var(--t-small);margin-top:var(--s-1)">Похоже, упаковка уже есть деталью <b>'+esc(EM[ci].detail)+'</b>. '
       +'<button class="btn sm pri" onclick="emSetProd('+ci+')">это упаковка товара</button></div>';
   }
+  return h+'</div>';
+}
+// операции самого товара: упаковка и работа над товаром целиком. Ставка упаковки правится здесь, остальных — в «Операциях и расценках»
+function prodOpsHtml(d,di){
+  var h='<div style="margin:0 0 var(--s-2) 130px;max-width:560px"><div class="muted" style="font:var(--t-small)">Работа над товаром целиком: галочка — входит в товар; стрелки — порядок</div>';
+  d.ops.forEach(function(o,oi){
+    h+='<div class="dop'+(o.on?'':' off')+'">'
+      +'<button class="btn sm" '+(oi===0?'disabled':'')+' onclick="emMove('+di+','+oi+',-1)" title="выше">↑</button>'
+      +'<button class="btn sm" '+(oi===d.ops.length-1?'disabled':'')+' onclick="emMove('+di+','+oi+',1)" title="ниже">↓</button>'
+      +'<label><input type="checkbox" '+(o.on?'checked':'')+' onchange="EM['+di+'].ops['+oi+'].on=this.checked;this.closest(\'.dop\').className=\'dop\'+(this.checked?\'\':\' off\');emRecalc();emDirty()"> '+esc(o.op)+'</label>'
+      +(emIsPackOp(o.op)
+        ?'<span><input type="number" step="0.01" min="0" value="'+o.rate+'" style="width:84px" oninput="EM['+di+'].ops['+oi+'].rate=Number(this.value)||0;emRecalc();emDirty()"> ₽</span>'
+        :'<span class="'+(o.rate>0?'muted':'err')+'">'+(o.rate>0?bomNum(o.rate)+' р.':'нет расценки')+'</span>')
+      +'</div>';
+  });
   return h+'</div>';
 }
 function packFormHtml(){
@@ -1513,10 +1530,9 @@ function editHtml(){
     +'<div class="dlist"><div class="dhead"><span></span><span>Деталь · нажмите — из чего она и её операции</span><span class="num">Шт</span><span class="dx">Из чего</span><span class="num dx">Норма</span><span class="num dx">Материал, ₽</span><span class="num">Работа, ₽</span><span></span></div>';
   var shown=0;
   EM.forEach(function(d,di){
-    // фурнитура и коробка — в блоке «Работа над товаром» ниже; строка изделия — и тут, если у неё есть операции кроме упаковки
+    // фурнитура, коробка и сам товар («изделие») — не детали: они в блоке «Товар целиком» ниже, без «из чего» (владелец 05.12.2026)
     var pk=packKindOf(d.detail,d.level);
-    if(pk==='furn'||pk==='box') return;
-    if(pk==='product' && !d.ops.some(function(o){ return !emIsPackOp(o.op); })) return;
+    if(pk) return;
     shown++;
     var b=bomDetOf(d.detail), open=!!DOPEN[pkey(d.detail)], q=Number(d.qty)||0, nOn=d.ops.filter(function(o){ return o.on; }).length;
     var comp=b&&(b.kind==='component'||(b.parts&&b.parts.length));
