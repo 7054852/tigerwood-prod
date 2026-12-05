@@ -811,7 +811,7 @@ var CP_T={
   node:{one:'комплектующее', empty:'Комплектующих пока нет. Впишите название выше и нажмите «➕ Комплектующее».',
     hint:'Комплектующее — то, что <b>собрано из нескольких частей</b>: деталей, материалов, других комплектующих. Пример: барашек = шайба из фанеры + болт + клей. Покупаем готовым — впишите цену покупки. Пример сложнее: горка = боковины + ламели, её собирают и покрывают лаком — детали в «Что входит», сборка и лак в «Работа». Комплектующее одно на все товары: поменяли здесь — поменялось везде. Фурнитура и упаковка товаров — на своих вкладках.'},
   furn:{one:'фурнитура', btn:'➕ Для модели', empty:'Фурнитуры пока нет. Она заводится сама, когда появляется новый товар.',
-    hint:'<b>Фурнитура товара</b> — комплект, который кладём в коробку. Запись — первоисточник: поменяли здесь — поменялось во всех её товарах. Запись бывает своя у модели или одна на всё оборудование — галочка «общая».'},
+    hint:'<b>Фурнитура товара</b> — что в неё входит: крепёж, ключи, пакетики. Запись — первоисточник: поменяли здесь — поменялось во всех её товарах. Запись бывает своя у модели или одна на всё оборудование — галочка «общая».'},
   box:{one:'упаковка', btn:'➕ Для модели', empty:'Упаковки пока нет. Она заводится сама, когда появляется новый товар.',
     hint:'<b>Упаковка товара</b> — как пакуем и что в неё входит: коробка, плёнка, скотч, инструкция. Запись — первоисточник: поменяли здесь — поменялось во всех её товарах. <b>Общая тара</b> — отдельная запись: в стоимость товара идёт её доля (тара ÷ сколько в неё входит), сборка тары в наряды заказа не встаёт.'}
 };
@@ -864,13 +864,14 @@ function cpMainRate(name,v){ var d=drRow(name); if(!d) return; var mo=cpMainOp(d
   if(!(x>0)){ if(mo) cpSend({vapi:'kitop', detail:name, op:mo.op, del:'1'}); return; }
   cpSend({vapi:'kitop', detail:name, op:mo?mo.op:CP_FURNOP, rate:String(v)}); }
 function cpRateIn(id,val,on){ return '<input'+(id?' id="'+id+'"':'')+' value="'+(val?String(val).replace('.',','):'')+'" inputmode="decimal" placeholder="₽" style="width:76px;text-align:right"'+(on?' onchange="'+on+'"':'')+'> ₽'; }
+function cpPartsTitle(d){ return !d.pack?'Что входит':d.isTare?'Что включает тара':d.packKind==='box'?'Что включает упаковка':'Что включает фурнитура'; }
 function cpPartsHtml(d){ var n=jsq(d.name), c=esc(d.code);
-  return '<div class="tbl-wrap"><table class="tbl sm"><thead><tr><th>Что входит</th><th class="num" style="width:150px">Кол-во на 1 шт</th><th class="num" style="width:110px">Цена</th><th class="num" style="width:110px">Сумма, ₽</th><th style="width:40px"></th></tr></thead><tbody>'
+  return '<div class="tbl-wrap"><table class="tbl sm"><thead><tr><th>'+cpPartsTitle(d)+'</th><th class="num" style="width:150px">Кол-во на 1 шт</th><th class="num" style="width:110px">Цена</th><th class="num" style="width:110px">Сумма, ₽</th><th style="width:40px"></th></tr></thead><tbody>'
     +d.parts.map(function(x,i){ return '<tr><td>'+esc(x.name)+' <span class="meta">'+(x.type==='material'?'материал':x.type==='component'?'комплектующее':'деталь')+'</span>'+(x.gap?' <span class="warn">'+esc(x.gap)+'</span>':'')+'</td>'
         +'<td class="num"><input value="'+String(x.qty).replace('.',',')+'" inputmode="decimal" style="width:80px;text-align:right" onchange="cpPartQty('+n+','+i+',this.value)"> '+esc(x.unit)+'</td>'
         +'<td class="num">'+(x.price?cpNum(x.price):'—')+'</td><td class="num">'+(x.sum?cpNum(x.sum):'—')+'</td>'
         +'<td><button class="ic" title="убрать из состава" onclick="cpPartDel('+n+','+i+')">✕</button></td></tr>'; }).join('')
-    +'<tr><td><input id="cpa_n_'+c+'" list="cpPartList" placeholder="'+(d.pack?'＋ материал: начните писать название':'＋ что входит: материал, деталь или комплектующее')+'" style="width:100%;min-width:260px"></td>'
+    +'<tr><td><input id="cpa_n_'+c+'" list="cpPartList" placeholder="'+(!d.pack?'＋ что входит: материал, деталь или комплектующее':d.packKind==='box'?'＋ коробка, плёнка, скотч, инструкция…':'＋ крепёж, ключи, пакетики…')+'" style="width:100%;min-width:260px"></td>'
     +'<td class="num"><input id="cpa_q_'+c+'" inputmode="decimal" placeholder="кол-во" style="width:80px;text-align:right" onkeydown="if(event.key===\'Enter\')cpPartAdd('+n+',\''+c+'\')"></td>'
     +'<td colspan="3"><button class="gray sm" onclick="cpPartAdd('+n+',\''+c+'\')">Добавить</button></td></tr>'
     +'</tbody></table></div>'
@@ -906,7 +907,7 @@ function cpPackCard(d){
     +'<span>по</span><input value="'+(d.packPerTare?String(d.packPerTare).replace('.',','):'')+'" inputmode="decimal" placeholder="шт" style="width:60px;text-align:right" onchange="cpAsk('+n+',\'box\',{perTare:this.value})"><span>'+(mode==='tare'?'товаров':'коробок')+'</span>'
     +(d.packTare&&d.packPerTare?'':'<span class="warn">'+(d.packTare?'впишите, сколько входит в тару':'выберите тару')+'</span>')+'</div>';
   var np=d.parts.length;
-  return h+'<details class="dsum"'+(CPOPEN[d.code]?' open':'')+' ontoggle="CPOPEN[\''+c+'\']=this.open"><summary>'+(tare?'Что входит':box?'Что включает упаковка':'Что включает фурнитура')+': '
+  return h+'<details class="dsum"'+(CPOPEN[d.code]?' open':'')+' ontoggle="CPOPEN[\''+c+'\']=this.open"><summary>'+cpPartsTitle(d)+': '
     +(np?np+' поз.'+(d.cost!=null?' · '+cpNum(d.cost)+' ₽':'')+(d.gap?' · <span class="warn">'+esc(d.gap)+'</span>':'')
       :d.buyPrice?'покупаем готовым · '+cpNum(d.buyPrice)+' ₽':'<span class="warn">не заполнено</span>')+'</summary>'+cpPartsHtml(d)+'</details></div>'; }
 function cpNodeCard(d){ var n=jsq(d.name), c=esc(d.code), ops=cpOps(d.name), sum=ops.reduce(function(a,o){ return a+(Number(o.rate)||0); },0);
