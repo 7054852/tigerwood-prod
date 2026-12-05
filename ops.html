@@ -68,6 +68,7 @@
     .hact .badd{ width:auto; }
     .hact .cnt{ width:auto; }
   }
+  .dsum{ margin-top:var(--s-3); } .dsum summary{ cursor:pointer; font:var(--t-small); color:var(--muted); }
 </style>
 </head>
 <body>
@@ -809,10 +810,10 @@ var CPF='', CPM='node', CPTRAY='';
 var CP_T={
   node:{one:'комплектующее', empty:'Комплектующих пока нет. Впишите название выше и нажмите «➕ Комплектующее».',
     hint:'Комплектующее — то, что <b>собрано из нескольких частей</b>: деталей, материалов, других комплектующих. Пример: барашек = шайба из фанеры + болт + клей. Покупаем готовым — впишите цену покупки. Пример сложнее: горка = боковины + ламели, её собирают и покрывают лаком — детали в «Что входит», сборка и лак в «Работа». Комплектующее одно на все товары: поменяли здесь — поменялось везде. Фурнитура и упаковка товаров — на своих вкладках.'},
-  furn:{one:'фурнитура', btn:'➕ Фурнитура для модели', empty:'Фурнитуры пока нет. Она заводится сама, когда появляется новый товар.',
-    hint:'<b>Фурнитура товара</b> — комплект, который кладём в коробку: крепёж, ключи, пакетики. Запись — <b>первоисточник</b>: что в ней, то и в товарах этой записи. «Как пакуется» — в зип-пакеты или в коробку; коробку собираем заранее — операция «Сборка коробки» встаёт сама, остальные операции добавьте в «Работа». Поменяли запись — Прохаб сразу поправил составы её товаров и назвал их. Запись заводится <b>для модели</b> сама, когда появляется новый товар; одна на все модели оборудования — отметка <b>«общая от оборудования»</b>.'},
-  box:{one:'упаковка', btn:'➕ Упаковка для модели', empty:'Упаковки пока нет. Она заводится сама, когда появляется новый товар.',
-    hint:'<b>Упаковка товара</b> — как товар пакуется и чем: гофрокороб, плёнка, уголки, скотч, наклейки. Запись — <b>первоисточник</b>: что в ней, то и в товарах этой записи. «Как пакуется» — в свою коробку, в общую тару или в коробку и потом в тару; коробку собираем заранее — операция «Сборка коробки» встаёт сама, сборку вкладыша и другие операции добавьте в «Работа». <b>Общая тара</b> — отдельная запись («➕ Общая тара»): её коробка из накладных, скотч и сборка; в стоимость товара идёт доля — тара ÷ сколько в неё входит. Поменяли запись — Прохаб сразу поправил составы её товаров и назвал их.'}
+  furn:{one:'фурнитура', btn:'➕ Для модели', empty:'Фурнитуры пока нет. Она заводится сама, когда появляется новый товар.',
+    hint:'<b>Фурнитура товара</b> — комплект, который кладём в коробку. Запись — первоисточник: поменяли здесь — поменялось во всех её товарах. Запись бывает своя у модели или одна на всё оборудование — галочка «общая».'},
+  box:{one:'упаковка', btn:'➕ Для модели', empty:'Упаковки пока нет. Она заводится сама, когда появляется новый товар.',
+    hint:'<b>Упаковка товара</b> — как пакуем и чем. Запись — первоисточник: поменяли здесь — поменялось во всех её товарах. <b>Общая тара</b> — отдельная запись: в стоимость товара идёт её доля (тара ÷ сколько в неё входит), сборка тары в наряды заказа не встаёт.'}
 };
 function cpRows(){ return ((DR&&DR.rows)||[]).filter(function(d){ return !d.arch && (CPM==='node'?(d.kind==='component'&&!d.pack):d.packKind===CPM); }); }
 // работа комплектующего — его операции с расценками (тот же справочник расценок, что у деталей)
@@ -823,27 +824,27 @@ function cpOpAdd(name,code){ var op=(el('cpo_n_'+code).value||'').trim(), rate=e
     if(!r||!r.ok){ setMsg('cpMsg',false,(r&&r.error)||'не добавилось'); return; }
     setMsg('cpMsg',true,'✓ «'+name+' · '+op+'» — '+r.rate+' р.'); load();
   }).catch(function(e){ setMsg('cpMsg',false,'ошибка: '+errOf(e)); }); }
-function cpChips(){ var all=cpRows(), gap=['gap','не заполнено '+all.filter(function(d){ return d.gap; }).length];
+function cpChips(){ var all=cpRows(), cnt=function(f){ return all.filter(f).length; }, gap=['gap','не заполнено '+cnt(function(d){ return d.gap; })];
+  var miss=cnt(function(d){ return (d.missing||[]).length; });
   var o=CPM==='node'?[['','все '+all.length],gap]
-    :[['','все '+all.length],['own','для модели '+all.filter(function(d){ return !d.packShared; }).length],['shared','общие от оборудования '+all.filter(function(d){ return d.packShared; }).length],gap,
-      ['miss','нет в составе товара '+all.filter(function(d){ return (d.missing||[]).length; }).length]];
+    :[['','все '+all.length],['own','свои '+cnt(function(d){ return !d.packShared&&!d.isTare; })],['shared','общие '+cnt(function(d){ return d.packShared&&!d.isTare; })],gap].concat(miss||CPF==='miss'?[['miss','нет в товарах '+miss]]:[]);
   el('cpChips').innerHTML=o.map(function(x){ return '<span class="chip'+(CPF===x[0]?' on':'')+'" onclick="CPF=\''+x[0]+'\';cpRender()">'+esc(x[1])+'</span>'; }).join(''); }
-function cpPass(d){ return !CPF || (CPF==='gap'?!!d.gap:CPF==='own'?!d.packShared:CPF==='shared'?!!d.packShared:CPF==='miss'?!!(d.missing||[]).length:true); }
+function cpPass(d){ return !CPF || (CPF==='gap'?!!d.gap:CPF==='own'?(!d.packShared&&!d.isTare):CPF==='shared'?(!!d.packShared&&!d.isTare):CPF==='miss'?!!(d.missing||[]).length:true); }
 // строка добавления: комплектующее — по названию; фурнитура и упаковка — для модели товара (оборудование › модель)
 function cpTray(){ var box=el('cpTray'); if(!box||CPTRAY===CPM) return; CPTRAY=CPM;
   box.innerHTML=CPM==='node'
     ?'<input id="cpNewName" list="cpNames" placeholder="название нового комплектующего" style="min-width:300px" onkeydown="if(event.key===\'Enter\')cpAdd()">'
       +'<button class="green" onclick="cpAdd()">➕ Комплектующее</button><span class="meta">можно выбрать уже заведённую деталь — она станет комплектующим</span>'
-    :'<select id="cpModel" style="min-width:300px"><option value="">модель товара: оборудование › модель</option>'
+    :'<select id="cpModel" style="min-width:260px"><option value="">оборудование › модель</option>'
       +((DR&&DR.models)||[]).map(function(m,i){ return '<option value="'+i+'">'+esc(m.eq+' › '+m.mod)+'</option>'; }).join('')+'</select>'
-      +'<button class="green" onclick="cpPackAdd()">'+CP_T[CPM].btn+'</button><span class="meta">новому товару заводится сама; здесь — если модели нужна своя, а не общая от оборудования</span>'
+      +'<button class="green" onclick="cpPackAdd()" title="новому товару запись заводится сама; здесь — если модели нужна своя, а не общая от оборудования">'+CP_T[CPM].btn+'</button>'
       +(CPM==='box'?'<input id="cpTareName" placeholder="общая тара: Б, средняя, орто…" style="min-width:220px" onkeydown="if(event.key===\'Enter\')cpTareAdd()"><button class="gray" onclick="cpTareAdd()">➕ Общая тара</button>':''); }
 // упаковка «по вопросам» (владелец 05.12.2026): ответы пишутся в запись; сервер сразу приводит составы её товаров и называет их
-var CP_BOXOP='Сборка коробки';
-var CP_Q={ box:[['none','упаковка не нужна'],['box','каждый в свою коробку'],['tare','несколько в общую тару'],['box_tare','в коробку, потом в тару']], furn:[['none','фурнитуры нет'],['bag','в зип-пакеты'],['box','в коробку']] };
+var CP_BOXOP='Сборка коробки', CP_FURNOP='Упаковка фурнитуры', CPOPEN={};
+var CP_Q={ box:[['none','не нужна'],['box','каждый в свою коробку'],['tare','несколько в общую тару'],['box_tare','в коробку, потом в общую тару']], furn:[['none','нет'],['bag','в зип-пакеты'],['box','в коробку']] };
 function cpSaid(r, pre){ if(!r||!r.ok){ refused('cpMsg',r); cpRender(); return; }
   var ch=r.changed||[], bad=r.failed||[];
-  setMsg('cpMsg',!bad.length,(pre||'✓ «'+(r.record||'')+'»')+(ch.length?' · состав обновлён у товаров: '+ch.slice(0,8).join(', ')+(ch.length>8?' и ещё '+(ch.length-8):''):'')+(bad.length?' · не обновился: '+bad.map(function(x){ return x.sku+' — '+x.error; }).join('; '):''));
+  setMsg('cpMsg',!bad.length,(pre||'✓ сохранено')+(ch.length?' · обновлено товаров: '+ch.length:'')+(bad.length?' · не обновился: '+bad.map(function(x){ return x.sku+' — '+x.error; }).join('; '):''));
   load(); drLoad(); }
 function cpSend(q, pre){ apiPost(q).then(function(r){ cpSaid(r,pre); }).catch(function(e){ setMsg('cpMsg',false,'ошибка: '+errOf(e)); cpRender(); }); }
 function cpAsk(name, kind, data){ cpSend({vapi:'kitask', detail:name, kind:kind, data:JSON.stringify(data)}); }
@@ -856,22 +857,72 @@ function cpPackOpDel(name, op){ ask('Убрать операцию «'+op+'» и
 function cpSync(name){ cpSend({vapi:'kitsync', detail:name}); }
 function cpTareAdd(){ var n=(el('cpTareName').value||'').trim(); if(!n){ setMsg('cpMsg',false,'впишите, как зовём тару'); return; }
   apiPost({vapi:'kittare', name:n}).then(function(r){ if(!r||!r.ok){ refused('cpMsg',r); return; }
-    setMsg('cpMsg',true,'✓ «'+r.name+'» — заполните, что входит (коробка из накладных, скотч), и сборку, если тару собирают заранее.'); CPTRAY=''; drLoad(); }).catch(function(e){ setMsg('cpMsg',false,'ошибка: '+errOf(e)); }); }
-function cpAskHtml(d){ var kind=d.packKind, box=kind==='box', mode=d.packMode||'', n=jsq(d.name), c=esc(d.code), asm=null;
-  (d.packOps||[]).forEach(function(o){ if(o.op.toLowerCase()===CP_BOXOP.toLowerCase()) asm=o; });
-  var h='<div class="toolbar" style="margin-top:var(--s-2)"><b class="meta">'+(box?'Как пакуется товар:':'Как пакуется фурнитура:')+'</b> '
-    +CP_Q[kind].map(function(q){ return '<span class="chip'+(mode===q[0]?' on':'')+'" onclick="cpMode('+n+',\''+kind+'\',\''+q[0]+'\')">'+q[1]+'</span>'; }).join(' ')+(mode?'':' <span class="meta">не отвечено</span>')+'</div>';
-  if(mode==='none') return h;
-  if(box?mode!=='tare':mode==='box') h+='<div class="toolbar"><span class="meta">Коробку собираем заранее:</span> <label class="meta" style="white-space:nowrap"><input type="checkbox"'+(asm?' checked':'')+' onchange="cpAsm('+n+',\''+kind+'\',\''+c+'\',this.checked)"> да — «'+CP_BOXOP+'»</label>'
-    +'<input id="cpasm_'+c+'" value="'+(asm?String(asm.rate).replace('.',','):'')+'" inputmode="decimal" placeholder="₽/шт" style="width:80px;text-align:right"'+(asm?' onchange="cpAsm('+n+',\''+kind+'\',\''+c+'\',true)"':'')+'><span class="meta">₽ за штуку'+(asm?'':' — впишите расценку и поставьте галочку')+'</span></div>';
-  if(box&&(mode==='tare'||mode==='box_tare')) h+='<div class="toolbar"><span class="meta">Общая тара:</span> <select onchange="cpAsk('+n+',\'box\',{tare:this.value})"><option value="">— выберите —</option>'
+    setMsg('cpMsg',true,'✓ «'+r.name+'»'); CPTRAY=''; CPOPEN[r.code||'']=true; drLoad(); }).catch(function(e){ setMsg('cpMsg',false,'ошибка: '+errOf(e)); }); }
+// главная операция фурнитуры — её упаковка: «Упаковка фурнитуры» (в старых записях — «Упаковка»)
+function cpMainOp(d){ var m=null; (d.packOps||[]).forEach(function(o){ var k=o.op.toLowerCase(); if(!m&&(k===CP_FURNOP.toLowerCase()||k==='упаковка')) m=o; }); return m; }
+function cpMainRate(name,v){ var d=drRow(name); if(!d) return; var mo=cpMainOp(d), x=Number(String(v).replace(',','.').replace(/\s/g,''));
+  if(!(x>0)){ if(mo) cpSend({vapi:'kitop', detail:name, op:mo.op, del:'1'}); return; }
+  cpSend({vapi:'kitop', detail:name, op:mo?mo.op:CP_FURNOP, rate:String(v)}); }
+function cpRateIn(id,val,on){ return '<input'+(id?' id="'+id+'"':'')+' value="'+(val?String(val).replace('.',','):'')+'" inputmode="decimal" placeholder="₽" style="width:76px;text-align:right"'+(on?' onchange="'+on+'"':'')+'> ₽'; }
+function cpPartsHtml(d){ var n=jsq(d.name), c=esc(d.code);
+  return '<div class="tbl-wrap"><table class="tbl sm"><thead><tr><th>Что входит</th><th class="num" style="width:150px">Кол-во на 1 шт</th><th class="num" style="width:110px">Цена</th><th class="num" style="width:110px">Сумма, ₽</th><th style="width:40px"></th></tr></thead><tbody>'
+    +d.parts.map(function(x,i){ return '<tr><td>'+esc(x.name)+' <span class="meta">'+(x.type==='material'?'материал':x.type==='component'?'комплектующее':'деталь')+'</span>'+(x.gap?' <span class="warn">'+esc(x.gap)+'</span>':'')+'</td>'
+        +'<td class="num"><input value="'+String(x.qty).replace('.',',')+'" inputmode="decimal" style="width:80px;text-align:right" onchange="cpPartQty('+n+','+i+',this.value)"> '+esc(x.unit)+'</td>'
+        +'<td class="num">'+(x.price?cpNum(x.price):'—')+'</td><td class="num">'+(x.sum?cpNum(x.sum):'—')+'</td>'
+        +'<td><button class="ic" title="убрать из состава" onclick="cpPartDel('+n+','+i+')">✕</button></td></tr>'; }).join('')
+    +'<tr><td><input id="cpa_n_'+c+'" list="cpPartList" placeholder="'+(d.pack?'＋ материал: начните писать название':'＋ что входит: материал, деталь или комплектующее')+'" style="width:100%;min-width:260px"></td>'
+    +'<td class="num"><input id="cpa_q_'+c+'" inputmode="decimal" placeholder="кол-во" style="width:80px;text-align:right" onkeydown="if(event.key===\'Enter\')cpPartAdd('+n+',\''+c+'\')"></td>'
+    +'<td colspan="3"><button class="gray sm" onclick="cpPartAdd('+n+',\''+c+'\')">Добавить</button></td></tr>'
+    +'</tbody></table></div>'
+    +'<div class="toolbar" style="margin-top:var(--s-2)"><span class="meta">Покупаем готовым — цена за штуку:</span><input value="'+(d.buyPrice?String(d.buyPrice).replace('.',','):'')+'" inputmode="decimal" placeholder="₽/шт" style="width:90px;text-align:right" onchange="cpBuy('+n+',this.value,this)">'
+    +'<span class="meta">'+(d.parts.length&&d.buyPrice?'есть состав — считаем своё изготовление':'')+'</span></div>'; }
+function cpPackCard(d){
+  var kind=d.packKind, box=kind==='box', tare=!!d.isTare, mode=d.packMode||'', n=jsq(d.name), c=esc(d.code), ops=d.packOps||[];
+  var live=tare||mode!=='none', ownBox=!tare&&live&&(box?mode!=='tare':mode==='box'), asm=null, mo=(!box&&live)?cpMainOp(d):null;
+  ops.forEach(function(o){ if(o.op.toLowerCase()===CP_BOXOP.toLowerCase()) asm=o; });
+  var work=ops.reduce(function(a,o){ return a+(Number(o.rate)||0); },0);
+  var line='display:flex;align-items:center;flex-wrap:wrap;gap:var(--s-2) var(--s-4);margin-top:var(--s-2)';
+  var grp=function(x){ return '<span style="display:inline-flex;align-items:center;gap:var(--s-1);white-space:nowrap">'+x+'</span>'; };
+  var who=tare?'общая тара · '+((d.tareOf||[]).length?'в ней: '+esc(d.tareOf.map(function(x){ return x.replace(/^Коробка /,''); }).join(', ')):'пока пустует')
+    :(d.packShared?'общая для «'+esc(d.packEq)+'»':'своя у «'+esc(d.packModel)+'»')+(d.products?' · товаров: '+d.products:'');
+  var h='<div class="card" style="margin-top:var(--s-3)"><div class="toolbar"><b title="код '+c+(d.orders.length?' · '+esc(d.orders.join(', ')):'')+'">'+esc(d.name)+'</b><span class="meta">'+who+'</span>'
+    +(tare?'':'<label class="meta" style="white-space:nowrap" title="одна запись на все модели оборудования «'+esc(d.packEq)+'»; новым моделям своя заводиться не будет"><input type="checkbox"'+(d.packShared?' checked':'')+' onchange="cpScope('+n+',this)"> общая</label>')
+    +'<span style="flex:1"></span><span class="meta">материал</span> <b>'+(d.cost==null?'—':cpNum(d.cost)+' ₽')+'</b> <span class="meta">· работа</span> <b>'+cpNum(work)+' ₽</b>'
+    +(tare&&!(d.tareOf||[]).length?' <button class="gray sm" onclick="detArch('+n+',1)" title="завели по ошибке или больше не нужна — убрать из списков; вернуть можно в «Реестре деталей» → архив">🗄 убрать</button>':'')+'</div>';
+  if((d.missing||[]).length) h+='<div class="note warn"><div>Нет в составе товаров: <b>'+esc(d.missing.slice(0,8).join(', '))+(d.missing.length>8?' и ещё '+(d.missing.length-8):'')+'</b>. <button class="gray sm" onclick="cpSync('+n+')">Поставить</button></div></div>';
+  if(!tare) h+='<div style="'+line+';gap:var(--s-2)">'+CP_Q[kind].map(function(q){ return '<span class="chip'+(mode===q[0]?' on':'')+'" onclick="cpMode('+n+',\''+kind+'\',\''+q[0]+'\')">'+q[1]+'</span>'; }).join('')+(mode?'':'<span class="meta">не отвечено</span>')+'</div>';
+  if(!live) return h+'</div>';
+  var row=[];
+  if(!box&&!tare) row.push(grp('Упаковка фурнитуры '+cpRateIn('',mo?mo.rate:'','cpMainRate('+n+',this.value)')));
+  if(ownBox) row.push(grp('<label><input type="checkbox"'+(asm?' checked':'')+' onchange="cpAsm('+n+',\''+kind+'\',\''+c+'\',this.checked)"> '+CP_BOXOP+'</label> '+cpRateIn('cpasm_'+c,asm?asm.rate:'',asm?'cpAsm('+n+',\''+kind+'\',\''+c+'\',true)':'')));
+  ops.forEach(function(o){ if((ownBox&&o===asm)||o===mo) return;
+    row.push('<span class="pill">'+esc(o.op)+' '+String(o.rate).replace('.',',')+' ₽ <a href="#" title="убрать операцию из записи и из её товаров" onclick="cpPackOpDel('+n+','+jsq(o.op)+');return false">✕</a></span>'); });
+  row.push(grp('<input id="cpo_n_'+c+'" list="opsCat" placeholder="＋ операция" style="width:170px">'
+    +'<input id="cpo_r_'+c+'" inputmode="decimal" placeholder="₽" style="width:64px;text-align:right" onkeydown="if(event.key===\'Enter\')cpPackOp('+n+',\''+c+'\')">'
+    +'<button class="gray sm" onclick="cpPackOp('+n+',\''+c+'\')" title="добавить операцию">＋</button>'));
+  h+='<div style="'+line+'">'+row.join('')+'</div>';
+  if(box&&!tare&&(mode==='tare'||mode==='box_tare')) h+='<div style="'+line+';gap:var(--s-2)"><span>Общая тара</span><select onchange="cpAsk('+n+',\'box\',{tare:this.value})"><option value="">— выберите —</option>'
     +((DR&&DR.rows)||[]).filter(function(x){ return x.isTare&&!x.arch; }).map(function(x){ return '<option'+(x.name===d.packTare?' selected':'')+'>'+esc(x.name)+'</option>'; }).join('')+'</select>'
-    +'<span class="meta">в одной таре</span><input value="'+(d.packPerTare?String(d.packPerTare).replace('.',','):'')+'" inputmode="decimal" placeholder="шт" style="width:70px;text-align:right" onchange="cpAsk('+n+',\'box\',{perTare:this.value})"><span class="meta">'+(mode==='tare'?'товаров':'коробок')
-    +(d.packTare&&d.packPerTare?'':' — <span class="warn">'+(d.packTare?'впишите, сколько входит в тару':'выберите тару')+'</span>')+'</span></div>';
-  return h; }
+    +'<span>по</span><input value="'+(d.packPerTare?String(d.packPerTare).replace('.',','):'')+'" inputmode="decimal" placeholder="шт" style="width:60px;text-align:right" onchange="cpAsk('+n+',\'box\',{perTare:this.value})"><span>'+(mode==='tare'?'товаров':'коробок')+'</span>'
+    +(d.packTare&&d.packPerTare?'':'<span class="warn">'+(d.packTare?'впишите, сколько входит в тару':'выберите тару')+'</span>')+'</div>';
+  var np=d.parts.length;
+  return h+'<details class="dsum"'+(CPOPEN[d.code]?' open':'')+' ontoggle="CPOPEN[\''+c+'\']=this.open"><summary>'+(tare?'Что входит':box?'Чем пакуем':'Что кладём')+': '
+    +(np?np+' поз.'+(d.cost!=null?' · '+cpNum(d.cost)+' ₽':'')+(d.gap?' · <span class="warn">'+esc(d.gap)+'</span>':'')
+      :d.buyPrice?'покупаем готовым · '+cpNum(d.buyPrice)+' ₽':'<span class="warn">не заполнено</span>')+'</summary>'+cpPartsHtml(d)+'</details></div>'; }
+function cpNodeCard(d){ var n=jsq(d.name), c=esc(d.code), ops=cpOps(d.name), sum=ops.reduce(function(a,o){ return a+(Number(o.rate)||0); },0);
+  return '<div class="card" style="margin-top:var(--s-3)"><div class="toolbar"><b>'+esc(d.name)+'</b><span class="meta">код '+c+(d.products?' · в товарах: '+d.products:'')+(d.orders.length?' · '+esc(d.orders.join(', ')):'')+'</span>'
+    +'<span style="flex:1"></span><span class="meta">материал на 1 шт:</span> '+(d.cost==null?'<span class="warn">'+esc(d.gap)+'</span>':'<b>'+cpNum(d.cost)+' ₽</b>'+(d.gap?' <span class="warn">'+esc(d.gap)+'</span>':''))
+    +' <button class="gray sm" onclick="cpToDetail('+n+')" title="это не комплектующее — вернуть в обычные детали (только без состава)">↩ в детали</button></div>'
+    +cpPartsHtml(d)
+    +'<div class="toolbar" style="margin-top:var(--s-2)"><b class="meta">Работа:</b> '
+    +(ops.length?ops.map(function(o){ return '<span class="pill">'+esc(o.op)+' '+cpNum(o.rate)+' ₽</span>'; }).join(' ')+' <span class="meta">= '+cpNum(sum)+' ₽ на 1 шт · расценки правятся в «Операции (расценки)»</span>'
+      :'<span class="meta">нет — если его собирают или покрывают, добавьте операцию</span>')
+    +'<span style="flex:1"></span><input id="cpo_n_'+c+'" list="opsCat" placeholder="＋ операция: сборка, лак…" style="width:220px">'
+    +'<input id="cpo_r_'+c+'" inputmode="decimal" placeholder="₽/шт" style="width:80px;text-align:right" onkeydown="if(event.key===\'Enter\')cpOpAdd('+n+',\''+c+'\')">'
+    +'<button class="gray sm" onclick="cpOpAdd('+n+',\''+c+'\')">Добавить</button></div></div>'; }
 function cpPackAdd(){ var m=((DR&&DR.models)||[])[Number(el('cpModel').value)]; if(!el('cpModel').value||!m){ setMsg('cpMsg',false,'выберите модель товара'); return; }
   apiPost({vapi:'packadd', kind:CPM, eq:m.eq, mod:m.mod}).then(function(r){ if(!r||!r.ok){ setMsg('cpMsg',false,(r&&r.error)||'не завелась'); return; }
-    setMsg('cpMsg',true,'✓ «'+r.name+'» — заполните, что входит.'); CPTRAY=''; drLoad(); }).catch(function(e){ setMsg('cpMsg',false,'ошибка: '+errOf(e)); }); }
+    setMsg('cpMsg',true,'✓ «'+r.name+'»'); CPTRAY=''; drLoad(); }).catch(function(e){ setMsg('cpMsg',false,'ошибка: '+errOf(e)); }); }
 // отметка «общая от оборудования»: поставить — одна на оборудование; снять — запись остаётся за одной моделью
 function cpScopeSend(name, shared, model){
   apiPost({vapi:'packscope', detail:name, shared:shared?'1':'0', model:model||''}).then(function(r){
@@ -915,34 +966,7 @@ function cpRender(){ var box=el('cpList'); if(!box||!DR) return;
   el('cpPartList').innerHTML=(DR.materials||[]).map(function(m){ return '<option value="'+esc(m.name)+'">материал · '+esc(m.unit||'')+(m.price?' · '+cpNum(m.price)+' ₽':' · без цены')+'</option>'; }).join('')
     +(DR.rows||[]).filter(function(d){ return !d.pack; }).map(function(d){ return '<option value="'+esc(d.name)+'">'+(d.kind==='component'?'комплектующее':'деталь')+'</option>'; }).join('');
   if(!rows.length){ box.innerHTML='<div class="hint" style="padding:var(--s-4)">'+(cpRows().length?'ничего не найдено':T.empty)+'</div>'; return; }
-  box.innerHTML=rows.map(function(d){ var n=jsq(d.name), c=esc(d.code);
-    return '<div class="card" style="margin-top:var(--s-3)"><div class="toolbar"><b>'+esc(d.name)+'</b><span class="meta">'+(d.isTare?'общая тара · '+((d.tareOf||[]).length?'в ней едут: '+esc(d.tareOf.map(function(x){ return x.replace(/^Коробка /,''); }).join(', ')):'пока ни один товар в неё не пакуется')+' · ':d.pack?(d.packShared?'общая от оборудования «'+esc(d.packEq)+'»':'для модели «'+esc(d.packModel)+'»')+' · ':'')+'код '+c+(d.products?' · в товарах: '+d.products:'')+(d.orders.length?' · '+esc(d.orders.join(', ')):'')+'</span>'
-      +(d.pack&&!d.isTare?' <label class="meta" style="white-space:nowrap" title="одна запись на все модели оборудования «'+esc(d.packEq)+'»; новым моделям своя заводиться не будет"><input type="checkbox"'+(d.packShared?' checked':'')+' onchange="cpScope('+n+',this)"> общая от оборудования</label>':'')
-      +'<span style="flex:1"></span><span class="meta">материал на 1 шт:</span> '+(d.cost==null?'<span class="warn">'+esc(d.gap)+'</span>':'<b>'+cpNum(d.cost)+' ₽</b>'+(d.gap?' <span class="warn">'+esc(d.gap)+'</span>':''))
-      +(d.isTare&&!(d.tareOf||[]).length?' <button class="gray sm" onclick="detArch('+n+',1)" title="завели по ошибке или больше не нужна — убрать из списков; вернуть можно в «Реестре деталей» → архив">🗄 убрать</button>':'')
-      +(d.pack?'':' <button class="gray sm" onclick="cpToDetail('+n+')" title="это не комплектующее — вернуть в обычные детали (только без состава)">↩ в детали</button>')+'</div>'
-      +((d.missing||[]).length?'<div class="note warn"><div>В составе товара ещё нет: <b>'+esc(d.missing.slice(0,8).join(', '))+(d.missing.length>8?' и ещё '+(d.missing.length-8):'')+'</b>. <button class="gray sm" onclick="cpSync('+n+')">Поставить в эти товары</button></div></div>':'')
-      +(d.pack&&!d.isTare?cpAskHtml(d):'')
-      +'<div class="tbl-wrap"><table class="tbl sm"><thead><tr><th>Что входит</th><th class="num" style="width:150px">Кол-во на 1 шт</th><th class="num" style="width:110px">Цена</th><th class="num" style="width:110px">Сумма, ₽</th><th style="width:40px"></th></tr></thead><tbody>'
-      +(d.parts.length?d.parts.map(function(x,i){ return '<tr><td>'+esc(x.name)+' <span class="meta">'+(x.type==='material'?'материал':x.type==='component'?'комплектующее':'деталь')+'</span>'+(x.gap?' <span class="warn">'+esc(x.gap)+'</span>':'')+'</td>'
-          +'<td class="num"><input value="'+String(x.qty).replace('.',',')+'" inputmode="decimal" style="width:80px;text-align:right" onchange="cpPartQty('+n+','+i+',this.value)"> '+esc(x.unit)+'</td>'
-          +'<td class="num">'+(x.price?cpNum(x.price):'—')+'</td><td class="num">'+(x.sum?cpNum(x.sum):'—')+'</td>'
-          +'<td><button class="ic" title="убрать из состава" onclick="cpPartDel('+n+','+i+')">✕</button></td></tr>'; }).join('')
-        :'<tr><td colspan="5" class="hint">'+(CPM==='furn'?'пусто — добавьте, что кладём в комплект: крепёж, ключи, пакетики':CPM==='box'?'пусто — добавьте, чем пакуем: коробка, плёнка, уголки, скотч':'состав пуст — добавьте части ниже'+(d.buyPrice?'':' или впишите цену покупки'))+'</td></tr>')
-      +'<tr><td><input id="cpa_n_'+c+'" list="cpPartList" placeholder="'+(CPM==='node'?'＋ что входит: материал, деталь или комплектующее':'＋ что входит: начните писать название материала')+'" style="width:100%;min-width:260px"></td>'
-      +'<td class="num"><input id="cpa_q_'+c+'" inputmode="decimal" placeholder="кол-во" style="width:80px;text-align:right" onkeydown="if(event.key===\'Enter\')cpPartAdd('+n+',\''+c+'\')"></td>'
-      +'<td colspan="3"><button class="gray sm" onclick="cpPartAdd('+n+',\''+c+'\')">Добавить</button></td></tr>'
-      +'</tbody></table></div>'
-      +(function(){ var ops=d.pack?(d.packOps||[]):cpOps(d.name), sum=ops.reduce(function(a,o){ return a+(Number(o.rate)||0); },0);
-        return '<div class="toolbar" style="margin-top:var(--s-2)"><b class="meta">Работа:</b> '
-          +(ops.length?ops.map(function(o){ return '<span class="pill">'+esc(o.op)+' '+cpNum(o.rate)+' ₽'+(d.pack?' <a href="#" title="убрать операцию из записи и из её товаров" onclick="cpPackOpDel('+n+','+jsq(o.op)+');return false">✕</a>':'')+'</span>'; }).join(' ')
-              +' <span class="meta">= '+cpNum(sum)+' ₽ на 1 '+(d.isTare?'тару':'шт')+(d.pack?(d.isTare?' · в наряды не встаёт, идёт в стоимость товара долей':' · стоят в составе товаров записи'):' · расценки правятся в «Операции (расценки)»')+'</span>'
-            :'<span class="meta">'+(CPM==='furn'?'нет — обычно это «Упаковка» (собрать пакетик)':CPM==='box'?(d.isTare?'нет — если тару собирают заранее, добавьте «Сборка коробки»':'нет — сборку вкладыша и другие операции добавьте здесь'):'нет — если его собирают или покрывают, добавьте операцию')+'</span>')
-          +'<span style="flex:1"></span><input id="cpo_n_'+c+'" list="opsCat" placeholder="'+(CPM==='node'?'＋ операция: сборка, лак…':'＋ операция')+'" style="width:220px">'
-          +'<input id="cpo_r_'+c+'" inputmode="decimal" placeholder="₽/шт" style="width:80px;text-align:right" onkeydown="if(event.key===\'Enter\')'+(d.pack?'cpPackOp':'cpOpAdd')+'('+n+',\''+c+'\')">'
-          +'<button class="gray sm" onclick="'+(d.pack?'cpPackOp':'cpOpAdd')+'('+n+',\''+c+'\')">Добавить</button></div>'; })()
-      +'<div class="toolbar" style="margin-top:var(--s-2)"><span class="meta">Покупаем готовым — цена за штуку:</span><input value="'+(d.buyPrice?String(d.buyPrice).replace('.',','):'')+'" inputmode="decimal" placeholder="₽/шт" style="width:90px;text-align:right" onchange="cpBuy('+n+',this.value,this)">'
-      +'<span class="meta">'+(d.parts.length&&d.buyPrice?'есть состав — считаем своё изготовление':'')+'</span></div></div>'; }).join('');
+  box.innerHTML=rows.map(function(d){ return d.pack?cpPackCard(d):cpNodeCard(d); }).join('');
 }
 function renderDetReg(){ if(!DR){ return; }
   var f=(el('detFilter')&&el('detFilter').value||'').toLowerCase();
