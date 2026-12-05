@@ -1087,30 +1087,114 @@ function bomRender(){
   mb.innerHTML=h;
   if(KITFOCUS>=0){ var kf=$('kit_n_'+KITFOCUS); if(kf){ kf.focus(); KITFOCUS=-1; } }
 }
-// Фурнитура и упаковка товара (владелец 04.12.2026): «Фурнитура …» и «Коробка …» из блока «Упаковка изделия» — записи реестров: что кладём и сколько (состав)
-// плюс работа (собрать комплект, собрать коробку). Запись — для модели товара или общая от оборудования; состав общий для всех товаров, где она стоит (compsave).
-var KITFOCUS=-1;
+// Упаковка «по вопросам» (владелец 05.12.2026). Прохаб спрашивает, как пакуется товар и его фурнитура, а ответы пишет в запись реестра
+// («Коробка …» / «Фурнитура …» — для модели или общая от оборудования): реестр — первоисточник. Операции записи сами встают в состав её товаров,
+// коробка без сборки и доля общей тары идут в стоимость. Что кладём в коробку и в комплект — состав записи (compsave), общий для её товаров.
+var KITFOCUS=-1, PKTARE=false, PKNOTE='';
+var PK_Q={ box:[['none','упаковка не нужна'],['box','каждый товар в свою коробку'],['tare','несколько товаров в общую тару'],['box_tare','в свою коробку, потом коробки в общую тару']],
+  furn:[['none','фурнитуры нет'],['bag','в зип-пакеты'],['box','в коробку']] };
+var PK_BOXOP='Сборка коробки';
+function kitPartsHtml(k,ki){ var box=k.packKind==='box';
+  return '<div class="tbl-wrap"><table class="tbl sm mob"><thead><tr><th>'+(box?'Чем пакуем':'Что кладём')+'</th><th class="num">Кол-во</th><th class="num">Цена</th><th class="num">Сумма, ₽</th><th></th></tr></thead><tbody>'
+    +(k.parts||[]).map(function(x,i){ return '<tr><td data-l="Что внутри">'+esc(x.name)+(x.gap?' <span class="warn">'+esc(x.gap)+'</span>':'')+'</td>'
+      +'<td data-l="Кол-во" class="num"><input value="'+String(x.qty).replace('.',',')+'" inputmode="decimal" style="width:80px;text-align:right" onchange="kitQty('+ki+','+i+',this.value)"> '+esc(x.unit)+'</td>'
+      +'<td data-l="Цена" class="num">'+(x.price?bomNum(x.price):'—')+'</td><td data-l="Сумма" class="num">'+(x.sum?bomNum(x.sum):'—')+'</td>'
+      +'<td class="num"><button class="btn sm" onclick="kitDel('+ki+','+i+')" title="убрать">✕</button></td></tr>'; }).join('')
+    +'<tr><td data-l="Добавить"><input id="kit_n_'+ki+'" list="kitMats" placeholder="'+(box?'＋ чем пакуем: коробка, плёнка, скотч…':'＋ что кладём: крепёж, ключи, пакетики…')+'" style="width:100%;min-width:240px"></td>'
+    +'<td class="num"><input id="kit_q_'+ki+'" inputmode="decimal" placeholder="кол-во" style="width:80px;text-align:right" onkeydown="if(event.key===\'Enter\')kitAdd('+ki+')"></td>'
+    +'<td colspan="3"><button class="btn sm pri" onclick="kitAdd('+ki+')">Добавить</button></td></tr>'
+    +'</tbody></table></div>';
+}
+function pkRec(kind){ var b=BOM[pkey(CARD)]; return b&&b.pack&&b.pack[kind]; }
+function pkSecHtml(b,kind){
+  var rec=b.pack[kind], box=kind==='box', mode=rec?rec.mode:'', n=rec?rec.products.length:0;
+  var h='<div class="toolbar" style="margin-top:var(--s-4)"><b>'+(box?'📦 Как пакуется товар?':'🔩 Как пакуется фурнитура?')+'</b>'
+    +'<span class="muted" style="font:var(--t-small)">'+(rec
+      ?'ответ хранится в записи «'+esc(rec.name)+'» — '+(rec.shared?'общая от оборудования «'+esc(rec.scopeEq)+'»':'для модели «'+esc(rec.scopeModel)+'»')+(n>1?' · действует на '+n+' товаров':'')
+      :'записи в реестре ещё нет — заведётся с первым ответом')+'</span>'
+    +(rec&&rec.shared&&n>1?'<div class="end"><button class="btn sm" onclick="pkOwn(\''+kind+'\')" title="у этой модели '+(box?'упаковка':'фурнитура')+' не такая, как у остальных моделей оборудования — завести ей свою запись">у этой модели по-другому</button></div>':'')
+    +'</div>'
+    +'<div class="chips" style="margin-top:var(--s-2)">'+PK_Q[kind].map(function(q){ return '<span class="chip'+(mode===q[0]?' on':'')+'" onclick="pkMode(\''+kind+'\',\''+q[0]+'\')">'+q[1]+'</span>'; }).join('')+'</div>';
+  if(!mode) h+='<div class="muted" style="font:var(--t-small);margin-top:var(--s-1)">ещё не отвечено'+(rec&&rec.ops.length?' — пока считаем как «'+(box?'каждый товар в свою коробку':'в зип-пакеты')+'»':'')+'</div>';
+  if(!rec||mode==='none') return h;
+  var ownBox=box?mode!=='tare':mode==='box';
+  var line=function(label,body){ return '<div class="row" style="gap:var(--s-2);align-items:center;flex-wrap:wrap;margin-top:var(--s-2)"><span style="min-width:190px">'+label+'</span>'+body+'</div>'; };
+  if(ownBox) h+=line('Коробку собираем заранее?',
+    '<label><input type="checkbox" '+(rec.assemble?'checked':'')+' onchange="pkAsm(\''+kind+'\',this.checked)"> да — операция «'+PK_BOXOP+'»</label>'
+    +'<input id="pk_asm_'+kind+'" value="'+(rec.assembleRate?String(rec.assembleRate).replace('.',','):'')+'" inputmode="decimal" placeholder="₽ за шт" style="width:84px;text-align:right" '+(rec.assemble?'onchange="pkAsm(\''+kind+'\',true)"':'')+'> ₽ за штуку'
+    +(rec.assemble?'':' <span class="muted" style="font:var(--t-small)">впишите расценку и поставьте галочку — операция встанет в товар сама</span>'));
+  if(box&&(mode==='tare'||mode==='box_tare')){
+    var tk=null; (b.kits||[]).forEach(function(k){ if(k.packKind==='tare') tk=k; });
+    h+=line('Общая тара',
+      '<select onchange="pkTare(this.value)"><option value="">— выберите —</option>'+(b.pack.tares||[]).map(function(t){ return '<option'+(t.name===rec.tare?' selected':'')+'>'+esc(t.name)+'</option>'; }).join('')+'<option value="+">＋ новая тара…</option></select>'
+      +'<span>в одной таре</span><input value="'+(rec.perTare?String(rec.perTare).replace('.',','):'')+'" inputmode="decimal" placeholder="шт" style="width:70px;text-align:right" onchange="pkPer(this.value)"> '+(mode==='tare'?'товаров':'коробок')
+      +(tk?(tk.cost!=null&&!tk.gap?' <span class="muted" style="font:var(--t-small)">тара '+bomNum(tk.cost)+' ₽ ÷ '+String(tk.perTare).replace('.',',')+' = <b>'+bomNum(tk.sum)+' ₽</b> на товар'+(tk.work?' · сборка тары '+bomNum(tk.work,4)+' ₽':'')+'</span>'
+          :' <span class="warn">'+esc(tk.gap||'тара не заполнена')+(tk.gap==='тара не заполнена'?' — что в неё входит и сколько стоит: «Операции» → «Упаковка»':'')+'</span>'):''));
+    if(PKTARE) h+='<div style="border:1px dashed var(--line2);border-radius:var(--r-ctl);padding:var(--s-2);margin-top:var(--s-2)"><div class="row" style="gap:var(--s-2);align-items:center;flex-wrap:wrap">'
+      +'<span>Новая тара</span><input id="pkTn" placeholder="как зовём: Б, средняя, орто…" style="min-width:200px" onkeydown="if(event.key===\'Enter\')pkTareNew()">'
+      +'<span>коробка из накладных</span><input id="pkTm" list="pkBoxMats" placeholder="материал — можно позже" style="min-width:240px">'
+      +'<button class="btn sm pri" onclick="pkTareNew()">Завести</button><button class="btn sm" onclick="PKTARE=false;bomRender()">Отмена</button></div>'
+      +'<div class="muted" style="font:var(--t-tiny);margin-top:var(--s-1)">скотч и прочие материалы тары, её сборка — в «Операции» → «Упаковка», у записи тары</div></div>';
+  }
+  var extra=[]; rec.ops.forEach(function(o,i){ if(!(ownBox&&pkey(o.op)===pkey(PK_BOXOP))) extra.push([o,i]); });
+  h+=line(box?'Ещё операции упаковки':'Операции фурнитуры',
+    (extra.length?extra.map(function(x){ return '<span class="pill">'+esc(x[0].op)+' '+bomNum(x[0].rate,4).replace(/,?0+$/,'')+' ₽ <a href="#" onclick="pkOpDel(\''+kind+'\','+x[1]+');return false" title="убрать операцию из записи и из её товаров" style="margin-left:4px">✕</a></span>'; }).join(' ')
+      :'<span class="muted">'+(box?'нет':'нет — обычно это «Упаковка» (собрать пакетик)')+'</span>')
+    +'<input id="pk_on_'+kind+'" list="pkOps" placeholder="＋ операция'+(box?': сборка вкладыша…':'')+'" style="width:210px">'
+    +'<input id="pk_or_'+kind+'" inputmode="decimal" placeholder="₽ за шт" style="width:84px;text-align:right" onkeydown="if(event.key===\'Enter\')pkOpAdd(\''+kind+'\')">'
+    +'<button class="btn sm" onclick="pkOpAdd(\''+kind+'\')">Добавить</button>');
+  var ki=-1; (b.kits||[]).forEach(function(k,i){ if(pkey(k.name)===pkey(rec.name)) ki=i; });
+  if(ki>=0&&(ownBox||!box||(b.kits[ki].parts||[]).length)){ var k=b.kits[ki];
+    h+='<div class="row" style="gap:var(--s-2);align-items:baseline;margin-top:var(--s-3)"><span>'+(box?'Что входит в коробку':'Что кладём в комплект')+'</span><span class="muted" style="font:var(--t-small)">на 1 товар'+(k.qty!==1?': '+String(k.qty).replace('.',',')+' шт':'')+'</span>'
+      +'<span style="flex:1"></span>'+(k.cost!=null?'<b>'+bomNum(k.sum)+' ₽</b>'+(k.gap?' <span class="warn">'+esc(k.gap)+'</span>':''):'<span class="warn">'+esc(k.gap)+'</span>')+'</div>'+kitPartsHtml(k,ki);
+  }
+  return h;
+}
 function kitsHtml(b){
-  var kits=b.kits||[]; if(!kits.length) return '';
-  var h='<div class="card"><div class="toolbar"><b>Фурнитура и упаковка</b><span class="muted" style="font:var(--t-small)">что кладём в товар и чем пакуем — сколько на 1 штуку; сборка комплекта и коробки — их работа. Сами записи — в «Операции» → «Фурнитура», «Упаковка»</span></div>'
-    +'<datalist id="kitMats">'+(b.matList||[]).map(function(m){ return '<option value="'+esc(m.name)+'">'+esc((m.role||'')+' · '+(m.unit||'')+(m.price?' · '+String(m.price).replace('.',',')+' ₽':' · без цены'))+'</option>'; }).join('')+'</datalist>';
-  kits.forEach(function(k,ki){ var box=k.packKind==='box';
-    h+='<div class="toolbar" style="margin-top:var(--s-3)"><b>'+(box?'📦 ':'🔩 ')+esc(k.name)+'</b>'
-      +'<span class="muted" style="font:var(--t-small)">'+(k.qty!==1?'на товар: '+String(k.qty).replace('.',',')+' шт · ':'')
-        +(k.shared?'общая от оборудования'+(k.scopeEq?' «'+esc(k.scopeEq)+'»':''):'для модели «'+esc(k.scopeModel)+'»')+' · '+(box?'сборка коробки':'сборка комплекта')+': '+(k.work?bomNum(k.work)+' ₽':'расценки нет')+'</span>'
-      +'<div class="end">'+(k.cost!=null?'<b>'+bomNum(k.sum)+' ₽</b>'+(k.gap?' <span class="warn">'+esc(k.gap)+'</span>':''):'<span class="warn">'+esc(k.gap)+'</span>')+'</div></div>'
-      +'<div class="tbl-wrap"><table class="tbl sm mob"><thead><tr><th>Что внутри</th><th class="num">Кол-во</th><th class="num">Цена</th><th class="num">Сумма, ₽</th><th></th></tr></thead><tbody>'
-      +(k.parts||[]).map(function(x,i){ return '<tr><td data-l="Что внутри">'+esc(x.name)+(x.gap?' <span class="warn">'+esc(x.gap)+'</span>':'')+'</td>'
-        +'<td data-l="Кол-во" class="num"><input value="'+String(x.qty).replace('.',',')+'" inputmode="decimal" style="width:80px;text-align:right" onchange="kitQty('+ki+','+i+',this.value)"> '+esc(x.unit)+'</td>'
-        +'<td data-l="Цена" class="num">'+(x.price?bomNum(x.price):'—')+'</td><td data-l="Сумма" class="num">'+(x.sum?bomNum(x.sum):'—')+'</td>'
-        +'<td class="num"><button class="btn sm" onclick="kitDel('+ki+','+i+')" title="убрать">✕</button></td></tr>'; }).join('')
-      +'<tr><td data-l="Добавить"><input id="kit_n_'+ki+'" list="kitMats" placeholder="'+(box?'＋ чем пакуем: коробка, плёнка, скотч…':'＋ что кладём: крепёж, ключи, пакетики…')+'" style="width:100%;min-width:240px"></td>'
-      +'<td class="num"><input id="kit_q_'+ki+'" inputmode="decimal" placeholder="кол-во" style="width:80px;text-align:right" onkeydown="if(event.key===\'Enter\')kitAdd('+ki+')"></td>'
-      +'<td colspan="3"><button class="btn sm pri" onclick="kitAdd('+ki+')">Добавить</button></td></tr>'
-      +'</tbody></table></div>';
-  });
+  if(!b.pack) return '';
+  var kits=b.kits||[], mat=0, work=0, gap=false;
+  kits.forEach(function(k){ if(k.sum!=null) mat+=k.sum; if(k.cost==null||k.gap) gap=true; work+=Number(k.work)||0; });
+  var h='<div class="card"><div class="toolbar"><b>Упаковка и фурнитура</b><span class="muted" style="font:var(--t-small)">ответьте на вопросы — Прохаб сам поставит операции в товар и посчитает стоимость</span>'
+    +'<div class="end"><span class="muted" style="font:var(--t-small)">на 1 шт: материал</span> <b>'+(gap?'от ':'')+bomNum(mat)+' ₽</b> <span class="muted" style="font:var(--t-small)">· работа</span> <b>'+bomNum(work)+' ₽</b></div></div>'
+    +'<div class="note hint"><div>Ответы хранятся не в товаре, а в записи реестра («Операции» → «Упаковка», «Фурнитура»): запись бывает своя у модели или общая от оборудования. Поменяли ответ здесь или в реестре — поменялось у всех товаров этой записи. «Собираем заранее» ставит операцию «'+PK_BOXOP+'» само; сборку вкладыша и другие операции добавьте строкой ниже. Общая тара считается в стоимость долей: тара ÷ сколько в неё входит.</div></div>'
+    +'<datalist id="kitMats">'+(b.matList||[]).map(function(m){ return '<option value="'+esc(m.name)+'">'+esc((m.role||'')+' · '+(m.unit||'')+(m.price?' · '+String(m.price).replace('.',',')+' ₽':' · без цены'))+'</option>'; }).join('')+'</datalist>'
+    +'<datalist id="pkBoxMats">'+(b.matList||[]).filter(function(m){ return m.role==='упаковка'; }).map(function(m){ return '<option value="'+esc(m.name)+'">'+(m.price?String(m.price).replace('.',',')+' ₽':'без цены')+'</option>'; }).join('')+'</datalist>'
+    +'<datalist id="pkOps">'+(b.pack.opList||[]).map(function(o){ return '<option value="'+esc(o)+'">'; }).join('')+'</datalist>'
+    +'<div class="msg'+(PKNOTE?' ok':'')+'" id="pkMsg">'+PKNOTE+'</div>'
+    +pkSecHtml(b,'box')+pkSecHtml(b,'furn');
+  // строки «Фурнитура …» / «Коробка …», которые стоят в составе мимо записи товара (старые названия) — показываем как есть
+  kits.forEach(function(k,ki){ if(k.packKind==='tare') return; var mine=false; ['box','furn'].forEach(function(x){ var r=b.pack[x]; if(r&&pkey(r.name)===pkey(k.name)) mine=true; }); if(mine) return;
+    h+='<div class="toolbar" style="margin-top:var(--s-4)"><b>'+(k.packKind==='box'?'📦 ':'🔩 ')+esc(k.name)+'</b><span class="muted" style="font:var(--t-small)">стоит в составе товара, но это не запись его модели — наведите порядок: «Операции» → «Дубли» → «📦 Проверить упаковку»</span>'
+      +'<div class="end">'+(k.cost!=null?'<b>'+bomNum(k.sum)+' ₽</b>':'<span class="warn">'+esc(k.gap)+'</span>')+'</div></div>'+kitPartsHtml(k,ki); });
   return h+'<div class="msg" id="kitMsg"></div></div>';
 }
+function pkMsg(t,ok){ var m=$('pkMsg'); if(m){ m.className='msg '+(ok?'ok':'err'); m.innerHTML=t; } }
+function pkBusy(){ if(!DIRTY) return false; pkMsg('Выше есть несохранённые правки состава — сначала «Сохранить состав» или «Отмена».'); return true; }
+// после записи: сказать, что и где изменилось, и перечитать состав с ценой — операции упаковки в составе ставит реестр
+function pkDone(r){
+  if(!r||!r.ok){ bomRender(); pkMsg(esc((r&&r.error)||'не сохранилось')); return; }
+  var p=prodBy(CARD), ch=r.changed||[], bad=r.failed||[];
+  PKNOTE='✓ записано в «'+esc(r.record||'')+'»'+(ch.length?' · состав обновлён у товаров: '+esc(ch.slice(0,8).join(', '))+(ch.length>8?' и ещё '+(ch.length-8):''):'')
+    +(bad.length?' · <span class="warn">не обновился: '+esc(bad.map(function(x){ return x.sku+' — '+x.error; }).join('; '))+'</span>':'');
+  DIRTY=false; EMODE=false; if(p){ delete COMP[pkey(p.sku)]; delete EDC[pkey(p.sku)]; } BOM={};
+  compRender(); bomRender();
+}
+function pkSend(q){ if(pkBusy()) return; PKNOTE=''; pkMsg('⏳ записываю…',1);
+  apiPost(q).then(pkDone).catch(function(e){ bomRender(); pkMsg(esc(e.message||e)); }); }
+function pkSave(kind,data){ var p=prodBy(CARD); if(!p) return; pkSend({vapi:'kitask',art:p.sku,kind:kind,data:JSON.stringify(data)}); }
+function pkMode(kind,m){ var rec=pkRec(kind); if(rec&&rec.mode===m) return; pkSave(kind,{mode:m}); }
+function pkAsm(kind,on){ var r=$('pk_asm_'+kind); pkSave(kind,{assemble:!!on,assembleRate:r?r.value:''}); }
+function pkTare(v){ if(v==='+'){ PKTARE=true; bomRender(); var e=$('pkTn'); if(e) e.focus(); return; } pkSave('box',{tare:v}); }
+function pkPer(v){ pkSave('box',{perTare:v}); }
+function pkOwn(kind){ pkSave(kind,{own:true}); }
+function pkTareNew(){ if(pkBusy()) return; var n=($('pkTn').value||'').trim(), m=($('pkTm').value||'').trim();
+  if(!n){ pkMsg('впишите, как зовём тару'); return; }
+  apiPost({vapi:'kittare',name:n,material:m}).then(function(r){ if(!r||!r.ok){ pkMsg(esc((r&&r.error)||'тара не завелась')); return; } PKTARE=false; pkSave('box',{tare:r.name}); })
+    .catch(function(e){ pkMsg(esc(e.message||e)); }); }
+function pkOpAdd(kind){ var rec=pkRec(kind); if(!rec) return; var op=($('pk_on_'+kind).value||'').trim(), rate=$('pk_or_'+kind).value;
+  if(!op){ pkMsg('выберите операцию из списка'); return; }
+  pkSend({vapi:'kitop',detail:rec.name,op:op,rate:rate}); }
+function pkOpDel(kind,i){ var rec=pkRec(kind), o=rec&&rec.ops[i]; if(!o) return; pkSend({vapi:'kitop',detail:rec.name,op:o.op,del:'1'}); }
 function kitOf(ki){ var b=BOM[pkey(CARD)]; return b&&b.kits&&b.kits[ki]; }
 function kitParts(k){ return (k.parts||[]).map(function(x){ return x.type==='material'?{material:x.name,qty:x.qty}:{detail:x.name,qty:x.qty}; }); }
 function kitPut(ki,parts){ var k=kitOf(ki); if(!k) return;
@@ -1378,7 +1462,7 @@ function rub(x){ return (Number(x)||0).toLocaleString('ru-RU',{minimumFractionDi
 function packBlockHtml(){
   var h='<div class="pblk" style="margin:var(--s-2) 0">'
     +'<b style="font:var(--t-small);font-weight:600">📦 Товар целиком: сборка и упаковка</b>'
-    +'<div class="muted" style="font:var(--t-small);margin:var(--s-1) 0 var(--s-1)">Ставка — рубли за одну штуку. Изменённая здесь ставка при «💾 Сохранить состав» запишется в товар и в справочник расценок.</div>';
+    +'<div class="muted" style="font:var(--t-small);margin:var(--s-1) 0 var(--s-1)">Ставка — рубли за одну штуку. Изменённая здесь ставка при «💾 Сохранить состав» запишется в товар и в справочник расценок. Операции фурнитуры и коробки ставит реестр — по ответам в блоке «Упаковка и фурнитура» ниже.</div>';
   PACK_KINDS.forEach(function(kind){
     // все строки этого вида (22.10.2026: показывали только первую — вторая «Фурнитура…»/«Коробка…» пропадала из редактора, её нельзя было ни править, ни удалить)
     var all=[]; EM.forEach(function(d,i){ if(packKindOf(d.detail,d.level)===kind) all.push(i); });
@@ -1387,9 +1471,10 @@ function packBlockHtml(){
     h+='<div class="row prow"><b style="width:130px">'+(k?'':PACK_TITLES[kind])+'</b>';
     if(di<0){
       if(PACKFORM&&PACKFORM.kind===kind){ h+='</div>'+packFormHtml(); return; }
-      h+='<span style="flex:1;'+(kind==='product'?'color:var(--amber)':'color:var(--muted)')+'">'
-        +(kind==='product'?'⚠ не заведена':'нет в составе')+'</span>'
-        +'<button class="btn sm'+(kind==='product'?' pri':'')+'" onclick="packAdd(\''+kind+'\')">＋ добавить</button></div>';
+      // фурнитуру и коробку в состав ставит реестр — по ответам в блоке «Упаковка и фурнитура» ниже
+      h+=kind==='product'
+        ?'<span style="flex:1;color:var(--amber)">⚠ не заведена</span><button class="btn sm pri" onclick="packAdd(\'product\')">＋ добавить</button></div>'
+        :'<span style="flex:1;color:var(--muted)">операций нет — ответьте на вопросы в блоке «Упаковка и фурнитура» ниже</span></div>';
       return;
     }
     var d=EM[di];
@@ -1403,7 +1488,7 @@ function packBlockHtml(){
     });
     h+=(kind==='product'
         ?'<button class="btn sm" onclick="emUnsetProd('+di+')" title="это не товар целиком — вернуть строку в обычные детали">снять пометку</button>'
-        :'<button class="btn sm danger" onclick="emDel('+di+')" title="убрать из состава">✕</button>')
+        :'<span class="muted" style="font:var(--t-tiny)" title="строку ставит реестр: меняется ответами в блоке «Упаковка и фурнитура» ниже">из реестра</span>')
       +'</div>';
     if(multi) h+=prodOpsHtml(d,di);
     });
