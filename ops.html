@@ -10,6 +10,9 @@
 <style>
   /* в подписи живёт #pushmsg — загрузка и ошибки: во встраивании вводный текст скрыт,
      но блок появляется, пока в #pushmsg есть сообщение */
+  /* вдвоём на экране: кто ещё здесь и чьи правки подгружены — плашка в углу, верх экрана не занимает */
+  #liveNote{ position:fixed; right:var(--s-4); bottom:var(--s-4); z-index:20; max-width:min(520px,calc(100vw - 2*var(--s-4))); background:var(--card); border:1px solid var(--line2); border-radius:var(--r-ctl); padding:var(--s-2) var(--s-3); font:var(--t-small); color:var(--muted); }
+  #liveNote:empty{ display:none; }
   html.emb body>#pageSub{ display:none; }
   html.emb body>#pageSub:has(#pushmsg:not(:empty)){ display:block; }
   #pane_cost>.toolbar{ align-items:flex-end; }
@@ -293,6 +296,7 @@
   <div id="dupBox"></div>
 </div>
 
+<div id="liveNote"></div>
 <!-- общий диалог вместо alert/confirm (в Telegram на части телефонов они не показываются) -->
 <div class="scrim" id="dlg" style="display:none"><div class="modal dlg md">
   <h3 id="dlgT"></h3><div id="dlgB"></div>
@@ -386,7 +390,11 @@ applyMode();
 
 function load(){ pmsg('загрузка…'); api({vapi:'elemdata'}).then(function(d){
   if(!d||!d.ok){ pmsg('ошибка загрузки: '+((d&&d.error)||''),true); return; }
-  DATA=d; pmsg('');
+  pmsg(''); applyData(d); if(curTab==='detreg'||isCp()) drLoad();
+  applyOpsFocus();
+}).catch(function(e){ pmsg('сбой: '+errOf(e),true); }); }
+function applyData(d){
+  DATA=d; var izWas=el('izdSel').value;
   HR=d.hourRate||15; el('hourRate').textContent=HR;
   fillSel('e_stage', d.lists.stages); fillSel('e_coat', d.lists.coats); fillSel('e_paintat', d.lists.paintAt);
   fillSel('m_role', d.lists.roles);
@@ -399,9 +407,9 @@ function load(){ pmsg('загрузка…'); api({vapi:'elemdata'}).then(functi
   el('detNames').innerHTML = (d.detailsCatalog||[]).map(function(x){return opt(x.name);}).join('');
   var izd = d.elements.filter(function(e){return e.stage==='изделие';});
   el('izdSel').innerHTML = izd.length ? izd.map(function(e){ return '<option value="'+esc(e.code)+'">'+esc(e.name||e.code)+'</option>'; }).join('') : '<option value="">— нет изделий —</option>';
-  renderElems(); renderMats(); renderOps(); if(curTab==='detreg'||isCp()) drLoad(); renderOpReg();
-  applyOpsFocus();
-}).catch(function(e){ pmsg('сбой: '+errOf(e),true); }); }
+  if(izWas) el('izdSel').value=izWas;
+  renderElems(); renderMats(); renderOps(); renderOpReg();
+}
 
 // фокус из «Статистики»: ?focus= — подставить оборудование/деталь в фильтр операций и прокрутить
 function applyOpsFocus(){
@@ -785,9 +793,10 @@ function saveNameGo(kind,oldN,newN){
 // ── Реестр деталей с «из чего» (04.12.2026, «Состав изделий» шаг 1): откуда берётся деталь, материал, штук из листа, размеры, материал на штуку.
 // Данные — detreg (свой запрос вкладки); правка поля сохраняется сразу (detsrcsave), стоимость и счётчики обновляются без перерисовки таблицы — фокус не теряется.
 var DR=null, DRF='';
-function drLoad(){ api({vapi:'detreg'}).then(function(r){ if(!r||!r.ok){ setMsg('detRegMsg',false,(r&&r.error)||'реестр не загрузился'); return; } DR=r;
+function drLoad(){ api({vapi:'detreg'}).then(function(r){ if(!r||!r.ok){ setMsg('detRegMsg',false,(r&&r.error)||'реестр не загрузился'); return; } drApply(r); }); }
+function drApply(r){ DR=r;
   el('drMats').innerHTML=(r.materials||[]).map(function(m){ return '<option value="'+esc(m.name)+'">'+esc((m.unit||'')+(m.price?' · '+String(m.price).replace('.',',')+' ₽':' · без цены'))+'</option>'; }).join('');
-  renderDetReg(); cpRender(); }); }
+  renderDetReg(); cpRender(); }
 function drRow(name){ return ((DR&&DR.rows)||[]).filter(function(x){ return x.name===name; })[0]; }
 function drCostHtml(d){ return d.cost==null?'<span class="warn" title="'+esc(d.gap)+'">'+esc(d.gap)+'</span>':'<b>'+String(Number(d.cost).toFixed(2)).replace('.',',')+'</b>'; }
 function drChips(){ var c=DR.counts||{}, o=[['','все '+c.all],['open','в открытых заказах '+c.open],['gap','не заполнено '+c.openGap],['arch','архив '+(c.arch||0)]];
@@ -943,7 +952,8 @@ function cpScope(name, cb){ var d=drRow(name); if(!d) return;
     +'<select id="cpScopeM" style="width:100%">'+ms.map(function(m){ return '<option'+(name.toLowerCase().indexOf(m.mod.toLowerCase())>=0?' selected':'')+'>'+esc(m.mod)+'</option>'; }).join('')+'</select>',
     function(){ cpScopeSend(name,false,el('cpScopeM').value); }, 'Оставить за моделью'); }
 function cpCall(name, data, okText){
-  apiPost({vapi:'compsave', name:name, data:JSON.stringify(data)}).then(function(r){
+  apiPost({vapi:'compsave', name:name, data:JSON.stringify(data), rev:(DR&&DR.rev)||''}).then(function(r){
+    if(r&&r.stale){ setMsg('cpMsg',false,r.error+' Экран обновлён — повторите правку.'); drLoad(); return; }
     if(!r||!r.ok){ setMsg('cpMsg',false,(r&&r.error)||'не сохранилось'); return; }
     setMsg('cpMsg',true,okText||('✓ '+name)); drLoad(); });
 }
@@ -1616,6 +1626,60 @@ function dupApply(){
   }).catch(function(e){ refused('dupmsg',{error:errOf(e)}); });
 }
 
+// ── вдвоём на экране (владелец 06.12.2026: «сделай живое обновление и на экране "Операции"») ──
+// Раз в 3 с спрашиваем сервер «что изменили другие» (catrev). Есть чужая правка — данные перечитываются за кадром и экран
+// перерисовывается на месте (прокрутка та же). Пока человек что-то вводит или у него открыта правка — экран не трогаем:
+// показываем «есть правки…» и применяем, когда он закончит (или по кнопке «показать сейчас»).
+var LIVE={rev:0,busy:false,pend:'',at:0,here:[],note:''};
+function liveBusy(){
+  if(EDIT||EDNAME||EDCODE||NEWDET||DUPP) return true;
+  if(el('dlg').style.display!=='none') return true;
+  if(['elemForm','addDetBox'].some(function(id){ var x=el(id); return x&&x.className.indexOf('hide')<0; })) return true;
+  var a=document.activeElement, t=a&&a.tagName, flt=/Filter$/;
+  if((t==='INPUT'||t==='TEXTAREA'||t==='SELECT')&&a.type!=='checkbox'&&!flt.test(a.id||'')) return true;
+  // вписано в поле, но ещё не сохранено
+  var ins=document.querySelectorAll('input[type=text],input:not([type]),input[inputmode],textarea');
+  for(var i=0;i<ins.length;i++){ var x=ins[i]; if(x.offsetParent&&!flt.test(x.id||'')&&x.value!==x.defaultValue) return true; }
+  return false;
+}
+function liveDraw(){ var b=el('liveNote'); if(!b) return;
+  b.innerHTML=(LIVE.here.length?'<span title="открыли этот же экран">👥 '+esc(LIVE.here.join(', '))+' тоже здесь</span> · ':'')
+    +(LIVE.pend?'<span class="warn">есть правки: '+esc(LIVE.pend)+' — покажу, когда закончите ввод</span> <button class="sec sm" onclick="liveApply(1)">показать сейчас</button>':esc(LIVE.note)); }
+function liveApply(force){
+  if(!LIVE.pend||LIVE.busy||!DATA) return;
+  if(!force&&liveBusy()){ liveDraw(); return; }
+  LIVE.busy=true; var who=LIVE.pend;
+  Promise.all([api({vapi:'elemdata'}), DR?api({vapi:'detreg'}):null]).then(function(rs){
+    LIVE.busy=false;
+    if(!rs[0]||!rs[0].ok) return;
+    // начал вводить, пока грузилось — подождём
+    if(!force&&liveBusy()){ liveDraw(); return; }
+    var y=window.scrollY;
+    if(force){ EDIT=''; EDNAME=''; EDCODE=''; NEWDET=''; }
+    LIVE.pend=''; LIVE.at=Date.now(); LIVE.note='обновлено: '+who;
+    applyData(rs[0]); if(rs[1]&&rs[1].ok) drApply(rs[1]);
+    window.scrollTo(0,y); liveDraw();
+    // заметка сама уходит — плашка в углу не висит весь день
+    var at=LIVE.at; setTimeout(function(){ if(LIVE.at===at&&!LIVE.pend){ LIVE.note=''; liveDraw(); } },20000);
+  }).catch(function(){ LIVE.busy=false; });
+}
+function livePoll(){
+  if(!PROHUB||document.hidden||!window.innerWidth) return;
+  if(!DATA&&LIVE.rev) return;
+  api({vapi:'catrev',since:LIVE.rev||'',card:'ops:'+MODE}).then(function(r){
+    if(!r||!r.ok) return;
+    var first=!LIVE.rev, ch=r.changes||[], h=r.here||[];
+    LIVE.rev=r.rev;
+    if(h.join('|')!==LIVE.here.join('|')){ LIVE.here=h; liveDraw(); }
+    if(!first&&ch.length){ LIVE.pend=ch[0].by+', '+ch[0].at; }
+    // не чаще раза в 10 с: данные экрана тяжёлые
+    if(LIVE.pend&&Date.now()-LIVE.at>10000) liveApply();
+  }).catch(function(){});
+}
+document.addEventListener('focusout',function(){ if(LIVE.pend) setTimeout(liveApply,300); });
+setInterval(livePoll,3000);
+// номер журнала берём ДО чтения данных: правка, пришедшая во время загрузки, покажется следующим опросом
+livePoll();
 load();
 
 // авто-обновление: оболочка шлёт «refresh» при возврате на раздел — перечитываем данные без перезагрузки страницы
