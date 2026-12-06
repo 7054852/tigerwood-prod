@@ -73,6 +73,9 @@
   .drow{ padding:var(--s-2) 0; border-top:1px solid var(--line); cursor:pointer; }
   .drow:hover{ background:var(--accent-bg); }
   .drow.open, .drow.open:hover{ background:var(--bg); }
+  /* место, на которое привела ссылка «показать» из списка незаполненного */
+  .gapflash{ outline:2px solid var(--amber); outline-offset:2px; }
+  .gapln{ margin-top:var(--s-1); }
   .dgap{ color:var(--amber); cursor:pointer; text-decoration:underline dotted; text-underline-offset:3px; }
   .dform label.need{ color:var(--amber); } .dform label.need input{ border-color:var(--amber); }
   .dhead .num, .drow .num{ text-align:right; }
@@ -1139,7 +1142,7 @@ function bomRender(){
     +tile('Работа по расценкам',bomNum(t.labor)+' ₽', b.productWork?'в т. ч. упаковка и сборка '+bomNum(b.productWork):'')
     +tile('Итого',(t.exact?'':'от ')+bomNum(t.total)+' ₽', ci.price?'цена '+bomNum(ci.price,0)+' ₽':'')
     +'</div>';
-  if(!t.exact) h+='<div class="note warn"><div>Итог неполный: у '+t.gaps+' строк не хватает данных — они в сумму не вошли. Заполните подсвеченное ниже.</div></div>';
+  h+=gapHtml(b,'Итог неполный — в сумму не вошло:');
   if(DIRTY) h+='<div class="muted" style="font:var(--t-small);margin-top:var(--s-1)">Итог — по сохранённому составу; обновится после «Сохранить состав».</div>';
   box.innerHTML=h+'</div>';
   var mb=$('bomMatSec'); if(!mb) return;
@@ -1169,6 +1172,28 @@ function bomRender(){
   if(KITFOCUS>=0){ var kf=$('kit_n_'+KITFOCUS); if(kf){ try{ kf.focus({preventScroll:true}); }catch(e){} KITFOCUS=-1; } }
   saveBarDraw();
 }
+// «Не заполнено» — поимённо и со ссылкой на место (владелец 06.12.2026: «пишет, что 2 строки подсвечено, — а я ничего не вижу»):
+// пробел может сидеть в свёрнутом блоке или на другой вкладке, поэтому каждую строку называем и ведём к ней по «показать».
+function noDimSet(b){ var o={}; ((b&&b.coat)||[]).forEach(function(c){ (c.noDims||[]).forEach(function(n){ o[pkey(n)]=1; }); }); return o; }
+function gapList(b){ var l=[], go=function(f,a){ return f+'(\''+jsq(a)+'\')'; };
+  (b.details||[]).forEach(function(d){ if(d.gap||d.cost==null) l.push({t:esc(d.name)+' — '+esc(d.gap||'стоимость не посчитана'), go:go('gapDet',d.name)}); });
+  (b.components||[]).forEach(function(c){ if(c.gap||c.cost==null) l.push({t:esc(c.name)+' — '+esc(c.gap||'нет цены'), go:go('gapAt','bomMatSec')}); });
+  (b.kits||[]).forEach(function(k){ if(k.gap||k.cost==null) l.push({t:esc(k.name)+' — '+esc(k.gap||'не заполнено'), go:go('gapKit',k.packKind==='furn'?'furn':'box')}); });
+  (b.materials||[]).forEach(function(m){ if(!(m.price>0)) l.push({t:esc(m.name)+' — нет цены', go:go('gapAt','bomMatSec')}); });
+  (b.coat||[]).forEach(function(c){ if(!c.gap) return;
+    if((c.noDims||[]).length) l.push({t:esc(c.title)+' — нет размеров у деталей: '+c.noDims.map(function(n){ return '<a href="#" onclick="'+go('gapDet',n)+';return false">'+esc(n)+'</a>'; }).join(', '), go:''});
+    else l.push({t:esc(c.title)+' — '+esc(c.gap), go:'gapCoat()'}); });
+  return l; }
+function gapHtml(b,lead){ var t=b.totals; if(t.exact) return '';
+  var l=gapList(b);
+  if(!l.length) return '<div class="note warn"><div>'+lead+' строк без данных — '+t.gaps+'.</div></div>';
+  return '<div class="note warn"><div>'+lead+l.map(function(x){ return '<div class="gapln">• '+x.t+(x.go?' <a href="#" onclick="'+x.go+';return false">показать →</a>':'')+'</div>'; }).join('')+'</div></div>'; }
+function gapFlash(e){ if(!e) return; if(e.scrollIntoView) e.scrollIntoView({block:'center'}); e.classList.add('gapflash'); setTimeout(function(){ e.classList.remove('gapflash'); },3000); }
+function gapAt(id){ if(CTAB!=='comp') cardTab('comp'); gapFlash($(id)); }
+function gapKit(kind){ if(CTAB!=='comp') cardTab('comp'); PKOPEN[kind]=true; bomRender(); gapFlash($('pk_'+kind)); }
+function gapCoat(){ if(CTAB!=='mats') cardTab('mats'); MATOPEN.coat=true; matsRender(BOM[pkey(CARD)]); gapFlash($('coatSec')); }
+function gapDet(name){ if(CTAB!=='comp') cardTab('comp'); if(!EMODE) return; var di=-1; EM.forEach(function(d,i){ if(pkey(d.detail)===pkey(name)) di=i; }); if(di<0) return;
+  DOPEN[pkey(name)]=true; compRender(); var pn=$('dp_'+di), e=pn&&pn.querySelector('label.need input'); gapFlash(pn); if(e){ try{ e.focus({preventScroll:true}); }catch(x){} } }
 // Вкладка «Материалы» (владелец 05.12.2026): один материал — одна строка, сколько уходит на штуку товара по всем деталям,
 // комплектующим, упаковке и покрытию. Нажатие на строку — куда он уходит. Покрытие считается само: площадь деталей × расход на м².
 var MATOPEN={};
@@ -1180,7 +1205,7 @@ function matsRender(b){
   if(!b.ok){ box.innerHTML='<div class="card"><div class="empty">'+esc(b.error)+'</div></div>'; return; }
   var t=b.totals, rows=b.matSum||[], KIND={buy:'покупное',service:'услуга'};
   var h='<div class="card"><div class="toolbar"><b>Материалы на 1 штуку</b><div class="end"><b>'+(t.exact?'':'от ')+bomNum(t.mat)+' ₽</b></div></div>';
-  if(!t.exact) h+='<div class="note warn"><div>Не заполнено строк: '+t.gaps+' — в список они не вошли. <a href="#" onclick="cardTab(\'comp\');return false">Открыть состав</a></div></div>';
+  h+=gapHtml(b,'В список не вошло:');
   if(!rows.length) h+='<div class="empty">Пока пусто: у деталей не указан материал.</div>';
   else h+='<div class="tbl-wrap"><table class="tbl sm mob"><thead><tr><th>Материал</th><th class="num">Нужно</th><th class="num">Цена</th><th class="num">Сумма, ₽</th></tr></thead><tbody>'
     +rows.map(function(m,i){ var open=MATOPEN[m.kind+'|'+m.name];
@@ -1194,7 +1219,7 @@ function matsRender(b){
   if(coat.length){
     var bad=coat.filter(function(c){ return c.gap; }).length;
     var opts=function(cur){ return '<option value="">— выберите —</option>'+(b.coatMats||[]).map(function(m){ return '<option'+(m.name===cur?' selected':'')+'>'+esc(m.name)+'</option>'; }).join(''); };
-    h+='<details class="dsum"'+(bad?' open':(MATOPEN.coat?' open':'')+' ontoggle="MATOPEN.coat=this.open"')+'><summary>Покрытие: '
+    h+='<details class="dsum" id="coatSec"'+(bad?' open':(MATOPEN.coat?' open':'')+' ontoggle="MATOPEN.coat=this.open"')+'><summary>Покрытие: '
       +coat.map(function(c){ return esc(c.title.toLowerCase())+' '+(c.area?bomNum(c.area)+' м²':'—'); }).join(' · ')+(bad?' · <span class="warn">не заполнено</span>':'')+'</summary>'
       +coat.map(function(c,i){
         return '<div class="row" style="gap:var(--s-2);align-items:center;flex-wrap:wrap;margin-top:var(--s-2)"><span style="min-width:110px">'+esc(c.title)+'</span>'
@@ -1237,7 +1262,7 @@ function pkCardHtml(b,kind){
     if(k.packKind!=='tare'&&!(rec&&pkey(rec.name)===pkey(k.name))) alien.push(ki); });
   var pr=box?b.pack.prod:null; if(pr) work+=Number(pr.rate)||0;
   var reg=box?'Упаковка':'Фурнитура';
-  var h='<div class="card"><div class="toolbar"><b>'+(box?'📦 Упаковка':'🔩 Фурнитура')+'</b>'
+  var h='<div class="card" id="pk_'+kind+'"><div class="toolbar"><b>'+(box?'📦 Упаковка':'🔩 Фурнитура')+'</b>'
     +(rec?'<span class="muted" style="font:var(--t-small)" title="запись реестра «'+reg+'»: '+esc(rec.name)+'">'+(rec.shared?'общая для «'+esc(rec.scopeEq)+'»'+(n>1?' · товаров: '+n:''):'своя у модели')+'</span>':'')
     +(rec&&rec.shared&&n>1?'<button class="btn sm" onclick="pkOwn(\''+kind+'\')" title="у этой модели '+(box?'упаковка':'фурнитура')+' не такая, как у остальных моделей оборудования — завести ей свою запись">у этой модели по-другому</button>':'')
     +'<div class="end"><span class="muted" style="font:var(--t-small)">материал</span> <b>'+(gap&&!mat?'—':(gap?'от ':'')+bomNum(mat)+' ₽')+'</b> <span class="muted" style="font:var(--t-small)">· работа</span> <b>'+bomNum(work)+' ₽</b></div></div>'
@@ -1754,7 +1779,7 @@ function editHtml(){
     +'</div></div>'
     +'<div id="edWarn">'+(EDWARNS&&EDWARNS.length?warnHtml(EDWARNS):'')+'</div>'
     +'<div class="dlist"><div class="dhead"><span></span><span>Деталь · нажмите — из чего она и её операции</span><span class="num">Шт</span><span class="dx">Из чего</span><span class="num dx">Норма</span><span class="num dx">Материал, ₽</span><span class="num">Работа, ₽</span><span></span></div>';
-  var shown=0;
+  var shown=0, nodim=noDimSet(b0);
   EM.forEach(function(d,di){
     // фурнитура, коробка и сам товар («изделие») — не детали: они в блоке «Товар целиком» ниже, без «из чего» (владелец 05.12.2026)
     var pk=packKindOf(d.detail,d.level);
@@ -1763,7 +1788,8 @@ function editHtml(){
     var b=bomDetOf(d.detail), open=!!DOPEN[pkey(d.detail)], q=Number(d.qty)||0, nOn=d.ops.filter(function(o){ return o.on; }).length;
     var comp=b&&(b.kind==='component'||(b.parts&&b.parts.length));
     var buy=b&&b.source==='buy', dim=b?(b.D?('⌀ '+b.D+' × '+b.L):(b.L?(b.L+' × '+b.B+(b.h?' × '+b.h:'')):'')):'';
-    var from=!b?'<span class="muted">…</span>':b.isNew?'<span class="muted">новая деталь</span>':(b.gap?'<a class="dgap" onclick="emNeed('+di+')" title="нажмите — откроется деталь, заполните подсвеченное поле">'+esc(b.gap)+'</a>':(comp&&b.parts.length?'комплектующее · частей: '+b.parts.length:(buy?'покупная':esc(b.material))));
+    var from=!b?'<span class="muted">…</span>':b.isNew?'<span class="muted">новая деталь</span>':(b.gap?'<a class="dgap" onclick="emNeed('+di+')" title="нажмите — откроется деталь, заполните подсвеченное поле">'+esc(b.gap)+'</a>':(comp&&b.parts.length?'комплектующее · частей: '+b.parts.length:(buy?'покупная':esc(b.material)))
+      +(nodim[pkey(d.detail)]?' · <a class="dgap" onclick="emNeed('+di+')" title="без размеров лак и краска на эту деталь не посчитаны — нажмите и впишите">нет размеров</a>':''));
     var norm=(!b||b.isNew||(comp&&b.parts.length))?'':(buy?(b.buyPrice?bomNum(b.buyPrice)+' ₽/шт':'—'):(b.perSheet?bomNum(b.perSheet,0)+(/лист/i.test(b.unit||'лист')?' из листа':' из 1 '+esc(b.unit)):'—'));
     h+='<div class="drow'+(open?' open':'')+'" onclick="emRowClick(event,'+di+')">'
       +'<button class="dchev" onclick="emOpen('+di+')" title="'+(open?'свернуть':'из чего деталь и её операции')+'">'+(open?'▾':'▸')+'</button>'
@@ -1796,6 +1822,7 @@ function emPanel(d,di,b,pk){
   var v=function(x){ return x?String(x).replace('.',','):''; }, buy=b&&b.source==='buy';
   var mats=((BOM[pkey(CARD)]||{}).matList||[]);
   var needMat=b&&!b.material&&!(b.buyPrice>0), needPs=b&&!(b.perSheet>0)&&!(b.buyPrice>0);
+  var needDim=!!noDimSet(BOM[pkey(CARD)])[pkey(d.detail)], nd=function(x){ return needDim&&!x?' class="need"':''; };
   var h='<div class="dpanel" id="dp_'+di+'"><div class="dcol"><div class="dttl">Из чего <span class="muted">материал и размеры этой детали — свои у каждой; общие для всех товаров с ней</span></div>';
   if(!b) h+='<div class="muted" style="font:var(--t-small)">загружаю…</div>';
   else if(b.isNew) h+='<div class="muted" style="font:var(--t-small)">Новая деталь. Нажмите «Сохранить состав» — она появится в реестре, и здесь можно будет указать материал и размеры.</div>';
@@ -1805,20 +1832,20 @@ function emPanel(d,di,b,pk){
     +'<div class="muted" style="font:var(--t-small);margin:var(--s-2) 0">Это комплектующее: его состав один на все товары и правится в «Операции и расценки» → «Комплектующие».</div>'
     +'<div class="dform">'
     +'<label title="если комплектующее покупаем готовым и состав не заполнен">Цена покупки, ₽/шт<input id="be_bp_'+di+'" inputmode="decimal" value="'+v(b.buyPrice)+'"></label>'
-    +'<label title="для расчёта лака и краски, если красим в сборе">Длина, мм<input id="be_L_'+di+'" inputmode="decimal" value="'+v(b.L)+'"></label>'
-    +'<label>Ширина, мм<input id="be_B_'+di+'" inputmode="decimal" value="'+v(b.B)+'"></label>'
-    +'<label>Толщина, мм<input id="be_h_'+di+'" inputmode="decimal" value="'+v(b.h)+'"></label>'
-    +'<label>Диаметр, мм<input id="be_D_'+di+'" inputmode="decimal" value="'+v(b.D)+'"></label>'
+    +'<label'+nd(b.L)+' title="для расчёта лака и краски, если красим в сборе">Длина, мм<input id="be_L_'+di+'" inputmode="decimal" value="'+v(b.L)+'"></label>'
+    +'<label'+nd(b.B||b.D)+'>Ширина, мм<input id="be_B_'+di+'" inputmode="decimal" value="'+v(b.B)+'"></label>'
+    +'<label'+nd(b.h||b.D)+'>Толщина, мм<input id="be_h_'+di+'" inputmode="decimal" value="'+v(b.h)+'"></label>'
+    +'<label'+nd(b.D||b.B)+'>Диаметр, мм<input id="be_D_'+di+'" inputmode="decimal" value="'+v(b.D)+'"></label>'
     +'</div><div class="row" style="margin-top:var(--s-2)"><button class="btn sm pri" onclick="bomEditSave('+di+')">Сохранить</button><span class="msg" id="be_msg_'+di+'"></span></div>';
   else h+='<datalist id="bomMats">'+mats.map(function(m){ return '<option value="'+esc(m.name)+'">'+esc((m.unit||'')+(m.price?' · '+String(m.price).replace('.',',')+' ₽':' · без цены'))+'</option>'; }).join('')+'</datalist>'
     +'<div class="dform">'
     +'<label'+(needMat?' class="need"':'')+'>Материал'+(needMat?' — выберите':'')+'<input id="be_mat_'+di+'" list="bomMats" value="'+esc(b.material||'')+'" placeholder="например, Фанера 12мм"></label>'
     +'<label'+(needPs?' class="need"':'')+'>Штук из листа'+(needPs&&!needMat?' — впишите':'')+'<input id="be_ps_'+di+'" inputmode="decimal" value="'+v(b.perSheet)+'"></label>'
-    +'<label title="для расчёта лака и краски">Длина, мм<input id="be_L_'+di+'" inputmode="decimal" value="'+v(b.L)+'"></label>'
-    +'<label>Ширина, мм<input id="be_B_'+di+'" inputmode="decimal" value="'+v(b.B)+'"></label>'
-    +'<label>Толщина, мм<input id="be_h_'+di+'" inputmode="decimal" value="'+v(b.h)+'"></label>'
-    +'<label title="для круглой детали — диаметр вместо ширины и толщины">Диаметр, мм<input id="be_D_'+di+'" inputmode="decimal" value="'+v(b.D)+'"></label>'
-    +'</div><div class="muted" style="font:var(--t-small);margin-top:var(--s-2)">Материал и штук из листа — для стоимости детали. Размеры габаритные — по ним считается лак и краска.</div>'
+    +'<label'+nd(b.L)+' title="для расчёта лака и краски">Длина, мм<input id="be_L_'+di+'" inputmode="decimal" value="'+v(b.L)+'"></label>'
+    +'<label'+nd(b.B||b.D)+'>Ширина, мм<input id="be_B_'+di+'" inputmode="decimal" value="'+v(b.B)+'"></label>'
+    +'<label'+nd(b.h||b.D)+'>Толщина, мм<input id="be_h_'+di+'" inputmode="decimal" value="'+v(b.h)+'"></label>'
+    +'<label'+nd(b.D||b.B)+' title="для круглой детали — диаметр вместо ширины и толщины">Диаметр, мм<input id="be_D_'+di+'" inputmode="decimal" value="'+v(b.D)+'"></label>'
+    +'</div><div class="'+(needDim?'warn':'muted')+'" style="font:var(--t-small);margin-top:var(--s-2)">'+(needDim?'Нет размеров — лак и краска на эту деталь не посчитаны. Плоская: длина, ширина, толщина. Круглая: длина и диаметр.':'Материал и штук из листа — для стоимости детали. Размеры габаритные — по ним считается лак и краска.')+'</div>'
     +'<div class="row" style="margin-top:var(--s-2)"><button class="btn sm pri" onclick="bomEditSave('+di+')">Сохранить «из чего»</button><span class="msg" id="be_msg_'+di+'"></span></div>'
     +'<div class="dimg" id="be_img_'+di+'">'+emImgHtml(di,b)+'</div>';
   h+='</div><div class="dcol"><div class="dttl">Операции <span class="muted">галочка — входит в товар; стрелки — порядок</span></div>';
