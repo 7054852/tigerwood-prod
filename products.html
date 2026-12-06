@@ -1254,10 +1254,13 @@ function pkCardHtml(b,kind){
   if(box&&live) row.push(grp('<label title="в упаковку кладём инструкцию — по отметке считается, сколько инструкций нужно"><input type="checkbox" '+(rec.instr?'checked':'')+' onchange="pkSave(\'box\',{instr:this.checked})"> инструкция</label>'));
   if(box&&ownBox){ var kb=null, bx=''; kits.forEach(function(k){ if(pkey(k.name)===pkey(rec.name)) kb=k; });
     ((kb&&kb.parts)||[]).forEach(function(x){ if(!bx&&pkey(x.name).indexOf('коробка')===0) bx=x.name; });
-    // владелец 06.12.2026: «скотч не вижу, где появился» — скотч считается по коробке, поэтому коробка выбирается здесь же, а скотч стоит рядом
-    if(kb) row.push(grp('Коробка <input list="pkBoxList" value="'+esc(bx)+'" placeholder="выберите коробку" title="коробка из накладных; по её размеру считается скотч" style="width:260px'+(bx?'':';border-color:var(--amber)')+'" onchange="pkBoxSet(this.value)">'));
+    // владелец 06.12.2026: коробка — НАШ материал товара, ставится сама; в накладной её называют как угодно и привязывают к ней во «Входящих».
+    // Размер вписывается один раз — по нему считается скотч.
+    var dm=/(\d{2,4})\s*[xх×*]\s*(\d{2,4})\s*[xх×*]\s*(\d{1,4})/i.exec(bx), sz=dm?dm[1]+'x'+dm[2]+'x'+dm[3]:'';
+    if(kb) row.push(grp('Коробка <input list="pkBoxList" value="'+esc(bx)+'" placeholder="коробка товара" title="наша коробка этого товара. В накладной поставщик может называть её как угодно — строку накладной привязывают к ней во «Входящих». Здесь можно выбрать другую, если товар пакуется в коробку другого товара" style="width:250px'+(bx?'':';border-color:var(--amber)')+'" onchange="pkBoxSet(this.value)">'));
+    if(kb&&bx) row.push(grp('размер, мм <input value="'+esc(sz)+'" placeholder="600 400 60" inputmode="numeric" title="длина, ширина, высота коробки в миллиметрах — по размеру считается скотч" style="width:118px'+(sz?'':';border-color:var(--amber)')+'" onchange="pkBoxSize(this.value)">'));
     row.push(grp('<span class="'+(rec.tape?'muted':'warn')+'" style="font:var(--t-small)" title="скотч идёт в каждую коробку и считается сам по её размеру: оборот на каждые 30 см и запас 10 %; количество можно поправить ниже, в «Что включает упаковка»">'
-      +(rec.tape?'скотч '+pkNum(rec.tape)+' м':(bx?'скотч не посчитан':'скотч — после выбора коробки'))+'</span>')); }
+      +(rec.tape?'скотч '+pkNum(rec.tape)+' м':(bx?(sz?'скотч не посчитан':'скотч — после размера'):'скотч — после выбора коробки'))+'</span>')); }
   else if(box&&live&&rec.tape) row.push(grp('<span class="muted" style="font:var(--t-small)">скотч '+pkNum(rec.tape)+' м</span>'));
   if(ownBox) row.push(grp('<label><input type="checkbox" '+(rec.assemble?'checked':'')+' onchange="pkAsm(\''+kind+'\',this.checked)"> '+PK_BOXOP+'</label> '+rate('pk_asm_'+kind,rec.assembleRate,rec.assemble?'pkAsm(\''+kind+'\',true)':'')));
   if(live){
@@ -1319,13 +1322,15 @@ function pkSave(kind,data){ var p=prodBy(CARD); if(!p) return; pkSend({vapi:'kit
 function pkMode(kind,m,el){ var rec=pkRec(kind); if(rec&&rec.mode===m) return;
   if(el&&!DIRTY){ Array.prototype.forEach.call(el.parentNode.querySelectorAll('.chip'),function(c){ c.className='chip'; }); el.className='chip on'; }
   pkSave(kind,{mode:m}); }
-// коробка упаковки — материал из накладных; скотч по её размеру сервер ставит сам
+// коробка упаковки — наш материал; здесь её можно заменить другой, скотч по размеру сервер ставит сам
 function pkBoxSet(v){ var rec=pkRec('box'), b=BOM[pkey(CARD)], ki=-1; if(!rec||!b) return;
   (b.kits||[]).forEach(function(k,i){ if(pkey(k.name)===pkey(rec.name)) ki=i; }); if(ki<0) return;
   v=String(v||'').trim(); if(!v) return;
   var l=kitParts(b.kits[ki]), at=-1; l.forEach(function(x,i){ if(at<0&&pkey(x.material||x.detail).indexOf('коробка')===0) at=i; });
   if(at>=0){ if(pkey(l[at].material||l[at].detail)===pkey(v)) return; l[at]={material:v,qty:l[at].qty}; } else l.unshift({material:v,qty:1});
   PKKIND='box'; pkMsg('⏳ записываю…',1); kitPut(ki,l); }
+// размер коробки пишется в её название (наш материал) — сервер пересчитывает скотч везде, где она лежит
+function pkBoxSize(v){ var rec=pkRec('box'); v=String(v||'').trim(); if(!rec||!v) return; pkSend({vapi:'packboxsize',detail:rec.name,size:v},'box'); }
 function pkAsm(kind,on){ var r=$('pk_asm_'+kind); pkSave(kind,{assemble:!!on,assembleRate:r?r.value:''}); }
 function pkTare(v){ if(v==='+'){ PKTARE=true; bomRender(); var e=$('pkTn'); if(e) e.focus(); return; } pkSave('box',{tare:v}); }
 function pkPer(v){ pkSave('box',{perTare:v}); }
