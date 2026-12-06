@@ -1615,8 +1615,15 @@ function emDetSum(d){
 // живой пересчёт итогов без перерисовки — фокус в полях не теряется
 function emRecalc(){
   var e=$('edTot'); if(e) e.textContent=emTotal().toLocaleString('ru-RU',{minimumFractionDigits:2})+' р.';
-  EM.forEach(function(d,di){ var s2=$('edSum_'+di); if(s2) s2.textContent=emDetSum(d).toLocaleString('ru-RU',{minimumFractionDigits:2})+' р.'; });
+  EM.forEach(function(d,di){ var s2=$('edSum_'+di); if(s2) s2.textContent=emDetSum(d).toLocaleString('ru-RU',{minimumFractionDigits:2})+' р.';
+    // отметили или сняли операцию — покрытие и число операций в строке меняются сразу, без перерисовки (курсор остаётся на месте)
+    var c=$('edCoat_'+di); if(c) c.textContent=emCoat(d); var n=$('edOps_'+di); if(n) n.textContent=d.ops.filter(function(o){ return o.on; }).length; });
 }
+// чем покрывается деталь — по её отмеченным операциям покрытия (список операций покрытия даёт сервер); без них — WP
+function emCoat(d){ var b=BOM[pkey(CARD)]; if(!b||!b.coatOps) return ''; var by={}, k={}; b.coatOps.forEach(function(o){ by[pkey(o.op)]=o.kind; });
+  d.ops.forEach(function(o){ if(o.on&&by[pkey(o.op)]) k[by[pkey(o.op)]]=1; });
+  var l=[]; if(k.lak) l.push('лак'); if(k.oil) l.push('масло'); if(k.primer||k.paint) l.push('в цвет'+(b.colour?' ('+b.colour+')':''));
+  return l.length?l.join(' + '):'WP · без покрытия'; }
 /* ═══ УПАКОВКА ИЗДЕЛИЯ ═══
    Три строки состава, которые есть у каждого товара и которые раньше приходилось искать:
    упаковка самого товара (уровень «изделие» — по ней считаются упакованные штуки, отгрузка,
@@ -1786,10 +1793,7 @@ function editHtml(){
     +'<div class="dlist"><div class="dhead"><span></span><span>Деталь · нажмите — из чего она и её операции</span><span class="num">Шт</span><span class="dx">Из чего</span><span class="num dx">Норма</span><span class="num dx">Материал, ₽</span><span class="num">Работа, ₽</span><span></span></div>';
   var shown=0, nodim=noDimSet(b0);
   // чем покрывается деталь — по её отмеченным операциям покрытия (список операций покрытия даёт сервер)
-  var coatBy=null; if(b0&&b0.coatOps){ coatBy={}; b0.coatOps.forEach(function(o){ coatBy[pkey(o.op)]=o.kind; }); }
-  var coatOf=function(d){ if(!coatBy) return ''; var k={}; d.ops.forEach(function(o){ if(o.on&&coatBy[pkey(o.op)]) k[coatBy[pkey(o.op)]]=1; });
-    var l=[]; if(k.lak) l.push('лак'); if(k.oil) l.push('масло'); if(k.primer||k.paint) l.push('в цвет'+(b0.colour?' ('+b0.colour+')':''));
-    return l.length?l.join(' + '):'WP · без покрытия'; };
+  var coatBy=!!(b0&&b0.coatOps), coatOf=emCoat;
   EM.forEach(function(d,di){
     // фурнитура, коробка и сам товар («изделие») — не детали: они в блоке «Товар целиком» ниже, без «из чего» (владелец 05.12.2026)
     var pk=packKindOf(d.detail,d.level);
@@ -1798,15 +1802,15 @@ function editHtml(){
     var b=bomDetOf(d.detail), open=!!DOPEN[pkey(d.detail)], q=Number(d.qty)||0, nOn=d.ops.filter(function(o){ return o.on; }).length;
     var comp=b&&(b.kind==='component'||(b.parts&&b.parts.length));
     var buy=b&&b.source==='buy', dim=b?(b.D?('⌀ '+b.D+' × '+b.L):(b.L?(b.L+' × '+b.B+(b.h?' × '+b.h:'')):'')):'';
-    var from=!b?'<span class="muted">…</span>':b.isNew?'<span class="muted">новая деталь</span>':(b.gap?'<a class="dgap" onclick="emNeed('+di+')" title="нажмите — откроется деталь, заполните подсвеченное поле">'+esc(b.gap)+'</a>':(comp&&b.parts.length?'комплектующее · частей: '+b.parts.length:(buy?'покупная':esc(b.material)))
-      +(nodim[pkey(d.detail)]?' · <a class="dgap" onclick="emNeed('+di+')" title="без размеров лак и краска на эту деталь не посчитаны — нажмите и впишите">нет размеров</a>':''));
+    var from=!b?'<span class="muted">…</span>':b.isNew?'<span class="muted">новая деталь</span>':(b.gap?'<a class="dgap" onclick="emNeed('+di+')" title="нажмите — откроется деталь, заполните подсвеченное поле">'+esc(b.gap)+'</a>':(comp&&b.parts.length?'комплектующее · частей: '+b.parts.length:(buy?'покупная':esc(b.material))))
+      +(b&&!b.isNew&&nodim[pkey(d.detail)]?' · <a class="dgap" onclick="emNeed('+di+')" title="без размеров лак и краска на эту деталь не посчитаны — нажмите и впишите">нет размеров</a>':'');
     var norm=(!b||b.isNew||(comp&&b.parts.length))?'':(buy?(b.buyPrice?bomNum(b.buyPrice)+' ₽/шт':'—'):(b.perSheet?bomNum(b.perSheet,0)+(/лист/i.test(b.unit||'лист')?' из листа':' из 1 '+esc(b.unit)):'—'));
     var gp=(b&&!b.isNew&&b.gap)||nodim[pkey(d.detail)];
     h+='<div class="drow'+(open?' open':'')+(gp?' gaprow':'')+'" onclick="emRowClick(event,'+di+')">'
       +'<button class="dchev" onclick="emOpen('+di+')" title="'+(open?'свернуть':'из чего деталь и её операции')+'">'+(open?'▾':'▸')+'</button>'
       +'<span class="dname">'+esc(d.detail)+(pk==='product'?' <span class="pill mute" title="строка товара целиком: упаковано штук, отгрузка, склад">изделие</span>':'')
         +(comp?' <span class="pill mute" title="собирается из нескольких частей">комплектующее</span>':'')
-        +'<div class="sub2">'+(dim?esc(dim)+' мм · ':'')+(b&&b.areaCalc?bomNum(b.areaCalc,3)+' м²'+(b.fill>0&&b.fill<1?' по картинке':'')+' · ':'')+(coatBy?'<span title="по операциям покрытия этой детали — откройте деталь и отметьте нужные">'+esc(coatOf(d))+'</span> · ':'')+'операций: '+nOn+(/^node:/.test(d.into||'')?' · входит в «'+esc(String(d.into).slice(5))+'»':'')+'</div>'+(b&&b.sheetWarn?'<div class="sub2 warn">⚠ '+esc(b.sheetWarn)+'</div>':'')+'</span>'
+        +'<div class="sub2">'+(dim?esc(dim)+' мм · ':'')+(b&&b.areaCalc?bomNum(b.areaCalc,3)+' м²'+(b.fill>0&&b.fill<1?' по картинке':'')+' · ':'')+(coatBy?'<span id="edCoat_'+di+'" title="по операциям покрытия этой детали — откройте деталь и отметьте нужные">'+esc(coatOf(d))+'</span> · ':'')+'операций: <span id="edOps_'+di+'">'+nOn+'</span>'+(/^node:/.test(d.into||'')?' · входит в «'+esc(String(d.into).slice(5))+'»':'')+'</div>'+(b&&b.sheetWarn?'<div class="sub2 warn">⚠ '+esc(b.sheetWarn)+'</div>':'')+'</span>'
       +'<span class="num"><input type="number" min="0" value="'+esc(d.qty)+'" style="width:64px" title="штук в одном товаре" oninput="EM['+di+'].qty=this.value;emRecalc();emDirty()"></span>'
       +'<span class="dx">'+from+'</span><span class="num dx">'+norm+'</span>'
       +'<span class="num dx">'+(b&&b.cost!=null?bomNum(b.cost*q):'—')+'</span>'

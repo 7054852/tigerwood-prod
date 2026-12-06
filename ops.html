@@ -32,6 +32,7 @@
   /* шапка блока: правые элементы стоят колонками у всех блоков одинаково */
   /* деталь, по которой посчитано не всё, — вся строка тускло-жёлтая */
   #detRegTbl tr.gaprow, #detRegTbl tr.gaprow:hover{ background:var(--amber-bg); }
+  #detRegTbl tr.drgrp td, #detRegTbl tr.drgrp:hover td{ font-weight:600; background:var(--grey-bg); color:var(--fg); padding:var(--s-2); }
   .hact{ display:flex; align-items:center; gap:var(--s-2); flex:none; }
   .hact .badd{ width:100px; flex:none; }
   .hact .bic{ width:32px; padding:0; flex:none; display:inline-block; }
@@ -1009,7 +1010,12 @@ function renderDetReg(){ if(!DR){ return; }
     +' <button class="ic" title="убрать из реестра (только если нет расценок и составов)" onclick="delDetRef('+jsq(d.name)+')">🗑</button>'; };
   var num=function(v){ return v?String(v).replace('.',','):''; };
   var inp=function(d, field, v, w, ph, title){ return '<input value="'+esc(num(v))+'" inputmode="decimal" placeholder="'+ph+'" title="'+title+'" style="width:'+w+'px;text-align:right" onchange="drSave('+jsq(d.name)+',\''+field+'\',this.value,this)">'; };
-  el('detRegTbl').querySelector('tbody').innerHTML = rows.map(function(d){
+  // по оборудованию, внутри — по алфавиту (владелец 06.12.2026); выбрано оборудование — одна группа; архив в поиске — отдельной группой в конце
+  var NOEQ='Без оборудования', ARCH='🗄 Архив', grpOf=function(d){ return d.arch&&DRF!=='arch'?ARCH:(eqCur||d.equip||(d.eqs||[])[0]||NOEQ); };
+  var last=function(g){ return g===ARCH?2:g===NOEQ?1:0; };
+  rows.sort(function(a,b){ var ga=grpOf(a), gb=grpOf(b); return (last(ga)-last(gb)) || ga.localeCompare(gb,'ru') || a.name.localeCompare(b.name,'ru'); });
+  var grpN={}, grpBad={}; rows.forEach(function(d){ var g=grpOf(d); grpN[g]=(grpN[g]||0)+1; if(drBad(d)) grpBad[g]=(grpBad[g]||0)+1; });
+  var rowHtml=function(d){
     // товар целиком (строка «изделие» состава) — не деталь: «из чего» у него нет, материалы товара — в его карточке
     if(d.prod) return '<tr><td style="white-space:nowrap">'+codeCell('det',d.name,d.code)+'</td><td>'+nameCell('det',d.name)+where(d)+'</td>'
       +'<td colspan="4" class="muted">товар целиком, не деталь — его сборка и упаковка; материалы товара — в карточке товара, вкладка «Состав»</td><td class="num"></td>'
@@ -1026,7 +1032,11 @@ function renderDetReg(){ if(!DR){ return; }
     +'<td class="num">'+inp(d,'buyPrice',d.buyPrice,80,'₽/шт','если деталь покупаем готовой — цена за штуку; указаны материал и штук из листа — считаем своё изготовление')+'</td>'
     +'<td style="white-space:nowrap">'+inp(d,'L',d.L,62,'длина','длина, мм')+' × '+inp(d,'B',d.B,56,'шир.','ширина, мм')+' × '+inp(d,'h',d.h,46,'толщ.','толщина, мм')+' ⌀ '+inp(d,'D',d.D,46,'⌀','диаметр, мм — для круглой детали')+'<div class="sub2 warn" id="drg_'+esc(d.code)+'">'+esc(d.dimGap||'')+'</div></td>'
     +'<td class="num" id="drc_'+esc(d.code)+'">'+drCostHtml(d)+'</td>'
-    +'<td style="white-space:nowrap">'+acts(d)+'</td></tr>'; }).join('') || '<tr><td colspan="8" class="hint">нет деталей</td></tr>';
+    +'<td style="white-space:nowrap">'+acts(d)+'</td></tr>'; };
+  var cur=null;
+  el('detRegTbl').querySelector('tbody').innerHTML = rows.map(function(d){ var g=grpOf(d), h='';
+    if(g!==cur){ cur=g; h='<tr class="drgrp"><td colspan="8">'+esc(g)+' <span class="meta">· '+grpN[g]+(grpBad[g]?' · <span class="warn">не считается '+grpBad[g]+'</span>':'')+'</span></td></tr>'; }
+    return h+rowHtml(d); }).join('') || '<tr><td colspan="8" class="hint">нет деталей</td></tr>';
 }
 // Участок и техпорядок операции (колонки матриц карточки заказа и ведомости переучёта): опции «участок» и «после какой операции».
 var SITE_COLOR={'Механика':'#DBEAFE','Шлифовка':'#BAE6FD','Покрытие':'#D1FAE5','Сборка':'#FEF3C7','Прочее':'#EEF0F3'};
