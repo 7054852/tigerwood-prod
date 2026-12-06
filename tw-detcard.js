@@ -5,6 +5,8 @@
 // Вызов: twDetCard.open(имя, { api, post, onChange(имя), addOp(имя) }). Нужен tw-shape.js — по картинке считается площадь.
 (function(){
   var O=null, NAME='', D=null, IMG=null, NEW=null, BG=null, CHANGED=false, SEQ=0, DELASK=false;
+  // порядок операций: на сервер уходит полный список, запросы строго по одному (ORDP — что ещё не отправлено)
+  var ORDP=null, ORDBUSY=false;
   var COAT={lak:'лак',oil:'масло',primer:'в цвет',paint:'в цвет'}, ST={master:'подтверждена мастером',chief:'утверждена начальником'};
   var FIELDS=['material','perSheet','buyPrice','L','B','h','D'];
   function esc(s){ return String(s==null?'':s).replace(/[&<>"']/g,function(c){ return {'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]; }); }
@@ -19,7 +21,7 @@
   function psLabel(unit){ unit=String(unit||'').trim(); return (!unit||/лист/i.test(unit))?'Штук из листа':'Деталей из 1 '+esc(unit); }
 
   function open(name, opts){
-    close(true); O=opts||{}; NAME=name; D=null; IMG=null; NEW=null; CHANGED=false; DELASK=false;
+    close(true); O=opts||{}; NAME=name; D=null; IMG=null; NEW=null; CHANGED=false; DELASK=false; ORDP=null;
     BG=document.createElement('div'); BG.className='dlg-bg dc-bg';
     BG.innerHTML='<div class="dlg lg dc"><div class="empty">⏳ открываю деталь…</div></div>';
     BG.addEventListener('mousedown',function(e){ if(e.target===BG) close(); });
@@ -42,12 +44,14 @@
     if(inField&&cd.getData('text/plain')) return;
     e.preventDefault(); e.stopPropagation(); file(f);
   }
-  function load(first){
+  function load(first, ops){
     var s=++SEQ, nm=NAME;
     O.api({vapi:'detcard',detail:nm}).then(function(r){
       if(s!==SEQ||!BG) return;
       if(!r||!r.ok){ if(first) BG.firstChild.innerHTML='<span class="x" onclick="twDetCard.close()">✕</span><h3>'+esc(nm)+'</h3><div class="msg err">'+esc((r&&r.error)||'деталь не загрузилась')+'</div>'; return; }
-      D=r; if(first) draw(); else refresh();
+      if(!first&&D&&(ORDBUSY||ORDP)){ var pos={}; D.ops.forEach(function(o,i){ pos[o.op]=i; });
+        r.ops.sort(function(a,b){ return (pos[a.op]==null?999:pos[a.op])-(pos[b.op]==null?999:pos[b.op]); }); }
+      D=r; if(first) draw(); else { refresh(); if(ops) opsDraw(); }
     }).catch(function(){ if(first&&BG) BG.firstChild.innerHTML='<span class="x" onclick="twDetCard.close()">✕</span><h3>'+esc(nm)+'</h3><div class="msg err">нет связи — закройте и откройте ещё раз</div>'; });
     if(first) O.api({vapi:'detimg',detail:nm}).then(function(r){ if(nm!==NAME||!BG) return; IMG=(r&&r.ok&&r.data)?r:{none:true}; drawImg(); }).catch(function(){ IMG={none:true}; drawImg(); });
   }
@@ -86,13 +90,17 @@
   function opsHtml(){
     var n=D.products.length;
     if(!D.ops.length) return '<div class="muted">Операций у детали нет.</div>';
-    return '<div class="tbl-wrap"><table class="tbl sm mob"><thead><tr><th>Операция</th><th class="num">Шт/час</th><th class="num">Расценка, ₽</th><th class="num">В товарах</th></tr></thead><tbody>'
+    return '<div class="tbl-wrap"><table class="tbl sm mob"><thead><tr><th>Операция</th><th class="num">Шт/час</th><th class="num" title="Расценка = ставка часа ÷ шт/час × коэффициент. Обычно 1.">Коэф.</th><th class="num">Расценка, ₽</th><th class="num">В товарах</th>'
+      +'<th title="В каком порядке деталь проходит операции. Тот же порядок встанет во всех товарах с этой деталью.">Порядок</th></tr></thead><tbody>'
       +D.ops.map(function(o,i){ var s=[];
-        if(o.site) s.push(esc(o.site)); if(o.coat) s.push('покрытие: '+COAT[o.coat]); if(o.koef&&o.koef!==1) s.push('коэф. '+v(o.koef)); if(ST[o.status]) s.push(ST[o.status]);
+        if(o.site) s.push(esc(o.site)); if(o.coat) s.push('покрытие: '+COAT[o.coat]); if(ST[o.status]) s.push(ST[o.status]);
         return '<tr><td class="dc-h"'+(o.note?' title="'+esc(o.note)+'"':'')+'>'+esc(o.op)+(s.length?'<div class="sub2">'+s.join(' · ')+'</div>':'')+'</td>'
           +'<td class="num" data-l="Шт/час"><input class="dc-n" id="dc_ph_'+i+'" inputmode="decimal" value="'+v(o.perHour)+'" onchange="twDetCard.rate('+i+',\'ph\',this)"></td>'
+          +'<td class="num" data-l="Коэф."><input class="dc-n dc-k" id="dc_kf_'+i+'" inputmode="decimal" value="'+v(o.koef||1)+'" onchange="twDetCard.rate('+i+',\'koef\',this)"></td>'
           +'<td class="num" data-l="Расценка, ₽"><input class="dc-n" id="dc_rt_'+i+'" inputmode="decimal" value="'+v(o.rate)+'" onchange="twDetCard.rate('+i+',\'rate\',this)"></td>'
-          +'<td class="num" data-l="В товарах">'+(n?o.products+' из '+n:'—')+'</td></tr>'; }).join('')+'</tbody></table></div>';
+          +'<td class="num" data-l="В товарах">'+(n?o.products+' из '+n:'—')+'</td>'
+          +'<td class="dc-ord" data-l="Порядок"><button class="ic" id="dc_up_'+i+'" title="выше"'+(i?'':' disabled')+' onclick="twDetCard.move('+i+',-1)">↑</button>'
+            +'<button class="ic" id="dc_dn_'+i+'" title="ниже"'+(i<D.ops.length-1?'':' disabled')+' onclick="twDetCard.move('+i+',1)">↓</button></td></tr>'; }).join('')+'</tbody></table></div>';
   }
   function prodsHtml(){
     if(!D.products.length) return '<div class="muted">Деталь не стоит ни в одном товаре.</div>';
@@ -127,15 +135,46 @@
   }
   function rate(i,what,inp){
     var o=D.ops[i]; if(!o) return; var x=num(inp.value), p={vapi:'setratefast',detail:NAME,op:o.op};
-    if(!(x>0)){ inp.value=v(what==='rate'?o.rate:o.perHour); say('«'+o.op+'»: нужно число больше нуля',1); return; }
-    if(what==='rate') p.rate=x; else { p.perhour=x; p.koef=o.koef||1; }
+    var back=function(){ inp.value=v(what==='rate'?o.rate:what==='koef'?(o.koef||1):o.perHour); };
+    if(!(x>0)){ back(); say('«'+o.op+'»: нужно число больше нуля',1); return; }
+    if(what==='rate') p.rate=x;
+    // коэффициент: норма шт/час та же — пересчитывается расценка; нормы нет — расценка остаётся прежней
+    else if(what==='koef'){ p.koef=x; if(o.perHour>0) p.perhour=o.perHour; else p.rate=o.rate||0; }
+    else { p.perhour=x; p.koef=o.koef||1; }
     say('сохраняю…');
     O.post(p).then(function(r){
-      if(!r||!r.ok){ inp.value=v(what==='rate'?o.rate:o.perHour); say((r&&r.error)||'не сохранилось',1); return; }
+      if(!r||!r.ok){ back(); say((r&&r.error)||'не сохранилось',1); return; }
       o.rate=r.rate; o.perHour=r.perHour; o.koef=r.koef||o.koef;
-      var a=q('dc_rt_'+i), b=q('dc_ph_'+i); if(a) a.value=v(Math.round((r.rate||0)*1e4)/1e4); if(b) b.value=v(r.perHour);
+      // строку могли передвинуть, пока шёл запрос — ищем её заново
+      var k=D.ops.indexOf(o), a=q('dc_rt_'+k), b=q('dc_ph_'+k), c=q('dc_kf_'+k);
+      if(a) a.value=v(Math.round((r.rate||0)*1e4)/1e4); if(b) b.value=v(r.perHour); if(c) c.value=v(o.koef||1);
       CHANGED=true; say('✓ «'+o.op+'»: '+v(Math.round((r.rate||0)*1e4)/1e4)+' ₽ за штуку'+(o.products?' — в '+o.products+' '+plur(o.products,'товаре','товарах','товарах'):''));
-    }).catch(function(){ inp.value=v(what==='rate'?o.rate:o.perHour); say('не сохранилось — нет связи',1); });
+    }).catch(function(){ back(); say('не сохранилось — нет связи',1); });
+  }
+  function opsDraw(){ var b=q('dc_ops'); if(b) b.innerHTML=opsHtml(); }
+  // порядок: строка встаёт на место сразу, окно не прыгает; сервер ставит тот же порядок во все товары с деталью
+  function move(i,dir){
+    var j=i+dir, t, b; if(!D||j<0||j>=D.ops.length) return;
+    t=D.ops[i]; D.ops[i]=D.ops[j]; D.ops[j]=t; opsDraw();
+    b=q((dir<0?'dc_up_':'dc_dn_')+j); if(b&&b.disabled) b=q((dir<0?'dc_dn_':'dc_up_')+j);
+    if(b){ try{ b.focus({preventScroll:true}); }catch(e){} }
+    CHANGED=true; ORDP=D.ops.map(function(o){ return o.op; }); ordSave();
+  }
+  function ordSave(){
+    if(ORDBUSY||!ORDP) return; var names=ORDP, nm=NAME; ORDP=null; ORDBUSY=true; say('сохраняю порядок…');
+    O.post({vapi:'reorderops',detail:nm,ops:JSON.stringify(names)}).then(function(r){
+      ORDBUSY=false;
+      // карточку закрыли или открыли другую деталь — её очередь, если есть, идёт дальше
+      if(nm!==NAME||!BG){ if(BG&&ORDP) ordSave(); return; }
+      if(!r||!r.ok){ ORDP=null; say(((r&&r.error)||'Порядок не сохранился.')+' Показан порядок с сервера.',1); load(false,true); return; }
+      if(ORDP){ ordSave(); return; }
+      var f=r.compsFailed||[];
+      if(f.length) say('Порядок у детали сохранён, но не встал в товарах: '+f.map(function(x){ return x.sku+' — '+x.error; }).join('; '),1);
+      else say('✓ порядок сохранён'+(r.comps?' — обновлён в '+r.comps+' '+plur(r.comps,'товаре','товарах','товарах'):''));
+    }).catch(function(){
+      ORDBUSY=false; if(nm!==NAME||!BG){ if(BG&&ORDP) ordSave(); return; }
+      ORDP=null; say('Порядок не сохранился — нет связи. Показан порядок с сервера.',1); load(false,true);
+    });
   }
 
   // ── картинка: одна на деталь; та же видна в составе товара ──
@@ -200,7 +239,7 @@
     var z=document.createElement('div'); z.className='dlg-bg dc-zoom'; z.innerHTML='<img class="dc-full" alt="">'; z.firstChild.src=src;
     z.onclick=function(){ if(z.parentNode) z.parentNode.removeChild(z); }; document.body.appendChild(z);
   }
-  window.twDetCard={ open:open, close:close, field:field, rate:rate, zoom:zoom, imgSave:imgSave, imgDel:imgDel,
+  window.twDetCard={ open:open, close:close, field:field, rate:rate, move:move, zoom:zoom, imgSave:imgSave, imgDel:imgDel,
     imgCancel:function(){ NEW=null; drawImg(); }, pick:function(inp){ var f=inp.files&&inp.files[0]; if(f) file(f); },
     addOp:function(){ var n=NAME, f=O.addOp; close(); if(f) f(n); },
     // переход в товар: страница сама открывает его на «Составе» с этой деталью; вернула строку — уйти нельзя, показываем почему
