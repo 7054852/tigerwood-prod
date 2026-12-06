@@ -5,6 +5,8 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <script src="tw-theme.js"></script>
 <script src="tw-config.js"></script>
+<script src="tw-shape.js?v=4"></script>
+<script src="tw-detcard.js?v=1"></script>
 <title>Тигервуд — Операции и расценки</title>
 <!-- Бывшая GAS-панель hub/ElemPanel.html (?page=ops / ?page=elem) на vapi Прохаба. ?mode=ops — операции и расценки, ?mode=cost — себестоимость. -->
 <style>
@@ -33,6 +35,7 @@
   /* деталь, по которой посчитано не всё, — вся строка тускло-жёлтая */
   /* реестр деталей: оборудование — отдельный блок. Шапка блока липнет под шапкой таблицы, между блоками просвет фона страницы */
   #detRegTbl tbody tr.dr{ background:var(--card); }
+#detRegTbl a.drlink{ color:var(--fg); cursor:pointer; } #detRegTbl a.drlink:hover{ color:var(--accent-text); text-decoration:underline; }
   #detRegTbl tbody tr.dr:hover{ background:var(--card2); }
   /* деталь, по которой посчитано не всё, — вся строка тускло-жёлтая */
   #detRegTbl tbody tr.dr.gaprow, #detRegTbl tbody tr.dr.gaprow:hover{ background:var(--amber-bg); }
@@ -840,6 +843,8 @@ function drLoad(){ api({vapi:'detreg'}).then(function(r){ if(!r||!r.ok){ setMsg(
 function drApply(r){ DR=r;
   el('drMats').innerHTML=(r.materials||[]).map(function(m){ return '<option value="'+esc(m.name)+'">'+esc((m.unit||'')+(m.price?' · '+String(m.price).replace('.',',')+' ₽':' · без цены'))+'</option>'; }).join('');
   renderDetReg(); cpRender(); }
+// карточка детали — общий модуль tw-detcard.js (тот же открывается из состава товара)
+function detCardOpen(name){ twDetCard.open(name,{ api:api, post:apiPost, addOp:firstOpFor, onChange:function(){ load(); } }); }
 function drRow(name){ return ((DR&&DR.rows)||[]).filter(function(x){ return x.name===name; })[0]; }
 function drCostHtml(d){ return d.cost==null?'<span class="warn" title="'+esc(d.gap)+'">'+esc(d.gap)+'</span>':'<b>'+String(Number(d.cost).toFixed(2)).replace('.',',')+'</b>'; }
 // по детали посчитано не всё: нет материала (стоимости) или её красят, а размеров нет; архив, упаковка и «товар целиком» не в счёт
@@ -1066,17 +1071,20 @@ function renderDetReg(){ if(!DR){ return; }
   // свёрнутые блоки: в поиске и при выбранном оборудовании показываем всё — иначе найденное спрячется
   var open=function(g){ return !!f || !!eqCur || !DRC[g]; }, many=Object.keys(grpN).length>1;
   var fb=el('drFoldBtn'); if(fb){ var any=Object.keys(grpN).some(function(g){ return !DRC[g]; }); fb.style.display=(many&&!f&&!eqCur)?'':'none'; fb.textContent=any?'свернуть всё':'развернуть всё'; fb.setAttribute('data-all', any?'1':''); DRG=Object.keys(grpN); }
+  // название — вход в карточку детали (размеры, расценки, товары, картинка); карандаш — переименовать
+  var nm=function(d){ return EDNAME==='det|'+d.name?nameCell('det',d.name):'<a class="drlink" title="открыть карточку детали" onclick="detCardOpen('+jsq(d.name)+')">'+esc(d.name)+'</a>'
+    +' <button class="ic" title="переименовать (изменится во всей системе)" onclick="editName(\'det\','+jsq(d.name)+')">✎</button>'; };
   var rowHtml=function(d, g){
     // товар целиком (строка «изделие» состава) — не деталь: «из чего» у него нет, материалы товара — в его карточке
-    if(d.prod) return '<tr class="dr"><td class="c-code">'+codeCell('det',d.name,d.code)+'</td><td class="c-name">'+nameCell('det',d.name)+where(d,g)+'</td>'
+    if(d.prod) return '<tr class="dr"><td class="c-code">'+codeCell('det',d.name,d.code)+'</td><td class="c-name">'+nm(d)+where(d,g)+'</td>'
       +'<td colspan="4" class="c-note muted">товар целиком, не деталь — его сборка и упаковка; материалы товара — в карточке товара, вкладка «Состав»</td><td class="c-cost num"></td>'
       +'<td class="c-act">'+acts(d)+'</td></tr>';
-    if(d.pack||d.kind==='component') return '<tr class="dr"><td class="c-code">'+codeCell('det',d.name,d.code)+'</td><td class="c-name">'+nameCell('det',d.name)+where(d,g)+'</td>'
+    if(d.pack||d.kind==='component') return '<tr class="dr"><td class="c-code">'+codeCell('det',d.name,d.code)+'</td><td class="c-name">'+nm(d)+where(d,g)+'</td>'
       +'<td colspan="4" class="c-note muted">'+(d.packKind==='box'?'упаковка':d.packKind==='furn'?'фурнитура':'комплектующее')+(d.pack?' · '+(d.packShared?'общая от оборудования':'для модели «'+esc(d.packModel)+'»'):'')+(d.parts.length?' · частей: '+d.parts.length:'')
         +' — что внутри и работа, на вкладке «<a onclick="tab(\''+(d.packKind||'comps')+'\')">'+(d.packKind==='box'?'Упаковка':d.packKind==='furn'?'Фурнитура':'Комплектующие')+'</a>»</td>'+'<td class="c-cost num">'+drCostHtml(d)+'</td>'
       +'<td class="c-act">'+acts(d)+'</td></tr>';
     return '<tr id="drr_'+esc(d.code)+'" class="dr'+(drBad(d)?' gaprow':'')+'"><td class="c-code">'+codeCell('det',d.name,d.code)+'</td>'
-    +'<td class="c-name">'+nameCell('det',d.name)+where(d,g)+'</td>'
+    +'<td class="c-name">'+nm(d)+where(d,g)+'</td>'
     +'<td class="c-mat" data-l="Материал"><input class="w-mat" list="drMats" value="'+esc(d.material)+'" placeholder="материал" onchange="drSave('+jsq(d.name)+',\'material\',this.value,this)">'
        +(d.serviceCost?'<div class="sub2">услуга на стороне '+num(d.serviceCost)+' ₽/шт</div>':'')+'</td>'
     +'<td class="c-per num" data-l="Штук из листа">'+inp(d,'perSheet',d.perSheet,'per','шт','сколько штук выходит из одного листа'+(d.unit?' («'+esc(d.unit)+'»)':''))+'</td>'
