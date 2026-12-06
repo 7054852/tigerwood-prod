@@ -6,7 +6,7 @@
 <script src="tw-theme.js"></script>
 <script src="tw-config.js"></script>
 <script src="tw-shape.js?v=4"></script>
-<script src="tw-detcard.js?v=1"></script>
+<script src="tw-detcard.js?v=2"></script>
 <title>Тигервуд — Товары</title>
 <style>
   .card{ margin-bottom:var(--s-4); } .card + .card{ margin-top:0; }
@@ -253,7 +253,7 @@ function load(silent,quiet,then){
     } else {
       defaultCollapse();
       renderShell();
-      var focus=qp('sku'); if(focus && prodBy(focus)){ openCard(focus); }
+      focusOpen();
     }
   }).catch(function(e){ if(!silent) $('app').innerHTML='<div class="center">Сеть: '+esc(e.message)+'<br><br><button class="btn" onclick="load()">↻ Повторить</button></div>'; });
 }
@@ -261,7 +261,7 @@ function boot(){
   if(cacheLoad()){
     defaultCollapse();
     renderShell();
-    var focus=qp('sku'); if(focus && prodBy(focus)){ openCard(focus); }
+    focusOpen();
     load(true);                     // свежие данные — фоном, экран не мигает
   } else load();
 }
@@ -827,6 +827,11 @@ function openCard(sku){ EMODE=false; EM=[];   // редактор состава
   // карточка всегда открывается со свежим составом: пока она была закрыта, его мог поменять другой человек
   var ok0=pkey(sku); delete BOM[ok0]; delete COMP[ok0]; delete EDC[ok0]; BOMREV=EDCREV=EMREV=0; LIVE.note=''; LIVE.here=[];
   CARD=sku; ARTSEL={}; PENDCONF=null; DIRTY=false; CARDDIRTY=false; LEAVEASK=false; DOPEN={}; renderTabs(); renderBody(); skuHintDraw(); window.scrollTo(0,0); }
+// переход «из карточки детали — в товар»: товар открывается на «Составе», деталь раскрыта и подсвечена
+var DETGO=null;
+function openAt(sku, det){ CTAB='comp'; DETGO=det?{ sku:sku, det:det }:null; openCard(sku); }
+function detGoRun(){ var g=DETGO; if(!g||!EMODE) return; DETGO=null; if(pkey(g.sku)===pkey(CARD)) gapDet(g.det); }
+function focusOpen(){ var s=qp('sku'), d=qp('det'); if(!s||!prodBy(s)) return; if(d) openAt(s,d); else openCard(s); }
 function fld(id,label,val,ph,wide,listId,oninput){
   return '<div'+(wide?' style="grid-column:1/-1"':'')+'><label class="f">'+label+'</label><input id="c_'+id+'" value="'+esc(val||'')+'"'
     +(ph?' placeholder="'+esc(ph)+'"':'')+(listId?' list="'+listId+'"':'')+(oninput?' oninput="'+oninput+'"':'')+'></div>';
@@ -1570,7 +1575,7 @@ function editOpen(){
   var cached=EDC[pkey(p.sku)];
   if(cached && cached!=='loading'){          // префетч успел — открываем мгновенно
     EM=emBuild(cached); EDWARNS=cached.warns||[]; EMREV=EDCREV;
-    EMODE=true; compRender();
+    EMODE=true; compRender(); detGoRun();
     if(!IZDREF) izdRefEnsure(function(){ if(EMODE) compRender(); });   // datalist деталей дольёт себя
     return;
   }
@@ -1585,7 +1590,7 @@ function editOpen(){
     EDC[pkey(p.sku)]=r; EDCREV=r.rev||0; EMREV=EDCREV;
     EM=emBuild(r);
     EDWARNS=r.warns||[];
-    EMODE=true; compRender();
+    EMODE=true; compRender(); detGoRun();
   }).catch(function(e){ msg('⚠ '+esc(e.message||e)); compRender(); });
 }
 function emBuild(r){
@@ -2065,7 +2070,14 @@ function emImgEdit(di){
 }
 // карточка детали — общий модуль tw-detcard.js (тот же, что в «Реестре деталей»); после правок в ней товар перечитывается
 function detCardFrom(di){ var d=EM[di]; if(!d) return;
-  twDetCard.open(d.detail,{ api:api, post:apiPost, onChange:function(n){ DRREG=null; delete DIMG[pkey(n)]; delete DIMGNEW[pkey(n)]; cardRefresh(); } }); }
+  twDetCard.open(d.detail,{ api:api, post:apiPost, openProduct:detCardGo, onChange:function(n){ DRREG=null; delete DIMG[pkey(n)]; delete DIMGNEW[pkey(n)]; cardRefresh(); } }); }
+// из карточки детали — в другой товар; этот же товар — просто показать деталь в составе
+function detCardGo(sku, det){
+  if(pkey(sku)===pkey(CARD)){ gapDet(det); return; }
+  if(DIRTY||CARDDIRTY) return 'В открытом товаре есть несохранённые правки — сохраните или отмените их, потом переходите.';
+  if(!prodBy(sku)) return 'Товара '+sku+' нет в списке — обновите страницу.';
+  openAt(sku, det);
+}
 function emImgDraw(di){ var e=$('be_img_'+di); if(e&&EM[di]) e.innerHTML=emImgHtml(di,bomDetOf(EM[di].detail)); }
 function emImgMsg(di,t){ var m=$('be_imsg_'+di); if(m){ m.className='msg err'; m.textContent=t; } }
 function emImgLoad(di){

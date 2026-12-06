@@ -97,8 +97,9 @@
   function prodsHtml(){
     if(!D.products.length) return '<div class="muted">Деталь не стоит ни в одном товаре.</div>';
     return '<div class="tbl-wrap"><table class="tbl sm mob"><thead><tr><th>Товар</th><th class="num">Шт</th><th>Что делают с деталью</th></tr></thead><tbody>'
-      +D.products.map(function(p){ var c=coatText(p.coat);
-        return '<tr><td class="dc-h"><b>'+esc(p.sku)+'</b><div class="sub2">'+esc(p.name)+'</div></td><td class="num" data-l="Шт">'+v(p.qty)+'</td>'
+      +D.products.map(function(p,i){ var c=coatText(p.coat);
+        return '<tr><td class="dc-h">'+(O.openProduct?'<a class="dc-go" title="открыть товар на вкладке «Состав» с этой деталью" onclick="twDetCard.go('+i+')"><b>'+esc(p.sku)+'</b> →<div class="sub2">'+esc(p.name)+'</div></a>'
+          :'<b>'+esc(p.sku)+'</b><div class="sub2">'+esc(p.name)+'</div>')+'</td><td class="num" data-l="Шт">'+v(p.qty)+'</td>'
           +'<td data-l="Что делают">'+(c||'без покрытия')+'<div class="sub2" title="'+esc(p.ops.join(', '))+'">'+(p.ops.length?'операций: '+p.ops.length:'операций нет — кладётся как есть')+'</div></td></tr>'; }).join('')+'</tbody></table></div>';
   }
   function draw(){
@@ -109,7 +110,7 @@
       +'<div class="msg" id="dc_msg"></div>'
       +'<div><div class="dc-sec">Операции и расценки <span class="pill mute" title="Расценка у детали на операцию одна — меняется сразу во всех товарах. Уже поданные наряды не пересчитываются. Какие операции идут в товаре и чем деталь покрывают — задаётся в составе товара.">?</span>'
         +(O.addOp?'<button class="btn sm" onclick="twDetCard.addOp()">＋ операция</button>':'')+'</div><div id="dc_ops">'+opsHtml()+'</div></div>'
-      +'<div><div class="dc-sec">В товарах</div><div id="dc_prods">'+prodsHtml()+'</div></div>';
+      +'<div><div class="dc-sec">В товарах</div><div class="msg" id="dc_pmsg"></div><div id="dc_prods">'+prodsHtml()+'</div></div>';
     drawImg();
   }
   // после сохранения поля окно не перерисовываем (курсор и прокрутка на месте): меняем только посчитанное
@@ -201,5 +202,10 @@
   }
   window.twDetCard={ open:open, close:close, field:field, rate:rate, zoom:zoom, imgSave:imgSave, imgDel:imgDel,
     imgCancel:function(){ NEW=null; drawImg(); }, pick:function(inp){ var f=inp.files&&inp.files[0]; if(f) file(f); },
-    addOp:function(){ var n=NAME, f=O.addOp; close(); if(f) f(n); } };
+    addOp:function(){ var n=NAME, f=O.addOp; close(); if(f) f(n); },
+    // переход в товар: страница сама открывает его на «Составе» с этой деталью; вернула строку — уйти нельзя, показываем почему
+    go:function(i){ var p=D&&D.products[i], m=q('dc_pmsg'), why; if(!p||!O.openProduct) return;
+      why=O.openProduct(p.sku, NAME);
+      if(typeof why==='string'&&why){ if(m){ m.className='msg err'; m.textContent=why; } return; }
+      close(); } };
 })();
