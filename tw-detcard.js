@@ -7,6 +7,8 @@
   var O=null, NAME='', D=null, IMG=null, NEW=null, BG=null, CHANGED=false, SEQ=0, DELASK=false;
   // порядок операций: на сервер уходит полный список, запросы строго по одному (ORDP — что ещё не отправлено)
   var ORDP=null, ORDBUSY=false;
+  // добавление и удаление операции: ADD — открыта форма; ASKC — {op}: спросить, в какие товары поставить новую; DELOP — у какой операции спрашиваем «убрать?»
+  var ADD=false, ASKC=null, DELOP='', DELTXT='', DELCOMPS=false, BUSY=false;
   var COAT={lak:'лак',oil:'масло',primer:'в цвет',paint:'в цвет'}, ST={master:'подтверждена мастером',chief:'утверждена начальником'};
   var FIELDS=['material','perSheet','buyPrice','L','B','h','D'];
   function esc(s){ return String(s==null?'':s).replace(/[&<>"']/g,function(c){ return {'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]; }); }
@@ -21,7 +23,7 @@
   function psLabel(unit){ unit=String(unit||'').trim(); return (!unit||/лист/i.test(unit))?'Штук из листа':'Деталей из 1 '+esc(unit); }
 
   function open(name, opts){
-    close(true); O=opts||{}; NAME=name; D=null; IMG=null; NEW=null; CHANGED=false; DELASK=false; ORDP=null;
+    close(true); O=opts||{}; NAME=name; D=null; IMG=null; NEW=null; CHANGED=false; DELASK=false; ORDP=null; ADD=!!O.startAdd; ASKC=null; DELOP=''; DELTXT=''; DELCOMPS=false; BUSY=false;
     BG=document.createElement('div'); BG.className='dlg-bg dc-bg';
     BG.innerHTML='<div class="dlg lg dc"><div class="empty">⏳ открываю деталь…</div></div>';
     BG.addEventListener('mousedown',function(e){ if(e.target===BG) close(); });
@@ -100,8 +102,41 @@
           +'<td class="num" data-l="Расценка, ₽"><input class="dc-n" id="dc_rt_'+i+'" inputmode="decimal" value="'+v(o.rate)+'" onchange="twDetCard.rate('+i+',\'rate\',this)"></td>'
           +'<td class="num" data-l="В товарах">'+(n?o.products+' из '+n:'—')+'</td>'
           +'<td class="dc-ord" data-l="Порядок"><button class="ic" id="dc_up_'+i+'" title="выше"'+(i?'':' disabled')+' onclick="twDetCard.move('+i+',-1)">↑</button>'
-            +'<button class="ic" id="dc_dn_'+i+'" title="ниже"'+(i<D.ops.length-1?'':' disabled')+' onclick="twDetCard.move('+i+',1)">↓</button></td></tr>'; }).join('')+'</tbody></table></div>';
+            +'<button class="ic" id="dc_dn_'+i+'" title="ниже"'+(i<D.ops.length-1?'':' disabled')+' onclick="twDetCard.move('+i+',1)">↓</button>'
+            +'<button class="ic" title="убрать операцию у детали" onclick="twDetCard.del('+i+')">✕</button></td></tr>'+(DELOP===o.op?delRow(o):''); }).join('')+'</tbody></table></div>';
   }
+  // товары, в составе которых деталь проходит эту операцию
+  function inProds(op){ return D.products.filter(function(p){ return p.ops.indexOf(op)>=0; }); }
+  function skuList(ps){ var a=ps.slice(0,6).map(function(p){ return p.sku; }).join(', '); return a+(ps.length>6?' и ещё '+(ps.length-6):''); }
+  function delRow(o){
+    var ps=inProds(o.op), t=DELTXT||('Убрать операцию «'+o.op+'» у детали?'+(ps.length?' Она стоит в составе '+ps.length+' '+plur(ps.length,'товара','товаров','товаров')+' ('+skuList(ps)
+      +') — уйдёт и оттуда, и из плана неотгруженных заказов этих товаров.':''));
+    return '<tr class="dc-askrow"><td colspan="6"><div class="dc-ask"><span>'+esc(t)+'</span><span class="dlg-btns dc-btns"><button class="btn sm danger" onclick="twDetCard.delGo()">'
+      +(ps.length||DELCOMPS?'Убрать и из составов':'Убрать')+'</button><button class="btn sm" onclick="twDetCard.del(-1)">Отмена</button></span></div></td></tr>';
+  }
+  // форма «＋ операция»: только из реестра операций (новую заводят там — с участком и местом в техпорядке)
+  function addHtml(){
+    if(ASKC) return askHtml();
+    if(!ADD) return '';
+    var have={}, g={}, order=[];
+    if(!D.opsCatalog) return '<div class="dc-ask"><span>Список операций не загрузился — обновите страницу.</span></div>';
+    D.ops.forEach(function(o){ have[o.op.toLowerCase()]=1; });
+    D.opsCatalog.forEach(function(o){ if(have[o.name.toLowerCase()]) return; var s=o.site||'Прочее'; if(!g[s]){ g[s]=[]; order.push(s); } g[s].push(o.name); });
+    if(!order.length) return '<div class="dc-ask"><span>Все операции реестра у детали уже есть. Новую операцию заводят в «Реестре операций».</span>'
+      +'<span class="dlg-btns dc-btns"><button class="btn sm" onclick="twDetCard.addCancel()">Закрыть</button></span></div>';
+    return '<div class="dc-add"><label>Операция<select id="dc_aop"><option value="">— выберите —</option>'
+      +order.map(function(s){ return '<optgroup label="'+esc(s)+'">'+g[s].map(function(n){ return '<option>'+esc(n)+'</option>'; }).join('')+'</optgroup>'; }).join('')+'</select></label>'
+      +'<label>Шт/час<input class="dc-n" id="dc_aph" inputmode="decimal" placeholder="можно позже"></label>'
+      +'<button class="btn sm pri" onclick="twDetCard.addSave()">Добавить</button><button class="btn sm" onclick="twDetCard.addCancel()">Отмена</button></div>';
+  }
+  // новая операция в составы товаров сама не встаёт (у детали бывают варианты: лак, цвет, масло) — спрашиваем, куда поставить
+  function askProds(){ return D.products.filter(function(p){ return p.ops.length&&p.ops.indexOf(ASKC.op)<0; }); }
+  function askHtml(){
+    return '<div class="dc-ask col"><span>«'+esc(ASKC.op)+'» добавлена детали. В товары она сама не встаёт — отметьте, куда поставить:</span>'
+      +askProds().map(function(p){ return '<label class="dc-chk"><input type="checkbox" checked value="'+esc(p.sku)+'"><b>'+esc(p.sku)+'</b> <span class="muted">'+esc(p.name)+'</span></label>'; }).join('')
+      +'<span class="dlg-btns dc-btns"><button class="btn sm pri" onclick="twDetCard.askGo()">Поставить в товары</button><button class="btn sm" onclick="twDetCard.askSkip()">Не ставить</button></span></div>';
+  }
+  function addDraw(){ var b=q('dc_add'); if(b) b.innerHTML=addHtml(); }
   function prodsHtml(){
     if(!D.products.length) return '<div class="muted">Деталь не стоит ни в одном товаре.</div>';
     return '<div class="tbl-wrap"><table class="tbl sm mob"><thead><tr><th>Товар</th><th class="num">Шт</th><th>Что делают с деталью</th></tr></thead><tbody>'
@@ -117,7 +152,7 @@
       +(canImg()?'<div><div class="dc-sec">Картинка</div><div id="dc_img"></div></div>':'')+'</div>'
       +'<div class="msg" id="dc_msg"></div>'
       +'<div><div class="dc-sec">Операции и расценки <span class="pill mute" title="Расценка у детали на операцию одна — меняется сразу во всех товарах. Уже поданные наряды не пересчитываются. Какие операции идут в товаре и чем деталь покрывают — задаётся в составе товара.">?</span>'
-        +(O.addOp?'<button class="btn sm" onclick="twDetCard.addOp()">＋ операция</button>':'')+'</div><div id="dc_ops">'+opsHtml()+'</div></div>'
+        +'<button class="btn sm" onclick="twDetCard.addOp()">＋ операция</button></div><div id="dc_ops">'+opsHtml()+'</div><div id="dc_add">'+addHtml()+'</div></div>'
       +'<div><div class="dc-sec">В товарах</div><div class="msg" id="dc_pmsg"></div><div id="dc_prods">'+prodsHtml()+'</div></div>';
     drawImg();
   }
@@ -144,14 +179,62 @@
     say('сохраняю…');
     O.post(p).then(function(r){
       if(!r||!r.ok){ back(); say((r&&r.error)||'не сохранилось',1); return; }
+      // строку могли передвинуть, а карточку перечитать, пока шёл запрос — ищем операцию заново по названию
+      var k=-1; D.ops.forEach(function(x,j){ if(x.op===o.op){ k=j; o=x; } });
       o.rate=r.rate; o.perHour=r.perHour; o.koef=r.koef||o.koef;
-      // строку могли передвинуть, пока шёл запрос — ищем её заново
-      var k=D.ops.indexOf(o), a=q('dc_rt_'+k), b=q('dc_ph_'+k), c=q('dc_kf_'+k);
+      var a=q('dc_rt_'+k), b=q('dc_ph_'+k), c=q('dc_kf_'+k);
       if(a) a.value=v(Math.round((r.rate||0)*1e4)/1e4); if(b) b.value=v(r.perHour); if(c) c.value=v(o.koef||1);
       CHANGED=true; say('✓ «'+o.op+'»: '+v(Math.round((r.rate||0)*1e4)/1e4)+' ₽ за штуку'+(o.products?' — в '+o.products+' '+plur(o.products,'товаре','товарах','товарах'):''));
     }).catch(function(){ back(); say('не сохранилось — нет связи',1); });
   }
   function opsDraw(){ var b=q('dc_ops'); if(b) b.innerHTML=opsHtml(); }
+  // запрос идёт несколько секунд (составы товаров пересохраняются) — на месте кнопок пишем, что происходит
+  function busyAt(sel,text){ var e=BG&&BG.querySelector(sel); if(e) e.innerHTML='<span class="muted">⏳ '+text+'</span>'; }
+  function addLock(on){ if(BG) Array.prototype.forEach.call(BG.querySelectorAll('.dc-add button'),function(b){ b.disabled=on; }); }
+  function addOp(){ ADD=true; ASKC=null; addDraw(); var s=q('dc_aop'); if(s){ try{ s.focus(); }catch(e){} if(s.scrollIntoView) s.scrollIntoView({block:'nearest'}); } }
+  function addCancel(){ ADD=false; addDraw(); }
+  function addSave(){
+    var s=q('dc_aop'), e=q('dc_aph'), op=s?s.value:'', ph=num(e?e.value:''), p, site='';
+    if(BUSY) return; if(!op){ say('Выберите операцию из списка',1); return; }
+    p={vapi:'saverate',name:NAME,op:op,koef:1}; if(ph>0) p.perhour=ph;
+    BUSY=true; say('добавляю…'); addLock(true);
+    O.post(p).then(function(r){
+      BUSY=false; if(!BG) return;
+      if(!r||!r.ok){ addLock(false); say((r&&r.error)||'не добавилось',1); return; }
+      (D.opsCatalog||[]).forEach(function(x){ if(x.name===op) site=x.site; });
+      D.ops.push({ op:op, site:site, rate:r.rate||0, perHour:r.perHour||0, koef:r.koef||1, note:'', status:'calculated', coat:'', products:0 });
+      CHANGED=true; ADD=false; ASKC={ op:op }; if(!askProds().length) ASKC=null;
+      opsDraw(); addDraw(); say('✓ «'+op+'» добавлена детали'+(ph>0?'':' — впишите шт/час или расценку')); load(false);
+    }).catch(function(){ BUSY=false; addLock(false); say('не добавилось — нет связи',1); });
+  }
+  function askGo(){
+    var b=q('dc_add'), add={}, n=0, op=ASKC&&ASKC.op; if(!b||!op||BUSY) return;
+    Array.prototype.forEach.call(b.querySelectorAll('input:checked'),function(c){ add[c.value]=[op]; n++; });
+    if(!n){ say('Отметьте хотя бы один товар или нажмите «Не ставить»',1); return; }
+    BUSY=true; say('ставлю в товары…'); busyAt('#dc_add .dc-btns','ставлю в товары…');
+    O.post({vapi:'detailcompsync',detail:NAME,add:JSON.stringify(add)}).then(function(r){
+      BUSY=false; if(!BG) return;
+      if(!r||!r.ok){ addDraw(); say((r&&r.error)||'составы не сохранились',1); if(r&&r.saved) load(false,true); return; }
+      CHANGED=true; ASKC=null; addDraw();
+      say('✓ «'+op+'» стоит в '+r.saved+' '+plur(r.saved,'товаре','товарах','товарах')+' — неотгруженные заказы этих товаров пересобраны'); load(false,true);
+    }).catch(function(){ BUSY=false; addDraw(); say('составы не сохранились — нет связи',1); });
+  }
+  function askSkip(){ ASKC=null; addDraw(); }
+  function del(i){ var o=D.ops[i]; DELOP=(o&&DELOP!==o.op)?o.op:''; DELTXT=''; DELCOMPS=false; opsDraw(); }
+  function delGo(){
+    var op=DELOP, n=inProds(op).length, p={vapi:'delrate',name:NAME,op:op}; if(!op||BUSY) return;
+    if(n||DELCOMPS) p.comps='1';
+    BUSY=true; say('убираю…'); busyAt('.dc-askrow .dc-btns','убираю…');
+    O.post(p).then(function(r){
+      BUSY=false; if(!BG) return;
+      // сервер нашёл операцию в составах, о которых карточка не знала — показываем его вопрос и спрашиваем ещё раз
+      if(r&&!r.ok&&r.inComps&&!p.comps){ DELTXT=r.error; DELCOMPS=true; say(''); opsDraw(); return; }
+      if(!r||!r.ok){ DELOP=''; DELTXT=''; DELCOMPS=false; opsDraw(); say((r&&r.error)||'не убралось',1); load(false,true); return; }
+      D.ops=D.ops.filter(function(x){ return x.op!==op; });
+      CHANGED=true; DELOP=''; DELTXT=''; DELCOMPS=false; if(ASKC&&ASKC.op===op){ ASKC=null; addDraw(); }
+      opsDraw(); say('✓ «'+op+'» убрана у детали'+(n?' и из составов '+n+' '+plur(n,'товара','товаров','товаров'):'')); load(false);
+    }).catch(function(){ BUSY=false; opsDraw(); say('не убралось — нет связи',1); });
+  }
   // порядок: строка встаёт на место сразу, окно не прыгает; сервер ставит тот же порядок во все товары с деталью
   function move(i,dir){
     var j=i+dir, t, b; if(!D||j<0||j>=D.ops.length) return;
@@ -239,9 +322,8 @@
     var z=document.createElement('div'); z.className='dlg-bg dc-zoom'; z.innerHTML='<img class="dc-full" alt="">'; z.firstChild.src=src;
     z.onclick=function(){ if(z.parentNode) z.parentNode.removeChild(z); }; document.body.appendChild(z);
   }
-  window.twDetCard={ open:open, close:close, field:field, rate:rate, move:move, zoom:zoom, imgSave:imgSave, imgDel:imgDel,
+  window.twDetCard={ open:open, close:close, field:field, rate:rate, move:move, addOp:addOp, addCancel:addCancel, addSave:addSave, askGo:askGo, askSkip:askSkip, del:del, delGo:delGo, zoom:zoom, imgSave:imgSave, imgDel:imgDel,
     imgCancel:function(){ NEW=null; drawImg(); }, pick:function(inp){ var f=inp.files&&inp.files[0]; if(f) file(f); },
-    addOp:function(){ var n=NAME, f=O.addOp; close(); if(f) f(n); },
     // переход в товар: страница сама открывает его на «Составе» с этой деталью; вернула строку — уйти нельзя, показываем почему
     go:function(i){ var p=D&&D.products[i], m=q('dc_pmsg'), why; if(!p||!O.openProduct) return;
       why=O.openProduct(p.sku, NAME);

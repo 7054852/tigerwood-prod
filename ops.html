@@ -6,7 +6,7 @@
 <script src="tw-theme.js"></script>
 <script src="tw-config.js"></script>
 <script src="tw-shape.js?v=4"></script>
-<script src="tw-detcard.js?v=3"></script>
+<script src="tw-detcard.js?v=4"></script>
 <title>Тигервуд — Операции и расценки</title>
 <!-- Бывшая GAS-панель hub/ElemPanel.html (?page=ops / ?page=elem) на vapi Прохаба. ?mode=ops — операции и расценки, ?mode=cost — себестоимость. -->
 <style>
@@ -844,7 +844,7 @@ function drApply(r){ DR=r;
   el('drMats').innerHTML=(r.materials||[]).map(function(m){ return '<option value="'+esc(m.name)+'">'+esc((m.unit||'')+(m.price?' · '+String(m.price).replace('.',',')+' ₽':' · без цены'))+'</option>'; }).join('');
   renderDetReg(); cpRender(); }
 // карточка детали — общий модуль tw-detcard.js (тот же открывается из состава товара)
-function detCardOpen(name){ twDetCard.open(name,{ api:api, post:apiPost, addOp:firstOpFor, openProduct:prodOpen, onChange:function(){ load(); } }); }
+function detCardOpen(name, add){ twDetCard.open(name,{ api:api, post:apiPost, startAdd:!!add, openProduct:prodOpen, onChange:function(){ load(); } }); }
 // из карточки детали — в товар: раздел «Товары» открывает его на «Составе» с этой деталью
 function prodOpen(sku, det){
   if(window.parent!==window && parent.goFocus && parent.goFocus('products',{ sku:sku, det:det })!==false) return;
@@ -1061,7 +1061,7 @@ function renderDetReg(){ if(!DR){ return; }
   drChips(); el('detRegCnt').textContent='показано: '+rows.length+drCalcText();
   var where=function(d, g){ var a=[]; if(d.arch) a.push('🗄 архив'); if(d.equip&&d.equip!==g) a.push(esc(d.equip)); if(d.pair) a.push('🔗 пара: '+esc(d.pair)); if(d.orders.length) a.push(esc(d.orders.join(', '))); if(d.products) a.push('товаров: '+d.products); var ct=drCoat(d); if(ct) a.push(ct);
     return a.length?'<div class="sub2">'+a.join(' · ')+'</div>':''; };
-  var acts=function(d){ return '<button class="gray sm" title="добавить детали операцию с расценкой (первую или ещё одну)" onclick="firstOpFor('+jsq(d.name)+')">＋оп</button> '
+  var acts=function(d){ return '<button class="gray sm" title="добавить детали операцию (первую или ещё одну) — откроется карточка детали" onclick="detCardOpen('+jsq(d.name)+',1)">＋оп</button> '
     +(d.arch?'<button class="ic" title="вернуть из архива" onclick="detArch('+jsq(d.name)+',0)">↩</button>':(!d.products?'<button class="ic" title="в архив: деталь не стоит ни в одном товаре" onclick="detArch('+jsq(d.name)+',1)">🗄</button>':''))
     +' <button class="ic" title="убрать из реестра (только если нет расценок и составов)" onclick="delDetRef('+jsq(d.name)+')">🗑</button>'; };
   var num=function(v){ return v?String(v).replace('.',','):''; };
@@ -1145,19 +1145,6 @@ function renderOpReg(){ if(!DATA) return;
 function opMeta(name, p){ p.vapi='opmeta-save'; p.op=name;
   api(p).then(function(r){ if(!r||!r.ok){ refused('opRegMsg',r); load(); return; } setMsg('opRegMsg',true,'✓ «'+name+'»: '+(r.site||'без участка')+(r.techRank==null?'':', № '+(r.techRank+1))); load(); })
     .catch(function(e){ refused('opRegMsg',{error:errOf(e)}); });
-}
-// первая операция для только что заведённой детали: без неё деталь не видна ни в расценках, ни в каталоге
-function firstOpFor(det){
-  var ops=(DATA.opsCatalog||[]).map(function(o){return o.name;});
-  var op=prompt('Операция для «'+det+'»'+(ops.length?('\n(из реестра: '+ops.slice(0,12).join(', ')+(ops.length>12?'…':'')+')'):'')+':','');
-  if(!op||!op.trim()) return;
-  var rate=prompt('Расценка, р. за шт:','');
-  if(rate===null) return;
-  var m=el('detRegMsg'); m.className='msg'; m.textContent='добавляю…';
-  api({vapi:'addoprate',detail:det,op:op.trim(),rate:rate}).then(function(r){
-    if(!r||!r.ok){ refused('detRegMsg',r); return; }
-    setMsg('detRegMsg',true,'✓ «'+det+' · '+op.trim()+'» — '+r.rate+' р.'); load();
-  }).catch(function(e){ setMsg('detRegMsg',false,'ошибка: '+errOf(e)); });
 }
 function refCall(p, mid, okText, after){
   var m=el(mid); m.className='msg'; m.textContent=p.vapi.indexOf('del')===0?'удаляю…':'добавляю…';
