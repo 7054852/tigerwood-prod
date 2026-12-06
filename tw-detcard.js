@@ -114,12 +114,12 @@
   function opsHtml(){
     var n=D.products.length;
     if(!D.ops.length) return '<div class="muted">Операций у детали нет.</div>';
-    return '<div class="tbl-wrap"><table class="tbl sm mob"><thead><tr><th>Операция</th><th class="num">Шт/час</th><th class="num" title="Расценка = ставка часа ÷ шт/час × коэффициент. Обычно 1.">Коэф.</th><th class="num">Расценка, ₽</th><th class="num">В товарах</th>'
+    return '<div class="tbl-wrap"><table class="tbl sm mob"><thead><tr><th>Операция</th><th class="num">Шт/час</th><th class="num" title="Надбавка за сложную или опасную работу: расценка = ставка часа ÷ шт/час × надбавка. 1 — без надбавки.">Надбавка</th><th class="num">Расценка, ₽</th><th class="num">В товарах</th>'
       +'<th title="В каком порядке деталь проходит операции. Тот же порядок встанет во всех товарах с этой деталью.">Порядок</th></tr></thead><tbody>'
       +D.ops.map(function(o,i){ var miss=n&&D.products.some(function(p){ return p.ops.length&&p.ops.indexOf(o.op)<0; });
         return '<tr><td class="dc-h"'+(o.note?' title="'+esc(o.note)+'"':'')+'>'+esc(o.op)+'<div class="sub2" id="dc_os_'+i+'">'+opSub(o)+'</div></td>'
           +'<td class="num" data-l="Шт/час"><input class="dc-n" id="dc_ph_'+i+'" inputmode="decimal" value="'+v(o.perHour)+'" onchange="twDetCard.rate('+i+',\'ph\',this)"></td>'
-          +'<td class="num" data-l="Коэф."><input class="dc-n dc-k" id="dc_kf_'+i+'" inputmode="decimal" value="'+v(o.koef||1)+'" onchange="twDetCard.rate('+i+',\'koef\',this)"></td>'
+          +'<td class="num" data-l="Надбавка"><input class="dc-n dc-k" id="dc_kf_'+i+'" inputmode="decimal" value="'+v(o.koef||1)+'" onchange="twDetCard.rate('+i+',\'koef\',this)"></td>'
           +'<td class="num" data-l="Расценка, ₽"><input class="dc-n" id="dc_rt_'+i+'" inputmode="decimal" value="'+v(o.rate)+'" onchange="twDetCard.rate('+i+',\'rate\',this)"></td>'
           +'<td class="num" data-l="В товарах">'+(!n?'—':miss?'<a class="dc-put" title="поставить операцию в остальные товары" onclick="twDetCard.ask('+i+')">'+o.products+' из '+n+'</a>':o.products+' из '+n)+'</td>'
           +'<td class="dc-ord" data-l="Порядок"><button class="ic" id="dc_up_'+i+'" title="выше"'+(i?'':' disabled')+' onclick="twDetCard.move('+i+',-1)">↑</button>'
@@ -175,7 +175,7 @@
     BG.firstChild.innerHTML='<div><span class="x" onclick="twDetCard.close()" title="закрыть">✕</span><h3>'+esc(d.name)+' <span class="muted">'+esc(d.code||'')+'</span></h3><div class="sub2" id="dc_sub">'+subHtml()+'</div></div>'
       +'<div class="dc-top"><div><div class="dc-sec">Из чего '+qm('Материал и размеры — у детали свои и общие для всех товаров, где она стоит.')+'</div>'+srcHtml()+'</div>'
       +(canImg()?'<div><div class="dc-sec">Картинка</div><div id="dc_img"></div></div>':'')+'</div>'
-      +'<div><div class="dc-sec">Операции и расценки '+qm('Расценка у детали на операцию одна — меняется сразу во всех товарах; уже поданные наряды не пересчитываются. Расценка = ставка часа ÷ шт/час × коэффициент (обычно 1). Порядок и удаление операции уходят во все товары с деталью. Новая операция в товары сама не встаёт — карточка спросит, куда её поставить. Число «в товарах» — в скольких товарах с этой деталью операция стоит в составе; нажмите на него, чтобы поставить в остальные.')
+      +'<div><div class="dc-sec">Операции и расценки '+qm('Расценка у детали на операцию одна — меняется сразу во всех товарах; уже поданные наряды не пересчитываются. Расценка = ставка часа ÷ шт/час × надбавка. Надбавка — за сложную или опасную работу: 1 — без надбавки, 1,5 — в полтора раза дороже при той же норме. Порядок и удаление операции уходят во все товары с деталью. Новая операция в товары сама не встаёт — карточка спросит, куда её поставить. Число «в товарах» — в скольких товарах с этой деталью операция стоит в составе; нажмите на него, чтобы поставить в остальные.')
         +'<button class="btn sm" onclick="twDetCard.addOp()">＋ операция</button></div><div id="dc_ops">'+opsHtml()+'</div><div id="dc_add">'+addHtml()+'</div></div>'
       +'<div><div class="dc-sec">В товарах</div><div id="dc_prods">'+prodsHtml()+'</div></div>'
       // сообщение — последним и прилипает к низу окна: видно, где бы ни стояла прокрутка
@@ -208,7 +208,7 @@
     var back=function(){ inp.value=v(what==='rate'?o.rate:what==='koef'?(o.koef||1):o.perHour); };
     if(!(x>0)){ back(); say('«'+o.op+'»: нужно число больше нуля',1); return; }
     // коэффициент почти всегда 1: далёкое от него число — опечатка, а расценка сразу уйдёт во все товары
-    if(what==='koef'&&(x<0.2||x>5)){ back(); say('«'+o.op+'»: коэффициент '+v(x)+' слишком далёк от 1 — похоже на опечатку. Нужна другая расценка — впишите её прямо в «Расценка, ₽».',1); return; }
+    if(what==='koef'&&(x<0.2||x>5)){ back(); say('«'+o.op+'»: надбавка '+v(x)+' слишком далека от 1 — похоже на опечатку. Нужна другая расценка — впишите её прямо в «Расценка, ₽».',1); return; }
     if(what==='rate') p.rate=x;
     // коэффициент: норма шт/час та же — пересчитывается расценка; нормы нет — расценка остаётся прежней
     else if(what==='koef'){ p.koef=x; if(o.perHour>0) p.perhour=o.perHour; else p.rate=o.rate||0; }
