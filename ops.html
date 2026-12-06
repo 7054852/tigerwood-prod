@@ -30,6 +30,8 @@
   table.optbl td.opname{ white-space:normal; word-break:break-word; }
   table.optbl td.num input{ width:100%; text-align:right; font-variant-numeric:tabular-nums; }
   /* шапка блока: правые элементы стоят колонками у всех блоков одинаково */
+  /* деталь, по которой посчитано не всё, — вся строка тускло-жёлтая */
+  #detRegTbl tr.gaprow, #detRegTbl tr.gaprow:hover{ background:var(--amber-bg); }
   .hact{ display:flex; align-items:center; gap:var(--s-2); flex:none; }
   .hact .badd{ width:100px; flex:none; }
   .hact .bic{ width:32px; padding:0; flex:none; display:inline-block; }
@@ -799,15 +801,22 @@ function drApply(r){ DR=r;
   renderDetReg(); cpRender(); }
 function drRow(name){ return ((DR&&DR.rows)||[]).filter(function(x){ return x.name===name; })[0]; }
 function drCostHtml(d){ return d.cost==null?'<span class="warn" title="'+esc(d.gap)+'">'+esc(d.gap)+'</span>':'<b>'+String(Number(d.cost).toFixed(2)).replace('.',',')+'</b>'; }
-function drChips(){ var c=DR.counts||{}, o=[['','все '+c.all],['open','в открытых заказах '+c.open],['gap','не заполнено '+c.openGap],['arch','архив '+(c.arch||0)]];
-  el('detChips').innerHTML=o.map(function(x){ return '<span class="chip'+(DRF===x[0]?' on':'')+'" onclick="DRF=\''+x[0]+'\';renderDetReg()"'+(x[0]==='gap'?' title="детали открытых заказов, у которых не хватает данных для расчёта материала"':x[0]==='arch'?' title="не стоят ни в одном товаре; в поиске идут после актуальных"':'')+'>'+esc(x[1])+'</span>'; }).join(''); }
+// по детали посчитано не всё: нет материала (стоимости) или её красят, а размеров нет; архив, упаковка и «товар целиком» не в счёт
+function drBad(d){ return !d.arch&&!d.pack&&!d.prod&&d.products>0&&!!(d.gap||d.cost==null||d.dimGap); }
+var DR_COAT={lak:'лак',oil:'масло',primer:'в цвет',paint:'в цвет'};
+function drCoat(d){ if(!d.products||d.pack||d.prod) return ''; var o=[]; (d.coat||[]).forEach(function(k){ if(o.indexOf(DR_COAT[k])<0) o.push(DR_COAT[k]); }); return o.length?o.join(' + '):'WP · без покрытия'; }
+function drCalcText(){ var c=DR&&DR.calc; return c?' · считается полностью: '+c.ok+' из '+c.need+(c.need>c.ok?' (нет материала '+c.noMat+', нет размеров '+c.noDims+')':''):''; }
+// после сохранения поля строку не перерисовываем (курсор), меняем только её отметки
+function drGapDraw(d){ var r=document.getElementById('drr_'+d.code), g=document.getElementById('drg_'+d.code); if(r) r.className=drBad(d)?'gaprow':''; if(g) g.textContent=d.dimGap||''; }
+function drChips(){ var c=DR.counts||{}, o=[['','все '+c.all],['open','в открытых заказах '+c.open],['gap','не считается '+(c.gapAll||0)],['arch','архив '+(c.arch||0)]];
+  el('detChips').innerHTML=o.map(function(x){ return '<span class="chip'+(DRF===x[0]?' on':'')+'" onclick="DRF=\''+x[0]+'\';renderDetReg()"'+(x[0]==='gap'?' title="детали товаров, по которым расчёт неполный: не указан материал или нет размеров для покрытия"':x[0]==='arch'?' title="не стоят ни в одном товаре; в поиске идут после актуальных"':'')+'>'+esc(x[1])+'</span>'; }).join(''); }
 function drSave(name, field, value, inp){
   var data={}; data[field]=value;
   apiPost({vapi:'detsrcsave', detail:name, data:JSON.stringify(data)}).then(function(r){
     if(!r||!r.ok){ setMsg('detRegMsg',false,(r&&r.error)||'не сохранилось'); if(inp) inp.classList.add('err'); return; }
     if(inp) inp.classList.remove('err'); setMsg('detRegMsg',true,'✓ '+name);
     api({vapi:'detreg'}).then(function(x){ if(!x||!x.ok) return; DR=x; var d=drRow(name), i=(DR.rows||[]).indexOf(d), c=d&&document.getElementById('drc_'+d.code);
-      if(c) c.innerHTML=drCostHtml(d); drChips();
+      if(c) c.innerHTML=drCostHtml(d); if(d) drGapDraw(d); drChips(); var n=el('detRegCnt'); if(n) n.textContent=n.textContent.split(' · ')[0]+drCalcText();
     });
   });
 }
@@ -989,11 +998,11 @@ function renderDetReg(){ if(!DR){ return; }
   if(eqSel){ eqSel.innerHTML='<option value="">всё оборудование</option>'+Object.keys(eqs).sort(function(a,b){ return a.localeCompare(b,'ru'); }).map(function(e){ return '<option'+(e===eqCur?' selected':'')+'>'+esc(e)+'</option>'; }).join(''); }
   var inEq=function(d){ return !eqCur || d.equip===eqCur || (d.eqs||[]).indexOf(eqCur)>=0; };
   // архив: без поиска не показываем (кнопка «архив»); в поиске — после актуальных (сервер уже отдаёт их последними)
-  var rows=(DR.rows||[]).filter(function(d){ if(DRF==='open'&&!d.orders.length) return false; if(DRF==='gap'&&!(d.orders.length&&d.gap)) return false;
+  var rows=(DR.rows||[]).filter(function(d){ if(DRF==='open'&&!d.orders.length) return false; if(DRF==='gap'&&!drBad(d)) return false;
     if(DRF==='arch'?!d.arch:(d.arch&&!f)) return false; if(!inEq(d)) return false;
     return !f || (d.code+' '+d.name+' '+(d.equip||'')+' '+(d.eqs||[]).join(' ')+' '+(d.mods||[]).join(' ')).toLowerCase().indexOf(f)>=0; });
-  drChips(); el('detRegCnt').textContent='показано: '+rows.length;
-  var where=function(d){ var a=[]; if(d.arch) a.push('🗄 архив'); if(d.equip) a.push(esc(d.equip)); if(d.pair) a.push('🔗 пара: '+esc(d.pair)); if(d.orders.length) a.push(esc(d.orders.join(', '))); if(d.products) a.push('товаров: '+d.products);
+  drChips(); el('detRegCnt').textContent='показано: '+rows.length+drCalcText();
+  var where=function(d){ var a=[]; if(d.arch) a.push('🗄 архив'); if(d.equip) a.push(esc(d.equip)); if(d.pair) a.push('🔗 пара: '+esc(d.pair)); if(d.orders.length) a.push(esc(d.orders.join(', '))); if(d.products) a.push('товаров: '+d.products); var ct=drCoat(d); if(ct) a.push(ct);
     return a.length?'<div class="sub2">'+a.join(' · ')+'</div>':''; };
   var acts=function(d){ return '<button class="gray sm" title="добавить детали операцию с расценкой (первую или ещё одну)" onclick="firstOpFor('+jsq(d.name)+')">＋оп</button> '
     +(d.arch?'<button class="ic" title="вернуть из архива" onclick="detArch('+jsq(d.name)+',0)">↩</button>':(!d.products?'<button class="ic" title="в архив: деталь не стоит ни в одном товаре" onclick="detArch('+jsq(d.name)+',1)">🗄</button>':''))
@@ -1009,13 +1018,13 @@ function renderDetReg(){ if(!DR){ return; }
       +'<td colspan="4" class="muted">'+(d.packKind==='box'?'упаковка':d.packKind==='furn'?'фурнитура':'комплектующее')+(d.pack?' · '+(d.packShared?'общая от оборудования':'для модели «'+esc(d.packModel)+'»'):'')+(d.parts.length?' · частей: '+d.parts.length:'')
         +' — что внутри и работа, на вкладке «<a onclick="tab(\''+(d.packKind||'comps')+'\')">'+(d.packKind==='box'?'Упаковка':d.packKind==='furn'?'Фурнитура':'Комплектующие')+'</a>»</td>'+'<td class="num">'+drCostHtml(d)+'</td>'
       +'<td style="white-space:nowrap">'+acts(d)+'</td></tr>';
-    return '<tr><td style="white-space:nowrap">'+codeCell('det',d.name,d.code)+'</td>'
+    return '<tr id="drr_'+esc(d.code)+'"'+(drBad(d)?' class="gaprow"':'')+'><td style="white-space:nowrap">'+codeCell('det',d.name,d.code)+'</td>'
     +'<td>'+nameCell('det',d.name)+where(d)+'</td>'
     +'<td><input list="drMats" value="'+esc(d.material)+'" placeholder="материал" style="min-width:200px" onchange="drSave('+jsq(d.name)+',\'material\',this.value,this)">'
        +(d.serviceCost?'<div class="sub2">услуга на стороне '+num(d.serviceCost)+' ₽/шт</div>':'')+'</td>'
     +'<td class="num">'+inp(d,'perSheet',d.perSheet,70,'шт','сколько штук выходит из одного листа'+(d.unit?' («'+esc(d.unit)+'»)':''))+'</td>'
     +'<td class="num">'+inp(d,'buyPrice',d.buyPrice,80,'₽/шт','если деталь покупаем готовой — цена за штуку; указаны материал и штук из листа — считаем своё изготовление')+'</td>'
-    +'<td style="white-space:nowrap">'+inp(d,'L',d.L,62,'длина','длина, мм')+' × '+inp(d,'B',d.B,56,'шир.','ширина, мм')+' × '+inp(d,'h',d.h,46,'толщ.','толщина, мм')+' ⌀ '+inp(d,'D',d.D,46,'⌀','диаметр, мм — для круглой детали')+'</td>'
+    +'<td style="white-space:nowrap">'+inp(d,'L',d.L,62,'длина','длина, мм')+' × '+inp(d,'B',d.B,56,'шир.','ширина, мм')+' × '+inp(d,'h',d.h,46,'толщ.','толщина, мм')+' ⌀ '+inp(d,'D',d.D,46,'⌀','диаметр, мм — для круглой детали')+'<div class="sub2 warn" id="drg_'+esc(d.code)+'">'+esc(d.dimGap||'')+'</div></td>'
     +'<td class="num" id="drc_'+esc(d.code)+'">'+drCostHtml(d)+'</td>'
     +'<td style="white-space:nowrap">'+acts(d)+'</td></tr>'; }).join('') || '<tr><td colspan="8" class="hint">нет деталей</td></tr>';
 }
