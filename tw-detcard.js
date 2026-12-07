@@ -126,7 +126,13 @@
             +'<button class="ic" id="dc_dn_'+i+'" title="ниже"'+(i<D.ops.length-1?'':' disabled')+' onclick="twDetCard.move('+i+',1)">↓</button>'
             +'<button class="ic" title="убрать операцию у детали" onclick="twDetCard.del('+i+')">✕</button></td></tr>'+(DELOP===o.op?delRow(o):''); }).join('')+'</tbody></table></div>';
   }
-  function opSub(o){ var s=[]; if(o.site) s.push(esc(o.site)); if(o.coat) s.push('покрытие: '+COAT[o.coat]); if(ST[o.status]) s.push(ST[o.status]); return s.join(' · '); }
+  function opSub(o){
+    var s=[], w=o.was; if(o.site) s.push(esc(o.site)); if(o.coat) s.push('покрытие: '+COAT[o.coat]); if(ST[o.status]) s.push(ST[o.status]);
+    // последняя смена расценки: что было, когда и кто менял — и вернуть одним нажатием
+    if(w&&w.rate>0) s.push('было '+v(Math.round(w.rate*1e4)/1e4)+' ₽'+(w.at?' · '+esc(/^\d\d\.\d\d\./.test(w.at)?String(w.at).slice(0,5):w.at):'')+(w.by?' · '+esc(w.by):'')
+      +' · <a class="dc-put" onclick="twDetCard.undo(\''+esc(o.op).replace(/'/g,"\\'")+'\')">вернуть</a>');
+    return s.join(' · ');
+  }
   // товары, в составе которых деталь проходит эту операцию
   function inProds(op){ return D.products.filter(function(p){ return p.ops.indexOf(op)>=0; }); }
   function skuList(ps){ var a=ps.slice(0,6).map(function(p){ return p.sku; }).join(', '); return a+(ps.length>6?' и ещё '+(ps.length-6):''); }
@@ -204,30 +210,41 @@
     }).catch(function(){ if(tk!==TOKEN) return; back(); say('не сохранилось — нет связи',1); });
   }
   function rate(i,what,inp){
-    var o=D.ops[i]; if(!o) return; var x=num(inp.value), p={vapi:'setratefast',detail:NAME,op:o.op}, tk=TOKEN, was=o.rate;
+    var o=D.ops[i]; if(!o) return; var x=num(inp.value), p={vapi:'setratefast',detail:NAME,op:o.op};
     var back=function(){ inp.value=v(what==='rate'?o.rate:what==='koef'?(o.koef||1):o.perHour); };
     if(!(x>0)){ back(); say('«'+o.op+'»: нужно число больше нуля',1); return; }
-    // коэффициент почти всегда 1: далёкое от него число — опечатка, а расценка сразу уйдёт во все товары
-    if(what==='koef'&&(x<0.2||x>5)){ back(); say('«'+o.op+'»: надбавка '+v(x)+' слишком далека от 1 — похоже на опечатку. Нужна другая расценка — впишите её прямо в «Расценка, ₽».',1); return; }
     if(what==='rate') p.rate=x;
     // коэффициент: норма шт/час та же — пересчитывается расценка; нормы нет — расценка остаётся прежней
     else if(what==='koef'){ p.koef=x; if(o.perHour>0) p.perhour=o.perHour; else p.rate=o.rate||0; }
     else { p.perhour=x; p.koef=o.koef||1; }
+    put(o,p,back);
+  }
+  // вернуть прежнюю расценку: с той же нормой и надбавкой, что были до последней смены (нет их в истории — просто ценой)
+  function undo(op){
+    var o=null; if(!D) return; D.ops.forEach(function(x){ if(x.op===op) o=x; });
+    if(!o||!o.was||!(o.was.rate>0)) return;
+    var w=o.was, p={vapi:'setratefast',detail:NAME,op:o.op};
+    if(w.perHour>0&&w.koef>0){ p.perhour=w.perHour; p.koef=w.koef; } else p.rate=w.rate;
+    put(o,p,function(){},true);
+  }
+  // запись расценки. Правила (надбавка 0,2…5, утверждённую меняет только утверждающий, скачок в разы — предупреждение) держит сервер —
+  // одни для всех экранов; здесь только показываем его ответ
+  function put(o,p,back,undone){
+    var tk=TOKEN, was=o.rate, wasPh=o.perHour, wasK=o.koef||1;
     say('сохраняю…');
     send(p).then(function(r){
       if(tk!==TOKEN) return;
       if(!r||!r.ok){ back(); say((r&&r.error)||'не сохранилось',1); return; }
       // строку могли передвинуть, а карточку перечитать, пока шёл запрос — ищем операцию заново по названию
       var k=-1; D.ops.forEach(function(x,j){ if(x.op===o.op){ k=j; o=x; } });
-      o.rate=r.rate; o.perHour=r.perHour; o.koef=r.koef||o.koef;
-      // расценка изменилась — отметка «подтверждена / утверждена» с неё снята (так делает сервер)
-      if(Math.abs((r.rate||0)-(was||0))>1e-6) o.status='calculated';
+      o.rate=r.rate; o.perHour=r.perHour; o.koef=r.koef||o.koef; if(r.status) o.status=r.status;
+      if(Math.abs((r.rate||0)-(was||0))>1e-6&&was>0) o.was={ rate:was, perHour:wasPh, koef:wasK, at:'сейчас', by:'' };
       var a=q('dc_rt_'+k), b=q('dc_ph_'+k), c=q('dc_kf_'+k), e=q('dc_os_'+k);
       if(a) a.value=v(Math.round((r.rate||0)*1e4)/1e4); if(b) b.value=v(r.perHour); if(c) c.value=v(o.koef||1); if(e) e.innerHTML=opSub(o);
-      // расценка сохраняется сразу и для всех товаров: скачок в разы показываем заметно — вдруг опечатка
-      var nr=r.rate||0, f=(was>0&&nr>0)?(nr>was?nr/was:was/nr):1, r4=function(z){ return v(Math.round(z*1e4)/1e4); };
-      CHANGED=true; say((f>=3?'⚠ ':'✓ ')+'«'+o.op+'»: '+r4(nr)+' ₽ за штуку'+(o.products?' — в '+o.products+' '+plur(o.products,'товаре','товарах','товарах'):'')
-        +(f>=3?'. Было '+r4(was)+' ₽ — '+(nr>was?'больше':'меньше')+' в '+(f>=10?Math.round(f)+' раз':n2(f,1)+' раза')+'. Если это опечатка — исправьте.':''),f>=3);
+      // возврат прежней цены — действие осознанное, про «скачок» не предупреждаем
+      var wn=undone?'':(r.warn||'');
+      CHANGED=true; say((wn?'⚠ ':'✓ ')+'«'+o.op+'»: '+(undone?'возвращено ':'')+v(Math.round((r.rate||0)*1e4)/1e4)+' ₽ за штуку'+(o.products?' — в '+o.products+' '+plur(o.products,'товаре','товарах','товарах'):'')
+        +(wn?'. '+wn:''),!!wn);
     }).catch(function(){ if(tk!==TOKEN) return; back(); say('не сохранилось — нет связи',1); });
   }
   function opsDraw(){ var b=q('dc_ops'); if(b) b.innerHTML=opsHtml(); }
@@ -374,7 +391,7 @@
     var z=document.createElement('div'); z.className='dlg-bg dc-zoom'; z.innerHTML='<img class="dc-full" alt="">'; z.firstChild.src=src;
     z.onclick=function(){ if(z.parentNode) z.parentNode.removeChild(z); }; document.body.appendChild(z);
   }
-  window.twDetCard={ open:open, close:close, field:field, rate:rate, move:move, addOp:addOp, addCancel:addCancel, addSave:addSave, ask:ask, hint:hint, askGo:askGo, askSkip:askSkip, del:del, delGo:delGo, zoom:zoom, imgSave:imgSave, imgDel:imgDel,
+  window.twDetCard={ open:open, close:close, field:field, rate:rate, undo:undo, move:move, addOp:addOp, addCancel:addCancel, addSave:addSave, ask:ask, hint:hint, askGo:askGo, askSkip:askSkip, del:del, delGo:delGo, zoom:zoom, imgSave:imgSave, imgDel:imgDel,
     imgCancel:function(){ NEW=null; drawImg(); }, pick:function(inp){ var f=inp.files&&inp.files[0]; if(f) file(f); },
     // переход в товар: страница сама открывает его на «Составе» с этой деталью; вернула строку — уйти нельзя, показываем почему
     go:function(i){ var p=D&&D.products[i], why; if(!p||!O.openProduct) return;
