@@ -10,7 +10,7 @@
      В рамочном контракте товаров нет — номенклатура, цены EUR, условия поставки (FCA Krasnoye / CPT пункт, Incoterms 2020) и предоплата партии — здесь.
      Оплата по умолчанию — из контракта (70 % за 3 календ. дня, остаток 7 дней с CMR), в счёте меняется: процент или фиксированная сумма.
      «Сохранить» — черновик (сервер заводит сделку-заявку клиента с позициями, euinvoicesave); «Сформировать документ» — номер PI-ГГГГ-NN + Google Sheet
-     (euinvoicerender), после этого позиции и условия не меняются; «Аннулировать» — euinvoicecancel; «Коммерческий инвойс» — invoicecommercial по отгрузке.
+     (euinvoicerender), после этого позиции и условия не меняются; «Исправить…» у выставленного — euinvoicefix (заказ покупателя, предоплата; номер тот же); «Аннулировать» — euinvoicecancel; «Коммерческий инвойс» — invoicecommercial по отгрузке.
      Ввод в таблицу не перерисовывает строку (курсор остаётся в поле); суммы считаются на месте, сервер проверяет всё ещё раз. -->
 <style>
   .hide{ display:none !important; }
@@ -342,6 +342,7 @@ function renderBtns(){
   var c=D.can||{}, h='';
   if(c.edit) h+='<button class="green" onclick="save()">Сохранить</button>';
   if(c.edit||c.render) h+='<button onclick="renderDoc()">Сформировать документ</button>';
+  if(c.fix) h+='<button class="sec" onclick="fixDlg()">Исправить…</button>';
   if(c.commercial) h+='<button class="sec" onclick="ciDlg()">Коммерческий инвойс…</button>';
   if(c.act) h+='<button class="sec" onclick="actDlg()">Акт выполненных работ…</button>';
   if(c.cancel) h+='<button class="danger sec" onclick="cancelDlg()">Аннулировать</button>';
@@ -376,6 +377,27 @@ function cancelDlg(){
   ask('Аннулировать счёт'+(D.number?(' № '+D.number):'')+'?', '<div>'+(D.number?'Номер останется занятым, файл уйдёт в корзину, неоплаченный план оплаты снимется.':'Черновик без номера — заявка закроется как «не состоялась».')+'</div>'
     +'<label class="fl" style="margin-top:var(--s-3)"><span class="sm">Причина (необязательно)</span><input id="cReason" autocomplete="off"></label>',
     function(){ run({vapi:'euinvoicecancel', invoice:KEY, reason:val('cReason')}, 'Аннулирую…', 'msg').then(function(r){ if(r&&r.ok) load(); }); }, 'Аннулировать');
+}
+/** «Исправить…» выставленный счёт (07.12.2026): номер заказа покупателя и предоплата суммой → euinvoicefix. Номер счёта тот же, документ формируется заново;
+ *  позиции и сумма так не меняются. На сервер уходит только то, что изменили. */
+function fixDlg(){
+  var ref0=(D.terms||{}).buyerRef||'', pre0=num(D.prepay), tot=num(D.total);
+  ask('Исправить счёт № '+(D.number||''), '<div class="sm">Документ сформируется заново под тем же номером. Позиции и сумма так не меняются.</div>'
+    +'<label class="fl" style="margin-top:var(--s-3)"><span class="sm">Номер заказа покупателя</span><input id="fxRef" value="'+esc(ref0)+'" placeholder="например OBJ-2026-SEP26" autocomplete="off"></label>'
+    +(SVC?'':'<label class="fl" style="margin-top:var(--s-3)"><span class="sm">Предоплата, EUR — из '+money(tot)+'</span><input id="fxPre" type="number" inputmode="decimal" min="0" step="0.01" value="'+esc(pre0)+'" autocomplete="off"></label>')
+    +'<div class="msg" id="fxMsg"></div>',
+    function(){
+      var d={}, ref=val('fxRef').trim(), pe=el('fxPre'), pre=pe?val('fxPre').trim():'';
+      if(pe&&pre===''){ setm('fxMsg','err','Впишите предоплату (0 — без предоплаты)'); return false; }
+      if(pe&&(num(pre)<0||num(pre)>tot)){ setm('fxMsg','err','Предоплата — от 0 до '+money(tot)+' EUR'); return false; }
+      if(ref!==ref0) d.buyerRef=ref;
+      if(pe&&r2(num(pre))!==r2(pre0)) d.prepay=pre;
+      if(d.buyerRef===undefined&&d.prepay===undefined){ setm('fxMsg','err','Ничего не изменено'); return false; }
+      run({vapi:'euinvoicefix', invoice:KEY, data:JSON.stringify(d)}, 'Формирую счёт заново…', 'fxMsg').then(function(r){ if(!r) return; hide('askmodal'); load(); if(!r.ok) return;
+        info('Счёт исправлен', '<div>✅ Счёт <b>№ '+esc(r.number)+'</b> на '+money(r.total)+' EUR'+(r.prepay>0&&r.prepay<r.total?(', предоплата '+money(r.prepay)+' EUR'):'')+'. Прежний файл заменён — клиенту отправляйте новый. '
+          +(r.url?'<a href="'+esc(r.url)+'" target="_blank" rel="noopener">Открыть в Google Sheets ↗</a>':'')+'</div>'); });
+      return false;
+    }, 'Исправить');
 }
 /** коммерческий инвойс по фактической отгрузке: кол-во по строкам (0 — не отгружено) → invoicecommercial(deal, items, {proforma}) */
 function ciDlg(){
