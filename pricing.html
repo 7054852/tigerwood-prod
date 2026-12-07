@@ -27,6 +27,9 @@
   .pos{ color:var(--green); } .neg{ color:var(--red); } .mid{ color:var(--amber); } .unk{ color:var(--muted); }
   table.pc td.pay .sub2, table.pc td.num .sub2.warn{ white-space:normal; }
   table.pc td.pay .sub2 span{ white-space:nowrap; }
+  table.pc tr.gh td{ font-weight:600; padding:var(--s-2); background:var(--grey-bg); color:var(--fg); }
+  table.pc tr.gh2 td{ font-weight:500; padding:var(--s-1) var(--s-2) var(--s-1) var(--s-5); background:var(--card2); }
+  table.pc tr.gh .sub2, table.pc tr.gh2 .sub2{ display:inline; margin-left:var(--s-2); font-weight:400; }
   tr.det>td{ background:var(--bg2); padding:var(--s-3) var(--s-4); }
   .bd{ display:grid; grid-template-columns:minmax(150px,auto) minmax(70px,auto) 1fr; gap:var(--s-1) var(--s-4); max-width:860px; font:var(--t-small); }
   .bd .v{ text-align:right; font-variant-numeric:tabular-nums; }
@@ -77,8 +80,8 @@
   <input id="q" type="search" class="search" placeholder="🔎 артикул, товар" oninput="draw()">
   <select id="grp" onchange="draw()"><option value="">все группы</option></select>
   <select id="sort" onchange="draw()">
+    <option value="cat">как в «Товарах»</option>
     <option value="profit">сначала убыточные</option>
-    <option value="group">по группам</option>
     <option value="cx">сложность ↓</option>
     <option value="cost">себестоимость ↓</option>
   </select>
@@ -142,12 +145,16 @@ function load(fresh){
     if(my!==SEQ) return;
     if(!d||!d.ok){ setMsg((d&&d.error)||'Сервер не ответил — повторите.'); return; }
     setMsg(''); var first=!D; D=d; if(first||!K) K=clone(d.knobs);
-    if(first){ groups(); panelInit(); }
+    groups(); if(first) panelInit();
     draw(); panelNums();
   }, function(e){ if(my===SEQ) setMsg('Нет связи с сервером: '+((e&&e.message)||e)); });
 }
-function groups(){ var g={}; D.rows.forEach(function(r){ g[r.group]=1; });
-  el('grp').innerHTML='<option value="">все группы</option>'+Object.keys(g).sort(function(a,b){ return a.localeCompare(b,'ru'); }).map(function(x){ return '<option>'+esc(x)+'</option>'; }).join(''); }
+// группа каталога и её место — как в разделе «Товары»; у товара без группы — «(без группы)» в конце
+function catG(r){ return r.catGroup||''; }
+function catName(r){ return r.catGroup||'(без группы)'; }
+function groups(){ var g={}, was=el('grp').value; D.rows.forEach(function(r){ g[catG(r)]=r.catOrd==null?900:r.catOrd; });
+  el('grp').innerHTML='<option value="">все группы</option>'+Object.keys(g).sort(function(a,b){ return g[a]-g[b]||(a||'я').localeCompare(b||'я'); })
+    .map(function(x){ return '<option value="'+esc(x||'—')+'"'+((x||'—')===was?' selected':'')+'>'+esc(x||'(без группы)')+'</option>'; }).join(''); }
 
 // ═══ таблица ═══
 function chips(){
@@ -160,13 +167,15 @@ function flt(id){ FLT=FLT===id?'':id; draw(); }
 function rowsNow(){
   var q=el('q').value.trim().toLowerCase(), g=el('grp').value, sort=el('sort').value;
   var rs=D.rows.filter(function(r){
-    if(g&&r.group!==g) return false;
-    if(q&&(r.sku+' '+r.name+' '+r.group).toLowerCase().indexOf(q)<0) return false;
+    if(g&&(catG(r)||'—')!==g) return false;
+    if(q&&(r.sku+' '+r.name+' '+r.group+' '+catG(r)).toLowerCase().indexOf(q)<0) return false;
     if(FLT==='gaps') return r.gaps>0;
     return !FLT||r.light===FLT;
   });
   var byName=function(a,b){ return (a.group+a.name).localeCompare(b.group+b.name,'ru'); };
-  if(sort==='group') rs.sort(byName);
+  // тот же порядок, что в «Товарах»: группа каталога → оборудование → модель (products.html, сортировка списка)
+  if(sort==='cat') rs.sort(function(a,b){ return ((a.catOrd==null?900:a.catOrd)-(b.catOrd==null?900:b.catOrd)) || (catG(a)||'я').localeCompare(catG(b)||'я')
+    || a.group.localeCompare(b.group) || (a.model||'').localeCompare(b.model||''); });
   else if(sort==='cx') rs.sort(function(a,b){ return b.complexity.pct-a.complexity.pct||byName(a,b); });
   else if(sort==='cost') rs.sort(function(a,b){ return b.cost-a.cost; });
   // без цены прибыль неизвестна — такие в конце, а не «в ноль»
@@ -218,8 +227,17 @@ function draw(){
   chips();
   el('th').innerHTML='<tr><th>Товар</th><th class="num">Материалы</th><th class="num">Зарплата</th><th class="num">Налоги с зарплаты '+n1(K.taxPct)+' %</th><th class="num">Прочее</th>'
     +'<th class="num">Себестоимость</th><th class="num">Цена сейчас</th><th class="num">Прибыль</th><th class="num">При прибыли '+n1(K.profitPct)+' %</th></tr>';
-  var rs=rowsNow();
-  el('tb').innerHTML=rs.length?rs.map(rowHtml).join(''):'<tr><td class="empty" colspan="9">Ничего не найдено.</td></tr>';
+  var rs=rowsNow(), h='';
+  if(el('sort').value==='cat'){
+    // заголовки как в «Товарах»: группа каталога, внутри — оборудование
+    var n={}, cur=null, cur2=null;
+    rs.forEach(function(r){ var g=catName(r), e=g+'▸'+r.group; n[g]=(n[g]||0)+1; n[e]=(n[e]||0)+1; });
+    rs.forEach(function(r){ var g=catName(r), e=g+'▸'+r.group;
+      if(g!==cur){ cur=g; cur2=null; h+='<tr class="gh"><td colspan="9">'+esc(g)+'<span class="sub2">'+n[g]+' тов.</span></td></tr>'; }
+      if(e!==cur2){ cur2=e; h+='<tr class="gh2"><td colspan="9">'+esc(r.group)+'<span class="sub2">'+n[e]+' тов.</span></td></tr>'; }
+      h+=rowHtml(r); });
+  } else h=rs.map(rowHtml).join('');
+  el('tb').innerHTML=rs.length?h:'<tr><td class="empty" colspan="9">Ничего не найдено.</td></tr>';
   var nc=D.noComp||[];
   el('nc').innerHTML=nc.length?'<details class="nc"><summary>Без состава работ — '+nc.length+': себестоимость не посчитана</summary><div>'
     +nc.map(function(x){ return esc(x.sku)+' — '+esc(x.name); }).join('<br>')+'</div></details>':'';
@@ -293,7 +311,7 @@ function help(){
   el('dlgT').textContent='Как считается';
   el('dlgB').innerHTML='<div class="hl">'
     +'<p><b>Себестоимость</b> = материалы + зарплата + налоги с зарплаты + прочее. Всё на одну штуку, в рублях; под суммой — евро по курсу из панели.</p>'
-    +'<p><b>Материалы и работа</b> — из состава товара, читаются заново при каждом открытии раздела. Расценка — из реестра операций. Цена материала — «цена для расчёта» из реестра материалов: средняя по всем закупкам + 10 %, меняется сама с каждой проведённой накладной. «Не досчитано» — у части строк нет цены или размера: сумма не меньше показанной.</p>'
+    +'<p><b>Материалы и работа</b> — из состава товара, читаются заново при каждом открытии раздела. Расценка — из реестра операций. Цена материала — «цена для расчёта» из реестра материалов: средняя закупок за последние полгода + 10 %, меняется сама с каждой проведённой накладной. «Не досчитано» — у части строк нет цены или размера: сумма не меньше показанной.</p>'
     +'<p><b>Зарплата</b> = работа + сложность + люди.</p>'
     +'<p><b>Сложность</b> — время, которое расценки не оплачивают. Каждую строку состава «деталь × операция» надо привезти стопкой, пересчитать и отдать дальше. За каждым видом детали следят, чтобы хватило до комплекта. Эти минуты считаются на партию и делятся на число изделий в ней. После каждого покрытия деталь кладут сушиться и потом снимают — это минуты на каждую деталь. Всё вместе стоит как час работы.</p>'
     +'<p><b>Люди</b> — процент к работе рабочих. Рядом с процентом — сколько это рублей при выработке за последние 30 дней.</p>'
