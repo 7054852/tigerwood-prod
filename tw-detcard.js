@@ -118,16 +118,17 @@
   function nestHtml(){
     var n=D&&D.nest, d=D.detail, ps=Number(d.perSheet)||0, t, i, s;
     if(!n) return '';
-    var sheet='лист '+v(n.sheetW)+' × '+v(n.sheetL)+(n.std?' (материал не выбран)':'');
+    // записанное «штук из листа» не пересчитываем и не оспариваем: фигурные детали ложатся плотнее габаритов (владелец 07.12.2026)
+    if(ps>0&&ps!==n.count) return '';
+    var sheet='лист '+v(n.sheetW)+' × '+v(n.sheetL)+(n.std?(d.material?' (у материала не записан размер листа)':' (материал не выбран)'):'');
     if(n.tooBig) return '<div class="dc-nest"><span class="warn">Деталь '+v(d.L)+' × '+v(d.B)+' мм не помещается на '+sheet+'</span></div>';
-    t='По раскладке на '+sheet+' входит <b>'+n.count+' шт</b>'+(n.straight<n.count?' <span class="muted">(все в одну сторону — '+n.straight+')</span>':'');
-    if(ps>0&&ps===n.count) t='<span class="ok">✓</span> '+t;
-    else if(ps>n.count) t+=' <span class="warn">— записано '+v(ps)+'</span>';
-    else if(ps>0) t+=' <span class="muted">— записано '+v(ps)+'</span>';
+    t=ps>0?'<span class="ok">✓</span> совпадает с раскладкой на '+sheet
+      :'По раскладке на '+sheet+' входит <b>'+n.count+' шт</b>'+(n.straight<n.count?' <span class="muted">(все в одну сторону — '+n.straight+')</span>':'');
     s='<div class="dc-nest"><span>'+t+'</span>'
       +(n.rects&&n.rects.length?' <a class="dc-put" onclick="twDetCard.nest()">'+(NESTOPEN?'скрыть':'показать')+'</a>':'')
-      +(ps!==n.count?' <a class="dc-put" onclick="twDetCard.nestSet()">поставить '+n.count+'</a>':'')
-      +qm('Считается по габаритам детали: зазор между деталями '+n.gap+' мм, деталь можно класть вдоль и поперёк. Фигурные детали, которые заходят друг в друга, на деле могут лечь плотнее — тогда верьте своему числу.')+'</div>';
+      // предлагаем записать, когда материал выбран и размер его листа записан
+      +(!ps&&d.material&&!n.std?' <a class="dc-put" onclick="twDetCard.nestSet()">поставить '+n.count+'</a>':'')
+      +qm('Считается по габаритам детали: между деталями '+n.gap+' мм, от края листа '+(n.edge||0)+' мм, деталь можно класть вдоль и поперёк. Фигурные детали, которые заходят друг в друга, ложатся плотнее — им число ставьте своё, пересчитывать его не будем.')+'</div>';
     if(NESTOPEN&&n.rects&&n.rects.length){
       s+='<svg class="dc-nestpic" viewBox="-4 -4 '+(n.sheetW+8)+' '+(n.sheetL+8)+'" preserveAspectRatio="xMidYMid meet"><rect class="sh" x="0" y="0" width="'+n.sheetW+'" height="'+n.sheetL+'"/>';
       for(i=0;i<n.rects.length;i++) s+='<rect class="pc" x="'+n.rects[i].x+'" y="'+n.rects[i].y+'" width="'+n.rects[i].w+'" height="'+n.rects[i].h+'"/>';
