@@ -25,6 +25,8 @@
   function plur(n,a,b,c){ var m=n%100, k=n%10; return (m>10&&m<20)?c:k===1?a:(k>1&&k<5)?b:c; }
   // сообщение лежит поверх низа окна: «✓ сохранено» гаснет само, ошибка и «идёт запись…» остаются; нажатие убирает любое
   var SAYT=null;
+  // операция, у которой раскрыт замер (подтверждение расценки и примечание)
+  var MEAS='';
   function say(t,bad){ var m=q('dc_msg'); if(SAYT){ clearTimeout(SAYT); SAYT=null; } if(!m) return;
     m.className='msg dc-say'+(bad?' err':t?' ok':''); m.textContent=t||'';
     if(t&&!bad&&/^✓/.test(t)) SAYT=setTimeout(function(){ SAYT=null; var x=q('dc_msg'); if(x&&x.textContent===t) x.textContent=''; },6000); }
@@ -38,7 +40,7 @@
   function psLabel(unit){ unit=String(unit||'').trim(); return (!unit||/лист/i.test(unit))?'Штук из листа':'Деталей из 1 '+esc(unit); }
 
   function open(name, opts){
-    close(); TOKEN++; O=opts||{}; NAME=name; D=null; IMG=null; NEW=null; CHANGED=false; DELASK=false; ADD=!!O.startAdd; ASKC=null; DELOP=''; DELTXT=''; DELCOMPS=false; BUSY=false;
+    close(); TOKEN++; O=opts||{}; NAME=name; D=null; IMG=null; NEW=null; CHANGED=false; DELASK=false; ADD=!!O.startAdd; MEAS=O.focusOp||''; ASKC=null; DELOP=''; DELTXT=''; DELCOMPS=false; BUSY=false;
     BG=document.createElement('div'); BG.className='dlg-bg dc-bg';
     BG.innerHTML='<div class="dlg lg dc"><div class="empty">⏳ открываю деталь…</div></div>';
     BG.addEventListener('mousedown',function(e){ if(e.target===BG) close(); });
@@ -75,7 +77,7 @@
         r.ops.sort(function(a,b){ return (pos[a.op]==null?999:pos[a.op])-(pos[b.op]==null?999:pos[b.op]); }); }
       // строки таблицы привязаны к номеру операции: если состав или порядок на сервере другой, чем на экране, — перерисовываем
       var was=D?D.ops.map(function(o){ return o.op; }).join('|'):'', now=r.ops.map(function(o){ return o.op; }).join('|');
-      D=r; if(first){ draw(); if(ADD) addOp(); } else { refresh(); if(ops||was!==now) opsDraw(); }
+      D=r; if(first){ draw(); if(ADD) addOp(); else if(MEAS) measShow(); } else { refresh(); if(ops||was!==now) opsDraw(); }
     }).catch(function(){ if(first&&BG) BG.firstChild.innerHTML='<span class="x" onclick="twDetCard.close()">✕</span><h3>'+esc(nm)+'</h3><div class="msg err">нет связи — закройте и откройте ещё раз</div>'; });
     if(first) O.api({vapi:'detimg',detail:nm}).then(function(r){ if(nm!==NAME||!BG) return; IMG=(r&&r.ok&&r.data)?r:{none:true}; drawImg(); }).catch(function(){ IMG={none:true}; drawImg(); });
   }
@@ -117,21 +119,71 @@
     return '<div class="tbl-wrap"><table class="tbl sm mob"><thead><tr><th>Операция</th><th class="num">Шт/час</th><th class="num" title="Надбавка за сложную или опасную работу: расценка = ставка часа ÷ шт/час × надбавка. 1 — без надбавки.">Надбавка</th><th class="num">Расценка, ₽</th><th class="num">В товарах</th>'
       +'<th title="В каком порядке деталь проходит операции. Тот же порядок встанет во всех товарах с этой деталью.">Порядок</th></tr></thead><tbody>'
       +D.ops.map(function(o,i){ var miss=n&&D.products.some(function(p){ return p.ops.length&&p.ops.indexOf(o.op)<0; });
-        return '<tr><td class="dc-h"'+(o.note?' title="'+esc(o.note)+'"':'')+'>'+esc(o.op)+'<div class="sub2" id="dc_os_'+i+'">'+opSub(o)+'</div></td>'
+        return '<tr><td class="dc-h"'+(o.note?' title="'+esc(o.note)+'"':'')+'><a class="dc-opn" title="замер · подтверждение · примечание" onclick="twDetCard.meas('+i+')">'+esc(o.op)+'</a><div class="sub2" id="dc_os_'+i+'">'+opSub(o)+'</div></td>'
           +'<td class="num" data-l="Шт/час"><input class="dc-n" id="dc_ph_'+i+'" inputmode="decimal" value="'+v(o.perHour)+'" onchange="twDetCard.rate('+i+',\'ph\',this)"></td>'
           +'<td class="num" data-l="Надбавка"><input class="dc-n dc-k" id="dc_kf_'+i+'" inputmode="decimal" value="'+v(o.koef||1)+'" onchange="twDetCard.rate('+i+',\'koef\',this)"></td>'
           +'<td class="num" data-l="Расценка, ₽"><input class="dc-n" id="dc_rt_'+i+'" inputmode="decimal" value="'+v(o.rate)+'" onchange="twDetCard.rate('+i+',\'rate\',this)"></td>'
           +'<td class="num" data-l="В товарах">'+(!n?'—':miss?'<a class="dc-put" title="поставить операцию в остальные товары" onclick="twDetCard.ask('+i+')">'+o.products+' из '+n+'</a>':o.products+' из '+n)+'</td>'
           +'<td class="dc-ord" data-l="Порядок"><button class="ic" id="dc_up_'+i+'" title="выше"'+(i?'':' disabled')+' onclick="twDetCard.move('+i+',-1)">↑</button>'
             +'<button class="ic" id="dc_dn_'+i+'" title="ниже"'+(i<D.ops.length-1?'':' disabled')+' onclick="twDetCard.move('+i+',1)">↓</button>'
-            +'<button class="ic" title="убрать операцию у детали" onclick="twDetCard.del('+i+')">✕</button></td></tr>'+(DELOP===o.op?delRow(o):''); }).join('')+'</tbody></table></div>';
+            +'<button class="ic" title="убрать операцию у детали" onclick="twDetCard.del('+i+')">✕</button></td></tr>'+(DELOP===o.op?delRow(o):'')+(MEAS===o.op?measRow(o):''); }).join('')+'</tbody></table></div>';
   }
   function opSub(o){
-    var s=[], w=o.was; if(o.site) s.push(esc(o.site)); if(o.coat) s.push('покрытие: '+COAT[o.coat]); if(ST[o.status]) s.push(ST[o.status]);
+    var s=[], w=o.was; if(o.site) s.push(esc(o.site)); if(o.coat) s.push('покрытие: '+COAT[o.coat]); if(ST[o.status]) s.push(ST[o.status]+(o.checked?' '+esc(o.checked.slice(0,5)):''));
+    if(o.proposedRate>0) s.push('<span class="warn">↺ предлагают '+v(Math.round(o.proposedRate*1e4)/1e4)+' ₽ — ждёт начальника</span>');
     // последняя смена расценки: что было, когда и кто менял — и вернуть одним нажатием
     if(w&&w.rate>0) s.push('было '+v(Math.round(w.rate*1e4)/1e4)+' ₽'+(w.at?' · '+esc(/^\d\d\.\d\d\./.test(w.at)?String(w.at).slice(0,5):w.at):'')+(w.by?' · '+esc(w.by):'')
       +' · <a class="dc-put" onclick="twDetCard.undo(\''+esc(o.op).replace(/'/g,"\\'")+'\')">вернуть</a>');
     return s.join(' · ');
+  }
+  // замер и подтверждение расценки, примечание — раскрываются под операцией (раньше жили отдельным редактором на экране «Расценки»)
+  function opBy(name){ var o=null; if(D) D.ops.forEach(function(x){ if(x.op===name) o=x; }); return o; }
+  function measRow(o){
+    var ch=o.status==='chief', r4=function(z){ return v(Math.round(z*1e4)/1e4); }, h='<tr class="dc-askrow" id="dc_meas"><td colspan="6"><div class="dc-ask col">';
+    if(o.proposedRate>0) h+='<div class="dc-meas"><span class="warn">↺ '+esc(o.recalcBy||'Мастер')+' предлагает '+r4(o.proposedRate)+' ₽ ('+v(o.propPH)+' шт/час) вместо '+r4(o.rate)+' ₽'
+      +(o.recalcReq?' · '+esc(o.recalcReq.slice(0,5)):'')+'</span><span class="dlg-btns dc-btns"><button class="btn sm pri" onclick="twDetCard.confirm(\'начальник\',1)">Утвердить</button>'
+      +'<button class="btn sm" onclick="twDetCard.reject()">Отклонить</button></span></div>';
+    h+='<div class="dc-meas"><span>Замер: сделали</span><input class="dc-n" id="dc_mn" inputmode="decimal" placeholder="шт"><span>за</span><input class="dc-n" id="dc_mm" inputmode="decimal" placeholder="мин"><span>минут</span>'
+      +'<span class="dlg-btns dc-btns"><button class="btn sm" onclick="twDetCard.confirm(\'мастер\')">'+(ch?'Мастер: предложить пересчёт':'Мастер подтвердил')+'</button>'
+      +'<button class="btn sm" onclick="twDetCard.confirm(\'начальник\')">'+(ch?'Начальник: замерил и утвердил':'Начальник утвердил')+'</button></span>'
+      +qm(ch?'Расценка утверждена начальником. Замер мастера её не меняет — уходит начальнику как предложение. Начальник своим замером меняет сразу.'
+            :'С замером кнопка пересчитает шт/час и расценку по факту. Без замера — просто отметит нынешнюю расценку как подтверждённую.')+'</div>';
+    h+='<div class="dc-meas"><span>Примечание</span><input class="dc-note" id="dc_nt" value="'+esc(o.note||'')+'" placeholder="длина, площадь, «осторожно»…" onchange="twDetCard.note(this)">'
+      +'<button class="btn sm" onclick="twDetCard.meas(-1)">Закрыть</button></div>';
+    return h+'</div></td></tr>';
+  }
+  function measShow(){ var e=q('dc_meas'); if(e&&e.scrollIntoView) e.scrollIntoView({block:'center'}); }
+  function meas(i){ var o=i<0?null:D.ops[i]; if(BUSY) return; MEAS=(o&&MEAS!==o.op)?o.op:''; DELOP=''; opsDraw(); if(MEAS) measShow(); }
+  // подтвердить расценку (asIs — без замера: принять предложение мастера). Кто вправе — проверяет сервер
+  function confirm(role,asIs){
+    var o=opBy(MEAS); if(!o||BUSY) return;
+    var n=asIs?0:num((q('dc_mn')||{}).value), m=asIs?0:num((q('dc_mm')||{}).value), tk=TOKEN, r4=function(z){ return v(Math.round(z*1e4)/1e4); };
+    if((n>0)!==(m>0)){ say('Замер: впишите и штуки, и минуты — или оставьте оба поля пустыми',1); return; }
+    BUSY=true; say('сохраняю…');
+    send({vapi:'confirmrate',name:NAME,op:o.op,role:role,n:n,min:m}).then(function(r){
+      BUSY=false; if(tk!==TOKEN) return;
+      if(!r||!r.ok){ say((r&&r.error)||'не сохранилось',1); return; }
+      CHANGED=true; load(false,true);
+      say('✓ «'+o.op+'»: '+(r.requested?'предложено '+r4(r.proposedRate)+' ₽ — ждёт начальника'
+        :(role==='начальник'?'утверждена начальником':'подтверждена мастером')+(r.measured?' по замеру: '+v(r.perHour)+' шт/час, '+r4(r.rate)+' ₽':' — '+r4(r.rate)+' ₽')));
+    }).catch(function(){ BUSY=false; if(tk===TOKEN) say('не сохранилось — нет связи',1); });
+  }
+  function reject(){
+    var o=opBy(MEAS), tk=TOKEN; if(!o||BUSY) return;
+    BUSY=true; say('сохраняю…');
+    send({vapi:'rejectrecalc',name:NAME,op:o.op}).then(function(r){
+      BUSY=false; if(tk!==TOKEN) return;
+      if(!r||!r.ok){ say((r&&r.error)||'не сохранилось',1); return; }
+      CHANGED=true; load(false,true); say('✓ «'+o.op+'»: предложение отклонено — расценка прежняя');
+    }).catch(function(){ BUSY=false; if(tk===TOKEN) say('не сохранилось — нет связи',1); });
+  }
+  function note(inp){
+    var o=opBy(MEAS), tk=TOKEN; if(!o) return;
+    send({vapi:'ratenote',detail:NAME,op:o.op,note:inp.value}).then(function(r){
+      if(tk!==TOKEN) return;
+      if(!r||!r.ok){ inp.value=o.note||''; say((r&&r.error)||'примечание не сохранилось',1); return; }
+      o.note=r.note||''; CHANGED=true; say('✓ примечание сохранено');
+    }).catch(function(){ if(tk!==TOKEN) return; inp.value=o.note||''; say('не сохранилось — нет связи',1); });
   }
   // товары, в составе которых деталь проходит эту операцию
   function inProds(op){ return D.products.filter(function(p){ return p.ops.indexOf(op)>=0; }); }
@@ -282,7 +334,7 @@
     }).catch(function(){ if(tk!==TOKEN) return; BUSY=false; addDraw(); say('составы не сохранились — нет связи',1); });
   }
   function askSkip(){ if(BUSY) return; ASKC=null; addDraw(); }
-  function del(i){ if(BUSY) return; var o=D.ops[i]; DELOP=(o&&DELOP!==o.op)?o.op:''; DELTXT=''; DELCOMPS=false; opsDraw(); }
+  function del(i){ if(BUSY) return; var o=D.ops[i]; MEAS=''; DELOP=(o&&DELOP!==o.op)?o.op:''; DELTXT=''; DELCOMPS=false; opsDraw(); }
   function delGo(){
     var op=DELOP, n=inProds(op).length, p={vapi:'delrate',name:NAME,op:op}, tk=TOKEN; if(!op||BUSY) return;
     if(n||DELCOMPS) p.comps='1';
@@ -391,7 +443,7 @@
     var z=document.createElement('div'); z.className='dlg-bg dc-zoom'; z.innerHTML='<img class="dc-full" alt="">'; z.firstChild.src=src;
     z.onclick=function(){ if(z.parentNode) z.parentNode.removeChild(z); }; document.body.appendChild(z);
   }
-  window.twDetCard={ open:open, close:close, field:field, rate:rate, undo:undo, move:move, addOp:addOp, addCancel:addCancel, addSave:addSave, ask:ask, hint:hint, askGo:askGo, askSkip:askSkip, del:del, delGo:delGo, zoom:zoom, imgSave:imgSave, imgDel:imgDel,
+  window.twDetCard={ open:open, close:close, field:field, rate:rate, undo:undo, meas:meas, confirm:confirm, reject:reject, note:note, move:move, addOp:addOp, addCancel:addCancel, addSave:addSave, ask:ask, hint:hint, askGo:askGo, askSkip:askSkip, del:del, delGo:delGo, zoom:zoom, imgSave:imgSave, imgDel:imgDel,
     imgCancel:function(){ NEW=null; drawImg(); }, pick:function(inp){ var f=inp.files&&inp.files[0]; if(f) file(f); },
     // переход в товар: страница сама открывает его на «Составе» с этой деталью; вернула строку — уйти нельзя, показываем почему
     go:function(i){ var p=D&&D.products[i], why; if(!p||!O.openProduct) return;
