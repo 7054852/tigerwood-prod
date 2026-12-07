@@ -40,7 +40,7 @@
   function psLabel(unit){ unit=String(unit||'').trim(); return (!unit||/лист/i.test(unit))?'Штук из листа':'Деталей из 1 '+esc(unit); }
 
   function open(name, opts){
-    close(); TOKEN++; O=opts||{}; NAME=name; D=null; IMG=null; NEW=null; CHANGED=false; DELASK=false; ADD=!!O.startAdd; MEAS=O.focusOp||''; ASKC=null; DELOP=''; DELTXT=''; DELCOMPS=false; BUSY=false;
+    close(); TOKEN++; O=opts||{}; NAME=name; D=null; IMG=null; NEW=null; CHANGED=false; DELASK=false; ADD=!!O.startAdd; MEAS=O.focusOp||''; NESTOPEN=false; ASKC=null; DELOP=''; DELTXT=''; DELCOMPS=false; BUSY=false;
     BG=document.createElement('div'); BG.className='dlg-bg dc-bg';
     BG.innerHTML='<div class="dlg lg dc"><div class="empty">⏳ открываю деталь…</div></div>';
     BG.addEventListener('mousedown',function(e){ if(e.target===BG) close(); });
@@ -111,8 +111,32 @@
       +fld('Цена покупки, ₽','buyPrice',v(d.buyPrice),'','за шт')
       +fld('Длина, мм','L',v(d.L))+fld('Ширина, мм','B',v(d.B))+fld('Толщина, мм','h',v(d.h))+fld('⌀, мм','D',v(d.D))
       +'</div><datalist id="dc_mats">'+(D.materials||[]).map(function(m){ return '<option value="'+esc(m.name)+'">'+esc((m.unit||'')+(m.price?' · '+v(m.price)+' ₽':' · без цены'))+'</option>'; }).join('')+'</datalist>'
-      +'<div id="dc_cost">'+costHtml()+'</div>';
+      +'<div id="dc_nest">'+nestHtml()+'</div><div id="dc_cost">'+costHtml()+'</div>';
   }
+  // раскладка на лист: сколько штук входит по габаритам (считает сервер, nest.ts), картинка и «поставить» в «штук из листа»
+  var NESTOPEN=false;
+  function nestHtml(){
+    var n=D&&D.nest, d=D.detail, ps=Number(d.perSheet)||0, t, i, s;
+    if(!n) return '';
+    var sheet='лист '+v(n.sheetW)+' × '+v(n.sheetL)+(n.std?' (материал не выбран)':'');
+    if(n.tooBig) return '<div class="dc-nest"><span class="warn">Деталь '+v(d.L)+' × '+v(d.B)+' мм не помещается на '+sheet+'</span></div>';
+    t='По раскладке на '+sheet+' входит <b>'+n.count+' шт</b>'+(n.straight<n.count?' <span class="muted">(все в одну сторону — '+n.straight+')</span>':'');
+    if(ps>0&&ps===n.count) t='<span class="ok">✓</span> '+t;
+    else if(ps>n.count) t+=' <span class="warn">— записано '+v(ps)+'</span>';
+    else if(ps>0) t+=' <span class="muted">— записано '+v(ps)+'</span>';
+    s='<div class="dc-nest"><span>'+t+'</span>'
+      +(n.rects&&n.rects.length?' <a class="dc-put" onclick="twDetCard.nest()">'+(NESTOPEN?'скрыть':'показать')+'</a>':'')
+      +(ps!==n.count?' <a class="dc-put" onclick="twDetCard.nestSet()">поставить '+n.count+'</a>':'')
+      +qm('Считается по габаритам детали: зазор между деталями '+n.gap+' мм, деталь можно класть вдоль и поперёк. Фигурные детали, которые заходят друг в друга, на деле могут лечь плотнее — тогда верьте своему числу.')+'</div>';
+    if(NESTOPEN&&n.rects&&n.rects.length){
+      s+='<svg class="dc-nestpic" viewBox="-4 -4 '+(n.sheetW+8)+' '+(n.sheetL+8)+'" preserveAspectRatio="xMidYMid meet"><rect class="sh" x="0" y="0" width="'+n.sheetW+'" height="'+n.sheetL+'"/>';
+      for(i=0;i<n.rects.length;i++) s+='<rect class="pc" x="'+n.rects[i].x+'" y="'+n.rects[i].y+'" width="'+n.rects[i].w+'" height="'+n.rects[i].h+'"/>';
+      s+='</svg>';
+    }
+    return s;
+  }
+  function nest(){ NESTOPEN=!NESTOPEN; var e=q('dc_nest'); if(e) e.innerHTML=nestHtml(); }
+  function nestSet(){ var n=D&&D.nest, inp=BG&&BG.querySelector('input[onchange*="\'perSheet\'"]'); if(!n||!inp) return; inp.value=v(n.count); field('perSheet',inp); }
   function opsHtml(){
     var n=D.products.length;
     if(!D.ops.length) return '<div class="muted">Операций у детали нет.</div>';
@@ -249,8 +273,8 @@
   }
   // после сохранения поля окно не перерисовываем (курсор и прокрутка на месте): меняем только посчитанное
   function refresh(){
-    var c=q('dc_cost'), s=q('dc_sub'), l=q('dc_psl'), p=q('dc_prods');
-    if(c) c.innerHTML=costHtml(); if(s) s.innerHTML=subHtml(); if(l) l.innerHTML=psLabel(D.detail.unit); if(p) p.innerHTML=prodsHtml();
+    var c=q('dc_cost'), s=q('dc_sub'), l=q('dc_psl'), p=q('dc_prods'), ne=q('dc_nest');
+    if(ne) ne.innerHTML=nestHtml(); if(c) c.innerHTML=costHtml(); if(s) s.innerHTML=subHtml(); if(l) l.innerHTML=psLabel(D.detail.unit); if(p) p.innerHTML=prodsHtml();
   }
   function field(name,inp){
     if(FIELDS.indexOf(name)<0) return; var data={}, tk=TOKEN, old=D.detail[name], back=function(){ inp.value=name==='material'?(old||''):v(old); };
@@ -443,7 +467,7 @@
     var z=document.createElement('div'); z.className='dlg-bg dc-zoom'; z.innerHTML='<img class="dc-full" alt="">'; z.firstChild.src=src;
     z.onclick=function(){ if(z.parentNode) z.parentNode.removeChild(z); }; document.body.appendChild(z);
   }
-  window.twDetCard={ open:open, close:close, field:field, rate:rate, undo:undo, meas:meas, confirm:confirm, reject:reject, note:note, move:move, addOp:addOp, addCancel:addCancel, addSave:addSave, ask:ask, hint:hint, askGo:askGo, askSkip:askSkip, del:del, delGo:delGo, zoom:zoom, imgSave:imgSave, imgDel:imgDel,
+  window.twDetCard={ open:open, close:close, field:field, rate:rate, undo:undo, nest:nest, nestSet:nestSet, meas:meas, confirm:confirm, reject:reject, note:note, move:move, addOp:addOp, addCancel:addCancel, addSave:addSave, ask:ask, hint:hint, askGo:askGo, askSkip:askSkip, del:del, delGo:delGo, zoom:zoom, imgSave:imgSave, imgDel:imgDel,
     imgCancel:function(){ NEW=null; drawImg(); }, pick:function(inp){ var f=inp.files&&inp.files[0]; if(f) file(f); },
     // переход в товар: страница сама открывает его на «Составе» с этой деталью; вернула строку — уйти нельзя, показываем почему
     go:function(i){ var p=D&&D.products[i], why; if(!p||!O.openProduct) return;
