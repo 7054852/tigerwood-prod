@@ -169,6 +169,7 @@ var REGCOLS=[
   // чем размеры коробок и паллет — те уехали правее
   {k:'_comp',  t:'Состав'},
   {k:'_cost',  t:'Стоим. операций, р.'},
+  {k:'_mcost', t:'Материалы, р.'},
   {k:'_share', t:'Труд %'},
   {k:'_asm',   t:'Собрано'},
   {k:'size',   t:'Размер', edit:1, cls:'dim'},
@@ -205,7 +206,8 @@ var LASTLOAD=0, CACHE_KEY='twProdsCache';
 var LIVE={rev:0,busy:false,here:[],note:'',warn:false,nt:0,regAt:0}, PREV=0, FORMREV=0, BOMREV=0, EDCREV=0, EMREV=0;
 // номер приходит в самом ответе чтения (rev); при сравнении «изменилось ли» его не считаем
 function noRev(x){ return JSON.stringify(x||null,function(k,v){ return k==='rev'?undefined:v; }); }
-function applyData(pr,ac,cat){
+function applyData(pr,ac,cat,mc){
+  var MC=(mc&&mc.ok&&mc.costs)||{};
   P=pr.products||[]; GF=pr.groupsFull||[];
   CODES=(ac&&ac.ok&&ac.codes)||[];
   CATIDX={}; ORPHANS=[];
@@ -219,6 +221,9 @@ function applyData(pr,ac,cat){
   P.forEach(function(p){
     var ci=CATIDX[pkey(p.sku)]||{};
     p._cost=ci.cost||0;
+    // материалы на штуку — тем же расчётом, что карточка товара; _mgaps > 0 — часть строк не посчитана, сумма «не меньше»
+    var mk=MC[p.sku]||MC[String(p.sku||'').trim()]||null;
+    p._mcost=mk?mk.mat:0; p._mgaps=mk?mk.gaps:0;
     p._comp=ci.hasComp?(ci.detailsCount+' дет · '+ci.opsCount+' оп'):'';
     p._asm=ci.assembled?'✔':'';
     p._mat=ci.matAssembled?'✔':'';
@@ -226,25 +231,26 @@ function applyData(pr,ac,cat){
     p._hasComp=!!ci.hasComp;
   });
 }
-function cacheSave(pr,ac,cat){
-  try{ localStorage.setItem(CACHE_KEY, JSON.stringify({pr:pr,ac:ac,cat:cat,ts:Date.now()})); }catch(e){}
+function cacheSave(pr,ac,cat,mc){
+  try{ localStorage.setItem(CACHE_KEY, JSON.stringify({pr:pr,ac:ac,cat:cat,mc:mc,ts:Date.now()})); }catch(e){}
 }
 function cacheLoad(){
   try{ var c=JSON.parse(localStorage.getItem(CACHE_KEY)||'null');
-    if(c&&c.pr&&c.pr.ok){ applyData(c.pr,c.ac,c.cat); return true; } }catch(e){}
+    if(c&&c.pr&&c.pr.ok){ applyData(c.pr,c.ac,c.cat,c.mc); return true; } }catch(e){}
   return false;
 }
 function load(silent,quiet,then){
   if(!silent) $('app').innerHTML='<div class="center">Загрузка…</div>';
   var get=(quiet&&apiQuiet)?apiQuiet:api;
-  Promise.all([ get({vapi:'productsfull'}), get({vapi:'artcodes'}), get({vapi:'catalog'}) ]).then(function(rs){
-    var pr=rs[0], ac=rs[1], cat=rs[2];
+  // стоимость материалов не должна ронять список: не пришла — колонка пустая
+  Promise.all([ get({vapi:'productsfull'}), get({vapi:'artcodes'}), get({vapi:'catalog'}), get({vapi:'prodcosts'}).catch(function(){ return null; }) ]).then(function(rs){
+    var pr=rs[0], ac=rs[1], cat=rs[2], mc=rs[3];
     if(!pr||!pr.ok){
       if(!silent) $('app').innerHTML='<div class="center">Ошибка: '+esc((pr&&pr.error)||'нет данных')+'<br><br><button class="btn" onclick="load()">↻ Повторить</button></div>';
       return;
     }
     LASTLOAD=Date.now(); PREV=pr.rev||0;
-    applyData(pr,ac,cat); cacheSave(pr,ac,cat);
+    applyData(pr,ac,cat,mc); cacheSave(pr,ac,cat,mc);
     if(then) then();
     if(silent){
       // мягко: не трогаем открытую карточку, правку ячейки и выделение; сохраняем прокрутку
@@ -478,6 +484,8 @@ function regView(){
           +(p.folder?' <a href="'+esc(p.folder)+'" target="_blank" onclick="event.stopPropagation()" title="папка на Drive">📁</a>':'')+'</td>';
         if(c.k==='_comp') return '<td class="dim" onclick="openCard(\''+sq+'\')">'+(p._comp?esc(p._comp):'<span class="pill mute">⚠ нет</span>')+'</td>';
         if(c.k==='_cost') return '<td onclick="openCard(\''+sq+'\')" style="text-align:right;font-variant-numeric:tabular-nums">'+(p._cost?p._cost.toLocaleString('ru-RU',{minimumFractionDigits:2}):'')+'</td>';
+        if(c.k==='_mcost') return '<td onclick="openCard(\''+sq+'\')" style="text-align:right;font-variant-numeric:tabular-nums;white-space:nowrap"'+(p._mgaps?' title="не посчитано строк: '+p._mgaps+' — материалов не меньше этой суммы; что не заполнено — в карточке, вкладка «Состав»"':'')+'>'
+          +(p._mcost?(p._mgaps?'<span class="dim">≥ </span>':'')+p._mcost.toLocaleString('ru-RU',{minimumFractionDigits:2}):(p._mgaps?'<span class="dim" title="материалы не посчитаны">—</span>':''))+'</td>';
         if(c.k==='_share') return '<td class="dim" onclick="openCard(\''+sq+'\')" style="text-align:right">'+(p._share!==''?p._share+'%':'')+'</td>';
         if(c.k==='_asm') return '<td style="text-align:center;white-space:nowrap">'
           +'<span class="pill '+(p._asm?'ok':'mute')+'" style="cursor:pointer" onclick="asmTgl(\''+sq+'\')" title="отметка директора: товар полностью расписан по операциям">оп. '+(p._asm?'✔':'☐')+'</span> '
