@@ -6,7 +6,7 @@
 <script src="tw-theme.js"></script>
 <script src="tw-config.js"></script>
 <title>Тигервуд — Себестоимость и цены</title>
-<!-- Себестоимость и цены (владелец 07.12.2026): материалы и работа из состава товара + сложность + люди + взносы + прочее → прибыль при цене каталога.
+<!-- Себестоимость и цены (владелец 07.12.2026): материалы и работа из состава товара + сложность + люди + налоги с зарплаты + прочее → прибыль при цене каталога.
      Считает сервер (prohub/src/pricing/cost.ts, vapi costcalc / costsave); страница только показывает. Ручки меняют расчёт сразу («что если»),
      в базу пишутся по «Сохранить». ES5: Telegram на старых Android. -->
 <style>
@@ -24,7 +24,9 @@
   table.pc th{ white-space:normal; vertical-align:bottom; }
   table.pc td.num{ white-space:nowrap; }
   table.pc td.nm b{ font-weight:600; }
-  .pos{ color:var(--green); } .neg{ color:var(--red); } .mid{ color:var(--amber); }
+  .pos{ color:var(--green); } .neg{ color:var(--red); } .mid{ color:var(--amber); } .unk{ color:var(--muted); }
+  table.pc td.pay .sub2, table.pc td.num .sub2.warn{ white-space:normal; }
+  table.pc td.pay .sub2 span{ white-space:nowrap; }
   tr.det>td{ background:var(--bg2); padding:var(--s-3) var(--s-4); }
   .bd{ display:grid; grid-template-columns:minmax(150px,auto) minmax(70px,auto) 1fr; gap:var(--s-1) var(--s-4); max-width:860px; font:var(--t-small); }
   .bd .v{ text-align:right; font-variant-numeric:tabular-nums; }
@@ -152,7 +154,7 @@ function chips(){
   var s=D.summary, t=K.profitPct;
   function c(id,cls,txt,n){ return '<span class="chip '+cls+(FLT===id?' on':'')+'" onclick="flt(\''+id+'\')">'+txt+' <b>'+n+'</b></span>'; }
   el('chips').innerHTML=c('','','все',s.products)+c('red','bad','в убыток',s.red)+c('amber','warn','прибыль меньше '+n1(t)+' %',s.amber)+c('green','ok','в норме',s.green)
-    +(s.noPrice?c('none','','без цены',s.noPrice):'')+(s.gaps?c('gaps','warn','материалы не досчитаны',s.gaps):'');
+    +(s.unsure?c('unsure','warn','прибыль не подтверждена',s.unsure):'')+(s.noPrice?c('none','','без цены',s.noPrice):'')+(s.gaps?c('gaps','warn','материалы не досчитаны',s.gaps):'');
 }
 function flt(id){ FLT=FLT===id?'':id; draw(); }
 function rowsNow(){
@@ -172,18 +174,24 @@ function rowsNow(){
   return rs;
 }
 function priceSub(r){ return r.priceCur==='EUR'?m2(r.priceEur)+' €':r.priceCur==='BYN'?'с НДС '+m2(r.priceByn):''; }
+// рубли → евро по курсу из панели; вся зарплата изделия — работа, сложность и люди: с неё считаются налоги
+function eur(x){ return K.eurRate>0&&x!=null?m2(x/K.eurRate)+' €':''; }
+function payOf(r){ return r.labor+r.complexity.rub+r.peopleSum; }
 function rowHtml(r){
-  var cls=r.light==='red'?'neg':r.light==='amber'?'mid':r.light==='green'?'pos':'', over=r.peopleSum+r.tax+r.otherSum, sk=esc(r.sku).replace(/'/g,'&#39;');
+  var cls=r.light==='red'?'neg':r.light==='amber'?'mid':r.light==='green'?'pos':r.light==='unsure'?'unk':'', sk=esc(r.sku).replace(/'/g,'&#39;');
+  // материалы досчитаны не все — себестоимость «от», прибыль «до»: настоящая прибыль меньше показанной
+  var from=r.gaps?'от ':'', upto=r.gaps?'до ':'';
   var h='<tr class="go" onclick="tog(\''+sk+'\')">'
     +'<td class="nm" data-l="Товар"><b>'+esc(r.name)+'</b><div class="sub2">'+esc(r.sku)+' · '+r.details+' '+plural(r.details,'вид','вида','видов')+' деталей · '+r.ops+' '+plural(r.ops,'операция','операции','операций')+'</div></td>'
     +'<td class="num" data-l="Материалы">'+m2(r.mat)+(r.gaps?'<div class="sub2 warn">не досчитано: '+r.gaps+' <a onclick="prodOpen(event,\''+sk+'\')">показать →</a></div>':'')+'</td>'
-    +'<td class="num" data-l="Работа">'+m2(r.labor)+'</td>'
-    +'<td class="num" data-l="Сложность">'+m2(r.complexity.rub)+'<div class="sub2">+'+r.complexity.pct+' % к работе</div></td>'
-    +'<td class="num" data-l="Люди, взносы, прочее">'+m2(over)+'</td>'
-    +'<td class="num" data-l="Себестоимость"><b>'+(r.gaps?'от ':'')+m2(r.cost)+'</b></td>'
+    +'<td class="num pay" data-l="Зарплата">'+m2(payOf(r))+'<div class="sub2"><span>работа '+m2(r.labor)+' ·</span> <span>сложность '+m2(r.complexity.rub)+' ·</span> <span>люди '+m2(r.peopleSum)+'</span></div></td>'
+    +'<td class="num" data-l="Налоги с зарплаты '+n1(K.taxPct)+' %">'+m2(r.tax)+'</td>'
+    +'<td class="num" data-l="Прочее">'+m2(r.otherSum)+'</td>'
+    +'<td class="num" data-l="Себестоимость"><b>'+from+m2(r.cost)+'</b><div class="sub2">'+from+eur(r.cost)+'</div></td>'
     +'<td class="num" data-l="Цена сейчас">'+(r.price==null?'<span class="sub2">нет в каталоге</span>':m2(r.price)+'<div class="sub2">'+priceSub(r)+'</div>')+'</td>'
-    +'<td class="num '+cls+'" data-l="Прибыль">'+(r.profit==null?'—':m2(r.profit)+'<div class="sub2">'+(r.gaps?'не больше ':'')+n1(r.profitPct)+' %</div>')+'</td>'
-    +'<td class="num" data-l="Цена при прибыли '+n1(K.profitPct)+' %">'+m2(r.target)+'<div class="sub2">'+(r.priceCur==='BYN'?'с НДС '+m2(r.targetGross):r.targetEur!=null?n1(r.targetEur)+' €':'')+'</div></td></tr>';
+    +'<td class="num '+cls+'" data-l="Прибыль"'+(r.gaps&&r.profit!=null?' title="Материалы досчитаны не все: себестоимость выше, прибыль меньше показанной"':'')+'>'
+      +(r.profit==null?'—':upto+m2(r.profit)+'<div class="sub2">'+upto+eur(r.profit)+' · '+n1(r.profitPct)+' %</div>')+'</td>'
+    +'<td class="num" data-l="Цена при прибыли '+n1(K.profitPct)+' %">'+from+m2(r.target)+'<div class="sub2">'+(r.priceCur==='BYN'?'с НДС '+m2(r.targetGross):r.targetEur!=null?n1(r.targetEur)+' €':'')+'</div></td></tr>';
   return OPEN[r.sku]?h+detHtml(r):h;
 }
 function detHtml(r){
@@ -191,23 +199,24 @@ function detHtml(r){
   var x=r.complexity, parts=function(a){ return a.filter(function(y){ return y.rub; }).map(function(y){ return esc(y.name)+' '+m2(y.rub); }).join(' · '); };
   var cw=r.ops+' '+plural(r.ops,'передача','передачи','передач')+' — '+n1(x.moveMin)+' мин · '+n1(r.dry)+' '+plural(Math.round(r.dry),'сушка','сушки','сушек')+' деталей — '+n1(x.dryMin)+' мин · '
     +r.details+' '+plural(r.details,'вид','вида','видов')+' деталей — '+n1(x.kindMin)+' мин. Всего '+n1(x.min)+' мин на штуку: передачи и виды — на партию '+m0(K.batch)+', сушка — на каждую деталь. Час — '+n1(K.hourRate)+' руб';
-  var pw=r.price==null?'':r.priceCur==='EUR'?m2(r.priceEur)+' € × курс '+n1(K.eurRate):'цена каталога '+m2(r.priceByn)+' за вычетом НДС';
+  var pw=r.price==null?'':r.priceCur==='EUR'?m2(r.priceEur)+' € × курс '+String(K.eurRate).replace('.',','):'цена каталога '+m2(r.priceByn)+' за вычетом НДС';
   return '<tr class="det"><td colspan="9"><div class="bd">'
     +line('Материалы',m2(r.mat),r.gaps?'не досчитано строк: '+r.gaps+' — сумма «не меньше»':'')
     +line('Работа',m2(r.labor),'сдельные расценки состава')
     +line('Сложность',m2(x.rub),cw)
     +line('Люди',m2(r.peopleSum),parts(r.people))
-    +line('Взносы '+n1(K.taxPct)+' %',m2(r.tax),'с работы, сложности и людей')
+    +line('Налоги с зарплаты',m2(r.tax),n1(K.taxPct)+' % от зарплаты '+m2(payOf(r))+' (работа + сложность + люди)')
     +line('Прочее',m2(r.otherSum),parts(r.other))
-    +line('Себестоимость',m2(r.cost),'','tot')
-    +(r.price==null?line('Цена сейчас','—','в каталоге нет цены'):line('Цена сейчас без НДС',m2(r.price),pw)+line('Прибыль',m2(r.profit),n1(r.profitPct)+' % к себестоимости'))
-    +line('Цена при прибыли '+n1(K.profitPct)+' %',m2(r.target),r.priceCur==='BYN'?'с НДС '+m2(r.targetGross):r.targetEur!=null?n1(r.targetEur)+' €':'')
+    +line('Себестоимость',(r.gaps?'от ':'')+m2(r.cost),eur(r.cost),'tot')
+    +(r.price==null?line('Цена сейчас','—','в каталоге нет цены'):line('Цена сейчас без НДС',m2(r.price),pw)
+      +line('Прибыль',(r.gaps?'до ':'')+m2(r.profit),eur(r.profit)+' · '+n1(r.profitPct)+' % к себестоимости'+(r.gaps?' — материалы досчитаны не все, на деле меньше':'')))
+    +line('Цена при прибыли '+n1(K.profitPct)+' %',(r.gaps?'от ':'')+m2(r.target),r.priceCur==='BYN'?'с НДС '+m2(r.targetGross):r.targetEur!=null?n1(r.targetEur)+' €':'')
     +'</div><div style="margin-top:var(--s-2)"><button class="link sm" onclick="prodOpen(event,\''+esc(r.sku).replace(/'/g,'&#39;')+'\')">открыть товар →</button></div></td></tr>';
 }
 function draw(){
   if(!D) return;
   chips();
-  el('th').innerHTML='<tr><th>Товар</th><th class="num">Материалы</th><th class="num">Работа</th><th class="num">Сложность</th><th class="num">Люди, взносы, прочее</th>'
+  el('th').innerHTML='<tr><th>Товар</th><th class="num">Материалы</th><th class="num">Зарплата</th><th class="num">Налоги с зарплаты '+n1(K.taxPct)+' %</th><th class="num">Прочее</th>'
     +'<th class="num">Себестоимость</th><th class="num">Цена сейчас</th><th class="num">Прибыль</th><th class="num">При прибыли '+n1(K.profitPct)+' %</th></tr>';
   var rs=rowsNow();
   el('tb').innerHTML=rs.length?rs.map(rowHtml).join(''):'<tr><td class="empty" colspan="9">Ничего не найдено.</td></tr>';
@@ -237,7 +246,7 @@ function panelDraw(){
   h+='<h4>Люди, % к работе <i id="kPplSum"></i></h4>';
   K.people.forEach(function(x,i){ h+='<div class="kr'+(x.pct?'':' zero')+'">'+kv('people.'+i+'.name',x.name,'nm')+kv('people.'+i+'.pct',x.pct)+'<span class="eq" id="kEq'+i+'"></span><button class="ic" title="убрать строку" onclick="kDel(\'people\','+i+')">✕</button></div>'; });
   h+='<button class="link sm" onclick="kAdd(\'people\')">＋ строка</button>';
-  h+='<h4>Взносы с зарплаты</h4>'+one('ко всей зарплате','taxPct','%');
+  h+='<h4>Налоги с зарплаты</h4>'+one('ко всей зарплате','taxPct','%');
   h+='<h4>Прочее</h4>';
   K.other.forEach(function(x,i){ h+='<div class="kr'+(x.pct?'':' zero')+'">'+kv('other.'+i+'.name',x.name,'nm')+kv('other.'+i+'.pct',x.pct)
     +'<select data-p="other.'+i+'.base" onchange="kn(this)">'+BASES.map(function(b){ return '<option value="'+b[0]+'"'+(b[0]===x.base?' selected':'')+'>'+b[1]+'</option>'; }).join('')+'</select>'
@@ -283,20 +292,23 @@ function kSave(){
 function help(){
   el('dlgT').textContent='Как считается';
   el('dlgB').innerHTML='<div class="hl">'
-    +'<p><b>Себестоимость</b> = материалы + работа + сложность + люди + взносы + прочее. Всё на одну штуку.</p>'
-    +'<p><b>Материалы и работа</b> — из состава товара. «Не досчитано» — у части строк нет цены или размера: сумма не меньше показанной.</p>'
+    +'<p><b>Себестоимость</b> = материалы + зарплата + налоги с зарплаты + прочее. Всё на одну штуку, в рублях; под суммой — евро по курсу из панели.</p>'
+    +'<p><b>Материалы и работа</b> — из состава товара, читаются заново при каждом открытии раздела. Расценка — из реестра операций. Цена материала — «цена для расчёта» из реестра материалов: средняя по всем закупкам + 10 %, меняется сама с каждой проведённой накладной. «Не досчитано» — у части строк нет цены или размера: сумма не меньше показанной.</p>'
+    +'<p><b>Зарплата</b> = работа + сложность + люди.</p>'
     +'<p><b>Сложность</b> — время, которое расценки не оплачивают. Каждую строку состава «деталь × операция» надо привезти стопкой, пересчитать и отдать дальше. За каждым видом детали следят, чтобы хватило до комплекта. Эти минуты считаются на партию и делятся на число изделий в ней. После каждого покрытия деталь кладут сушиться и потом снимают — это минуты на каждую деталь. Всё вместе стоит как час работы.</p>'
     +'<p><b>Люди</b> — процент к работе рабочих. Рядом с процентом — сколько это рублей при выработке за последние 30 дней.</p>'
-    +'<p><b>Взносы</b> — процент ко всей зарплате: работа, сложность, люди.</p>'
+    +'<p><b>Налоги с зарплаты</b> — что платим государству сверх выплаченного людям: взносы ФСЗН и страховка; у штатных — ещё подоходный и пенсионный, потому что наряд у них — сумма на руки. Процент берётся от всей зарплаты. Ориентир: подрядчик — около 35 %, штатный — около 56 %.</p>'
     +'<p><b>Прочее</b> — процент к работе, к материалам или к тому и другому.</p>'
     +'<p><b>Цена сейчас</b> — из каталога, без НДС: цена в евро по курсу, рублёвая — за вычетом НДС.</p>'
-    +'<p><b>Прибыль</b> — цена минус себестоимость; процент — к себестоимости.</p>'
+    +'<p><b>Прибыль</b> — цена минус себестоимость; процент — к себестоимости. Серое «до» — материалы досчитаны не все: себестоимость выше, прибыль меньше показанной.</p>'
     +'<p>Ручки справа меняют расчёт сразу и только на вашем экране. В базу они попадают по кнопке «Сохранить».</p></div>';
   el('dlg').style.display='flex';
 }
 
 try{ window.top.postMessage({tw:'hello',sec:qp('twsec')},'*'); }catch(e){}
-load();
+// раздел живёт в скрытом iframe: при возврате в него состав, расценки и цены материалов читаются заново, мимо минутного кэша сервера
+window.addEventListener('message',function(e){ var d=e&&e.data; if(d&&d.tw==='refresh') load(true); });
+load(true);
 </script>
 </body>
 </html>
