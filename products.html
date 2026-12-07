@@ -834,12 +834,24 @@ function dupProd(sku){ if(!prodBy(sku)) return; CLONESRC=sku; SEL={}; openCard('
 function openCard(sku){ EMODE=false; EM=[];   // редактор состава — только своего товара (22.10.2026: открывался состав прежнего)
   // карточка всегда открывается со свежим составом: пока она была закрыта, его мог поменять другой человек
   var ok0=pkey(sku); delete BOM[ok0]; delete COMP[ok0]; delete EDC[ok0]; BOMREV=EDCREV=EMREV=0; LIVE.note=''; LIVE.here=[];
-  CARD=sku; ARTSEL={}; PENDCONF=null; DIRTY=false; CARDDIRTY=false; LEAVEASK=false; DOPEN={}; renderTabs(); renderBody(); skuHintDraw(); window.scrollTo(0,0); }
+  BACKTO=NEXTBACK; NEXTBACK=null;
+  CARD=sku; ARTSEL={}; PENDCONF=null; DIRTY=false; CARDDIRTY=false; LEAVEASK=false; LEAVETO=''; DOPEN={}; renderTabs(); renderBody(); skuHintDraw(); window.scrollTo(0,0); }
 // переход «из карточки детали — в товар»: товар открывается на «Составе», деталь раскрыта и подсвечена
 var DETGO=null;
-function openAt(sku, det){ CTAB='comp'; DETGO=det?{ sku:sku, det:det }:null; openCard(sku); }
-function detGoRun(){ var g=DETGO; if(!g||!EMODE) return; DETGO=null; if(pkey(g.sku)===pkey(CARD)) gapDet(g.det); }
-function focusOpen(){ var s=qp('sku'), d=qp('det'); if(!s||!prodBy(s)) return; if(d) openAt(s,d); else openCard(s); }
+// BACKTO — откуда пришли в этот товар из карточки детали: {det, sku} — из другого товара, {det, sec} — из другого раздела («Реестр деталей»)
+var BACKTO=null, NEXTBACK=null, LEAVETO='';
+function openAt(sku, det, back, card){ CTAB='comp'; DETGO=det?{ sku:sku, det:det, card:!!card }:null; NEXTBACK=back||null; openCard(sku); }
+function detGoRun(){ var g=DETGO; if(!g||!EMODE) return; DETGO=null; if(pkey(g.sku)!==pkey(CARD)) return; gapDet(g.det);
+  if(g.card) EM.some(function(d,i){ if(pkey(d.detail)===pkey(g.det)){ detCardFrom(i); return true; } return false; }); }
+function focusOpen(){ var s=qp('sku'), d=qp('det'); if(!s||!prodBy(s)) return; if(d) openAt(s,d,{ det:d, sec:qp('back') }); else openCard(s); }
+// «← к детали»: вернуться туда, откуда пришли, и снова открыть карточку детали
+function detBack(force){ var b=BACKTO; if(!b) return;
+  if(!force&&(CARDDIRTY||DIRTY)&&prodBy(CARD)){ LEAVEASK=true; LEAVETO='det'; saveBarDraw(); return; }
+  if(b.sku){ if(DIRTY){ DIRTY=false; EMODE=false; delete EDC[pkey(EDART)]; } openAt(b.sku, b.det, null, true); return; }
+  try{ sessionStorage.setItem('twBackDet', b.det); }catch(e){}
+  cardBack(1);
+  if(b.sec&&window.top!==window){ try{ window.top.postMessage({tw:'go',id:b.sec},'*'); }catch(e){} } else history.back();
+}
 function fld(id,label,val,ph,wide,listId,oninput){
   return '<div'+(wide?' style="grid-column:1/-1"':'')+'><label class="f">'+label+'</label><input id="c_'+id+'" value="'+esc(val||'')+'"'
     +(ph?' placeholder="'+esc(ph)+'"':'')+(listId?' list="'+listId+'"':'')+(oninput?' oninput="'+oninput+'"':'')+'></div>';
@@ -904,7 +916,9 @@ function cardView(){
   // вкладки товара (04.12.2026) и состояние сохранения (06.12.2026) — одна липкая строка: видно, что ты в товаре, на какой вкладке и нужно ли что-то сохранять.
   // «Карточка» — поля товара (кнопка «Сохранить» появляется, когда поле изменили); «Состав» и «Материалы» сохраняются сразу, кроме списка деталей и операций —
   // у него «Сохранить состав» (состав пишется целиком, от него пересобираются заказы)
+  // «← к детали» — в липкой панели: товар открыт на детали в середине состава, верхняя панель уехала
   h+='<div class="toolbar cardbar">'
+    +(BACKTO&&!isNew?'<button class="btn back" onclick="detBack()" title="вернуться к детали «'+esc(BACKTO.det)+'»">← к детали</button>':'')
     +(!isNew?'<div class="tabs seg" id="cardTabs"><button data-t="main" onclick="cardTab(\'main\')">Карточка<span id="tb_main"></span></button><button data-t="comp" onclick="cardTab(\'comp\')">Состав<span id="tb_comp"></span></button><button data-t="mats" onclick="cardTab(\'mats\')">Материалы</button></div>':'')
     +'<span class="livewho" id="liveWho"></span><div class="end" id="saveBar"></div></div>';
   h+='<div id="cardMain">';
@@ -1075,14 +1089,14 @@ var CTAB='main', BOM={};
 var CARDDIRTY=false, LEAVEASK=false;
 function cardTouched(){ if(CARDDIRTY||CARD===null) return; CARDDIRTY=true; saveBarDraw(); }
 function cardBack(force){
-  if(!force&&(CARDDIRTY||DIRTY)&&prodBy(CARD)){ LEAVEASK=true; saveBarDraw(); return; }
+  if(!force&&(CARDDIRTY||DIRTY)&&prodBy(CARD)){ LEAVEASK=true; LEAVETO=''; saveBarDraw(); return; }
   if(DIRTY){ DIRTY=false; EMODE=false; delete EDC[pkey(EDART)]; }
   LEAVEASK=false; CARDDIRTY=false; CARD=null; renderTabs(); renderBody();
 }
 function saveBarDraw(){
   var b=$('saveBar'); if(!b) return; var isNew=!prodBy(CARD), h;
   var ok=function(tip){ return '<span class="svst" title="'+tip+'">✓ сохранено</span>'; };
-  if(LEAVEASK) h='<span class="svst warn">не сохранено</span> <button class="btn sm" onclick="LEAVEASK=false;saveBarDraw()">Остаться</button> <button class="btn sm danger" onclick="cardBack(1)">Выйти без сохранения</button>';
+  if(LEAVEASK) h='<span class="svst warn">не сохранено</span> <button class="btn sm" onclick="LEAVEASK=false;saveBarDraw()">Остаться</button> <button class="btn sm danger" onclick="'+(LEAVETO==='det'?'detBack(1)':'cardBack(1)')+'">Выйти без сохранения</button>';
   else if(isNew) h='<button class="btn pri" onclick="cardSave()">💾 Создать товар</button>';
   else if(DIRTY&&CTAB!=='main') h='<span class="svst warn">не сохранено</span> <button class="btn sm" onclick="emCancel()">Отменить</button> <button class="btn pri" onclick="editSave()">💾 Сохранить состав</button>';
   else if(CTAB==='main') h=CARDDIRTY?'<span class="svst warn">не сохранено</span> <button class="btn pri" onclick="cardSave()">💾 Сохранить</button>'
@@ -2084,7 +2098,7 @@ function detCardGo(sku, det){
   if(pkey(sku)===pkey(CARD)){ gapDet(det); return; }
   if(DIRTY||CARDDIRTY) return 'В открытом товаре есть несохранённые правки — сохраните или отмените их, потом переходите.';
   if(!prodBy(sku)) return 'Товара '+sku+' нет в списке — обновите страницу.';
-  openAt(sku, det);
+  openAt(sku, det, { det:det, sku:CARD });
 }
 function emImgDraw(di){ var e=$('be_img_'+di); if(e&&EM[di]) e.innerHTML=emImgHtml(di,bomDetOf(EM[di].detail)); }
 function emImgMsg(di,t){ var m=$('be_imsg_'+di); if(m){ m.className='msg err'; m.textContent=t; } }
