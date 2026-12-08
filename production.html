@@ -887,10 +887,11 @@ function renderShop(){
   (r.products||[]).forEach(function(p){ (p.ops||[]).forEach(function(o){ if(!o.rework) return; var k=(p.eq+'|'+p.model+'|'+o.detail).toLowerCase(); var x=RW[k]=RW[k]||{sand:0,paint:0}; x.sand+=o.rework.sand||0; x.paint+=o.rework.paint||0; }); });
   var sw='<div class="mxsw">'+[['done','Сделано'],['lie','На участке'],['left','Осталось']].map(function(t){ return '<span class="'+(v===t[0]?'on':'')+'" onclick="shopView(\''+t[0]+'\')">'+t[1]+'</span>'; }).join('')+'</div>';
   var q=(r.queue||[]).map(function(o){ return '<b>'+esc(o.num)+'</b>'+(o.paused?' <span class="muted">(на паузе)</span>':''); }).join(' → ');
-  app.innerHTML='<div class="toolbar"><button class="sec" onclick="VIEW=\'list\';render()">← заказы</button> <b>📦 Склад цеха</b> <span class="pill mute">пробный вид · только просмотр</span><div class="end">'+sw+'</div></div>'
+  app.innerHTML='<div class="toolbar"><button class="sec" onclick="VIEW=\'list\';render()">← заказы</button> <b>📦 Склад цеха</b>'+(r.live?'':' <span class="pill mute">пробный вид · только просмотр</span>')+'<div class="end">'+sw+'</div></div>'
     +'<div class="note hint">Все открытые заказы одной таблицей: строка — деталь в одном состоянии, клетка — операция. «Нужно» — на все заказы вместе (наведите — по заказам). '
     +'Очередь заказов: '+(q||'—')+'.'+(r.pooled>0?' Сделанное сверх потребности одного заказа закрыло нехватку другого: <b>'+r1(r.pooled)+'</b> шт.':'')
-    +' Учёт пока ведётся по заказам — здесь цифры только складываются, править их нужно в карточке заказа.</div>'
+    +(r.live?' Детали на участках общие: заказы получают их по очереди.'+(r.free>0?' Лежит сверх потребности всех заказов: <b>'+r1(r.free)+'</b> шт.':'')+' Править цифры — в карточке заказа: переучёт ставит место целиком.'
+      :' Учёт пока ведётся по заказам — здесь цифры только складываются, править их нужно в карточке заказа.')+'</div>'
     +((r.skipped||[]).length?'<div class="pill warn" style="white-space:normal;height:auto">не вошли: '+r.skipped.map(esc).join('; ')+'</div>':'')
     +'<div id="pan_sum_'+id+'">'+summaryMatrixHtml(id,r)+'</div>';
   fitWraps();
@@ -1755,7 +1756,7 @@ function summaryMatrixHtml(id,r){
         if(row.up&&row.up[c]) return '<td class="spl" title="до развилки деталь общая — цифра в строке детали выше">↑</td>';
         var x=row.cells[c]; if(!x) return '<td class="no"></td>';
         if(CM) return cntCell(row,c,x);
-        var done=x.left<=0.001, tip=row.name+' · '+c+'\nможно делать сейчас (прошли предыдущую): '+r1(x.avail)+'\nосталось сделать: '+r1(x.left)+' · сделано '+r1(x.ready)+' из '+r1(x.need)+'\nлежат после операции: '+r1(x.fact)+'\nнажми — поправить «лежит сейчас»';
+        var done=x.left<=0.001, tip=row.name+' · '+c+'\nможно делать сейчас (прошли предыдущую): '+r1(x.avail)+'\nосталось сделать: '+r1(x.left)+' · сделано '+r1(x.ready)+' из '+r1(x.need)+'\nлежат после операции'+(shareDiff(x)?' — этому заказу':'')+': '+r1(x.fact)+(shareDiff(x)?'\nна участке всего, для всех заказов: '+r1(cellAll(x)):'')+'\nнажми — поправить «лежит сейчас»';
         if(SV==='done'){   // как клетка «Сделано» в карточке товара: принято, «+подано», полоска принято/подано с видимым хвостом
           if(c==='Раскрой'&&!row.prod&&!row.sub) return cutDoneCell(x,row.name,x.need);
           var rd=x.ready, pb='';
@@ -1814,8 +1815,9 @@ function cntStart(id){
 /* поле клетки: ks — клетки ведомости этого места (обычно одна); вписанное идёт в первую, остальные очищаются */
 function cntInput(ks,was,row,c){
   var has=false, v=0; ks.forEach(function(k){ var q=CNT.vals[k]; if(q!==undefined&&q!==''){ has=true; v+=Number(q)||0; } });
+  if(CNT.K.shop&&CNT.K.was){ var w=0, any=false; ks.forEach(function(k){ if(CNT.K.was[k]!=null){ any=true; w+=Number(CNT.K.was[k])||0; } }); if(any) was=w; }
   var kk=ks.join(CSEP); CNT.info[kk]={ name:row.name, tag:row.tag||'', op:c, was:r1(was) };
-  return '<td class="cnt'+(has?' has':'')+(CNT.mark[kk]?' '+CNT.mark[kk]:'')+'" title="'+esc(row.name+(row.tag?' · '+row.tag:'')+' · '+c+'\nсейчас по программе: '+r1(was)+'\nвпишите, сколько лежит на самом деле; пусто — не считали')+'">'
+  return '<td class="cnt'+(has?' has':'')+(CNT.mark[kk]?' '+CNT.mark[kk]:'')+'" title="'+esc(row.name+(row.tag?' · '+row.tag:'')+' · '+c+'\nсейчас по программе: '+r1(was)+(CNT.K.shop?' — на участке всего, для всех заказов':'')+'\nвпишите, сколько лежит на самом деле; пусто — не считали')+'">'
     +'<input inputmode="decimal" autocomplete="off" data-k="'+esc(kk)+'" value="'+(has?r1(v):'')+'" placeholder="'+(was>0?r1(was):'·')+'" onchange="cntSet(this)" onkeydown="cntKey(event,this)"></td>';
 }
 function cntKeys(map,ids){ var ks=[]; (ids||[]).forEach(function(i){ var k=map[i]; if(k&&ks.indexOf(k)<0) ks.push(k); }); return ks; }
@@ -1897,7 +1899,7 @@ function cntApplyDlg(partial){
   var p=cntPreview(partial), line=function(i){ return esc(i.name)+(i.tag?' · '+esc(i.tag):'')+' · '+esc(i.op); };
   var day=(document.getElementById('cntdate')||{}).value||cntIso();
   var body='<div class="tabs seg"><button class="'+(partial?'on':'')+'" onclick="cntApplyDlg(true)">Только вписанное</button><button class="'+(partial?'':'on')+'" onclick="cntApplyDlg(false)">Полный переучёт</button></div>'
-    +'<div class="small" style="margin:var(--s-2) 0">'+(partial?'Меняются только вписанные клетки, остальные остаются как были.':'Пересчитан весь заказ: в системе останутся ровно вписанные цифры, <b>пустая клетка = 0</b>.')+'</div>'
+    +'<div class="small" style="margin:var(--s-2) 0">'+(partial?'Меняются только вписанные клетки, остальные остаются как были.':'Пересчитан весь заказ: в системе останутся ровно вписанные цифры, <b>пустая клетка = 0</b>.'+(CNT&&CNT.K.shop?' Детали на участках общие — ноль встанет для всех заказов.':''))+'</div>'
     +'<label class="small">Дата переучёта <input type="date" id="cntdate" value="'+day+'" max="'+cntIso()+'"></label>'
     +'<div class="small" style="margin-top:var(--s-2)">Вписано клеток: <b>'+p.n+'</b> · изменят остаток: <b>'+p.ch.length+'</b></div>'
     +(p.ch.length?'<div class="cntlist">'+p.ch.map(function(x){ return '<div>'+line(x.i)+': '+x.i.was+' → <b>'+x.now+'</b></div>'; }).join('')+'</div>':'')
@@ -1964,22 +1966,30 @@ function shortModels(list,all){
   while(w.every(function(x){ return x[n]!==undefined&&x[n]===w[0][n]; })) n++;
   return list.map(function(m){ var x=String(m).split(/\s+/).slice(n); if(x.length>1&&/^fold(able)?$/i.test(x[0])) x=x.slice(1); return x.join(' ')||m; }).join(', ');
 }
-function sumCell(){ return { need:0, ready:0, fact:0, left:0, avail:0, pend:0, qc:0, lifted:0, oR:0, oF:0, oL:0, ids:[] }; }
+function sumCell(){ return { need:0, ready:0, fact:0, left:0, avail:0, pend:0, qc:0, lifted:0, oR:0, oF:0, oL:0, ids:[], pk:{} }; }
 function sumAdd(c,o){ c.need+=Number(o.need)||0; c.ready+=Number(o.readyEff!=null?o.readyEff:o.ready)||0; c.fact+=Number(o.fact)||0; c.left+=Number(o.left)||0; c.avail+=Number(o.avail)||0; c.pend+=(Number(o.pend)||0)+(Number(o.qc)||0); c.qc+=Number(o.qc)||0; c.lifted+=Number(o.lifted)||0; c.ids.push(o.id);
+  if(o.placeQty!=null&&o.place) c.pk[o.place]=Math.max(0,Number(o.placeQty)||0);
   // вид «по общему складу»: o.own — как строку считает сам заказ
   var w=o.own; c.oR+=w?w.readyEff:Number(o.readyEff!=null?o.readyEff:o.ready)||0; c.oF+=w?w.fact:Number(o.fact)||0; c.oL+=w?w.left:Number(o.left)||0; if(w) c.sd=1; }
-function sumMerge(c,x){ ['need','ready','fact','left','avail','pend','qc','lifted','oR','oF','oL'].forEach(function(k){ c[k]+=x[k]; }); if(x.sd) c.sd=1; c.ids=c.ids.concat(x.ids); }
+function sumMerge(c,x){ ['need','ready','fact','left','avail','pend','qc','lifted','oR','oF','oL'].forEach(function(k){ c[k]+=x[k]; }); if(x.sd) c.sd=1; c.ids=c.ids.concat(x.ids); Object.keys(x.pk||{}).forEach(function(k){ c.pk[k]=x.pk[k]; }); }
+/* общий склад цеха: на месте лежит всего (null — заказ со своими местами) */
+function cellAll(x){ var ks=Object.keys((x&&x.pk)||{}); if(!ks.length) return null; var t=0; ks.forEach(function(k){ t+=x.pk[k]; }); return t; }
+function shareDiff(x){ var a=cellAll(x); return a!=null&&Math.abs(a-(Number(x.fact)||0))>0.05; }
+function isShop(id){ var r=OPSR[id]; return !!(r&&r.order&&r.order.shop); }
 /* вид сводной: можно делать / осталось / лежит — запоминается */
 function sumView(){ return mxView(); }   // один вид на обе вкладки
 function setSumView(v){ try{ localStorage.setItem('tw_prod_mx',v); }catch(e){} cntDraw(CUR); }
 var OPSR={};
 /* ── заказ по общему складу цеха (шаг 2, пробный вид): те же строки, цифры — из раздачи склада по очереди заказов; только просмотр ── */
 var SHOPO={};
-function shopOLoad(id){ if(PART[id]) return;
+function shopOLoad(id){ if(PART[id]) return; if(isShop(id)){ SHOPO[id]=null; return; }
   api({vapi:'shoporder',batch:id}).then(function(r){ var on=!!(SHOPO[id]&&SHOPO[id].on); SHOPO[id]={ r:r&&r.ok?r:null, on:on&&!!(r&&r.ok) }; cntDraw(id); }).catch(function(){}); }
 function shopOOn(id){ var s=SHOPO[id]; return !!(s&&s.on&&s.r&&!PART[id]&&!cntOn(id)); }
 function shopOSet(id,on){ if(SHOPO[id]){ SHOPO[id].on=!!on; cntDraw(id); } }
-function shopLineHtml(id){ var s=SHOPO[id]; if(!s||!s.r||PART[id]||cntOn(id)) return ''; var h=s.r.shop||{}, n=(h.queue||[]).length;
+function shopLineHtml(id){ var s=SHOPO[id];
+  if(isShop(id)&&!PART[id]&&!cntOn(id)){ var Q=OPSR[id].order.shop, qq=Q.queue||[];
+    return '<div class="shopl muted" title="'+esc('Очередь: '+qq.join(' → ')+'. Детали на участках общие для всех заказов: сначала их получает заказ, который в очереди раньше. Переучёт и правка «лежит» ставят место целиком.')+'">📦 Детали — с общего склада цеха'+(Q.pos?' · в очереди заказов '+Q.pos+'-й из '+qq.length:'')+'</div>'; }
+  if(!s||!s.r||PART[id]||cntOn(id)) return ''; var h=s.r.shop||{}, n=(h.queue||[]).length;
   var ap=h.selfDiff?'≈ ':'', q='в очереди заказов '+h.pos+'-й из '+n, tip='Очередь: '+(h.queue||[]).join(' → ')+'. Детали на участках общие: сначала их получает заказ, который в очереди раньше.'+(h.selfDiff?' Заказ на старом расчёте — это оценка; точные цифры будут после переучёта цеха.':'');
   if(!h.changed) return '<div class="shopl muted" title="'+esc(tip)+'">📦 По общему складу цеха цифры заказа те же · '+q+'</div>';
   if(s.on) return '<div class="shopl on" title="'+esc(tip)+'">📦 <b>Показано по общему складу цеха</b> · готовность <b>'+ap+r1(h.pct)+'%</b> · отличия обведены · только просмотр <button class="sec sm" onclick="shopOSet(\''+id+'\',0)">вернуть цифры заказа</button></div>';
@@ -2320,7 +2330,7 @@ function indexOps(id,r){
   var m={};
   (r.products||[]).forEach(function(p){ (p.ops||[]).forEach(function(o){
     m[o.id]={eq:p.eq,model:p.model,detail:o.detail,op:o.op,fact:o.fact,need:o.need,rate:o.rate,
-             ready:o.ready,readyEff:o.readyEff,done:o.done,stock:o.stock,left:o.left,nextOp:o.nextOp,nextReady:o.nextReady,place:o.place||''};
+             ready:o.ready,readyEff:o.readyEff,done:o.done,stock:o.stock,left:o.left,nextOp:o.nextOp,nextReady:o.nextReady,place:o.place||'',placeQty:o.placeQty};
   }); });
   FLOORROWS[id]=m;
 }
@@ -2335,12 +2345,12 @@ function openFact(id,idsCsv){
   if(isLedger(id)){
     var G=[],byP={};
     ids.forEach(function(oid){ var o=M[oid]; if(!o) return; var k=o.place||oid;
-      if(!byP[k]){ byP[k]={op:oid,models:[],need:0,ready:0,fact:0}; G.push(byP[k]); }
+      if(!byP[k]){ byP[k]={op:oid,models:[],need:0,ready:0,fact:0,all:(o.placeQty!=null?Math.max(0,Number(o.placeQty)||0):null)}; G.push(byP[k]); }
       var g=byP[k]; g.models.push(o.model||o.eq); g.need+=Number(o.need)||0; g.ready+=Number(o.readyEff)||0; g.fact+=Number(o.fact)||0; });
     rows=G.map(function(g){
       return '<div class="mvn"><span style="flex:1">'+(g.models.length>1?('Все товары: '+esc(g.models.join(', '))):esc(g.models[0]))
-        +' <span class="muted">· нужно '+r1(g.need)+' · всего прошло '+r1(g.ready)+'</span></span>'
-        +'<input class="q fcq" data-op="'+esc(g.op)+'" data-was="'+r1(g.fact)+'" value="'+r1(g.fact)+'" inputmode="decimal"></div>';
+        +' <span class="muted">· нужно '+r1(g.need)+' · всего прошло '+r1(g.ready)+(g.all!=null&&Math.abs(g.all-g.fact)>0.05?' · из лежащего этому заказу '+r1(g.fact):'')+'</span></span>'
+        +'<input class="q fcq" data-op="'+esc(g.op)+'" data-was="'+r1(g.all!=null?g.all:g.fact)+'" value="'+r1(g.all!=null?g.all:g.fact)+'" inputmode="decimal"></div>';
     }).join('');
   } else rows=ids.map(function(oid){
     var o=M[oid]; if(!o) return '';
@@ -2356,7 +2366,7 @@ function openFact(id,idsCsv){
     +'<div class="muted small">деталь «'+esc(c.detail)+'» · операция «'+esc(c.op)+'»</div>'
     +rows
     +'<div style="margin-top:var(--s-3)"><input id="fcnote" placeholder="почему правим — пересчитали, нашли на складе…" style="width:100%"></div>'
-    +'<div class="muted small" style="margin-top:var(--s-2)">'+(isLedger(id)?'наряды и зарплата не меняются: правка «лежит» записывается в журнал места, разница — в «Расхождения».':'наряды и зарплата не меняются: правятся только начальные остатки. Предыдущие операции подтянутся вверх, если понадобится.')+'</div>'
+    +'<div class="muted small" style="margin-top:var(--s-2)">'+(isShop(id)?'Общий склад цеха: цифра — сколько лежит на участке всего, для всех заказов. ':'')+(isLedger(id)?'наряды и зарплата не меняются: правка «лежит» записывается в журнал места, разница — в «Расхождения».':'наряды и зарплата не меняются: правятся только начальные остатки. Предыдущие операции подтянутся вверх, если понадобится.')+'</div>'
     +'<div class="row" style="margin-top:var(--s-3);gap:var(--s-2)">'
       +'<button onclick="saveFact(\''+id+'\')">Сохранить</button>'
       +'<button class="sec" onclick="closeFact()">Отмена</button></div>'
