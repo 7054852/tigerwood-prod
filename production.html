@@ -278,6 +278,7 @@
   table.floor.mx td .sub{ display:inline-block; font:var(--t-tiny); line-height:16px; color:var(--muted); white-space:nowrap; margin:0 0 0 4px; vertical-align:top; }   /* в одну строку с главной цифрой, чтобы не наезжать на полоску; margin целиком: у темы .sub имеет отступ снизу 24 px */
   table.floor.mx td .chk{ vertical-align:top; line-height:16px; }
   table.floor.mx td .sub.q{ color:var(--green); font-weight:600; }   /* подано, ждёт проверки — зелёным, как и полоска */
+  table.floor.mx td .sub.mach{ color:var(--text); font-weight:600; }   /* ⚙ станок — оплата по времени (08.12.2026) */
   table.floor.mx td .sub.gap{ color:var(--orange,#e8820c); font-weight:600; }   /* «ждём N» — следующие операции отчитались больше, чем эта: чей-то наряд не подан/не принят (29.10.2026) */
   table.floor.mx td.over{ background-color:var(--amber-bg); }   /* сверх плана — видно фоном, а не только цветом цифры */
   table.floor.mx td.over .flf{ color:var(--amber); }
@@ -1355,7 +1356,7 @@ function loadOps(id){
   Promise.all([api({vapi:'orderops',batch:id,part:PART[id]||''}), api({vapi:'cutstock'}).catch(function(){ return null; }), api({vapi:'orderwip',batch:id}).catch(function(){ return null; })]).then(function(res){ var r=res[0], cs=res[1], ow=res[2];
     CUTS={}; ((cs&&cs.items)||[]).forEach(function(x){ CUTS[String(x.detail).toLowerCase()]=Number(x.stock)||0; });
     WIPS=(ow&&ow.ok&&ow.byOp)||{};   // склад деталей по операциям: излишек переучёта сверх потребности (29.10.2026)
-    if(!r||!r.ok){ box.innerHTML='<div class="err">'+esc((r&&r.error)||'ошибка')+'</div>'; return; } renderOps(id,r); loadDisc(id); });
+    if(!r||!r.ok){ box.innerHTML='<div class="err">'+esc((r&&r.error)||'ошибка')+'</div>'; return; } Object.assign(ORDPAY,r.pay||{}); renderOps(id,r); loadDisc(id); });
 }
 function renderOps(id,r){
   var box=$('ops_'+id); if(!box) return;
@@ -1473,7 +1474,12 @@ function qcTd(qc,c,x,row){
   return '<td class="qcw'+(v>0?' has':'')+'" title="'+esc((x.detail||row.name)+' · '+c+'\nждёт ОТК: сделано и подано нарядом, контролёр ещё не принял — '+r1(v)+'\nпосле приёмки перейдут в «'+c+'»')+'"><span class="flf'+(v>0?'':' z')+'">'+(v>0?r1(v):'·')+'</span></td>';
 }
 /* «ждём N» (оранжевым): следующие операции цепочки подали или приняли на N больше, чем здесь отчитались — наряд по этой операции не подан или не принят */
-function gapSub(x,op){ var g=(op==='Раскрой')?0:(Number(x&&x.lifted)||0); return g>0?'<span class="sub gap" title="'+esc((x.detail||'')+' · '+(op||'')+'\nследующая операция взяла на '+r1(g)+' больше, чем здесь было (принятые и ждущие ОТК наряды) — наряд по этой операции не подан или не принят. Переучёт запишет факт и снимет ожидание')+'">ждём '+r1(g)+'</span>':''; }
+/* ⚙ станок: режим оплаты деталь·операция «по времени» (08.12.2026: «не вижу шлифовку на станке»); оклад — приёмка покраски */
+var ORDPAY={};
+function machSub(x,op){ var p=ORDPAY[(String(x&&x.detail||'').trim()+'|'+String(op||'').trim()).toLowerCase()];
+  return p==='по времени'?'<span class="sub mach" title="станок: штуки двигают заказ, оплата по времени">⚙</span>':''; }
+function gapSub(x,op){ return machSub(x,op)+gapSub0(x,op); }
+function gapSub0(x,op){ var g=(op==='Раскрой')?0:(Number(x&&x.lifted)||0); return g>0?'<span class="sub gap" title="'+esc((x.detail||'')+' · '+(op||'')+'\nследующая операция взяла на '+r1(g)+' больше, чем здесь было (принятые и ждущие ОТК наряды) — наряд по этой операции не подан или не принят. Переучёт запишет факт и снимет ожидание')+'">ждём '+r1(g)+'</span>':''; }
 /* «Сделано» для раскроя (владелец 29.10.2026): раскроено = ушло в заказ + на складе раскроя, но не больше потребности (склад общий для всех заказов) */
 function cutDoneCell(o,rowName,need){
   var st=CUTS[String(rowName).toLowerCase()]||0, rd=Number(o.readyEff!=null?o.readyEff:o.ready)||0, use=Math.min(st,Math.max(0,need-rd)), v=r1(Math.min(need,rd+st)), done=v>=need-0.001;
