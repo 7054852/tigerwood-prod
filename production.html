@@ -2066,7 +2066,7 @@ function indexOps(id,r){
   var m={};
   (r.products||[]).forEach(function(p){ (p.ops||[]).forEach(function(o){
     m[o.id]={eq:p.eq,model:p.model,detail:o.detail,op:o.op,fact:o.fact,need:o.need,rate:o.rate,
-             ready:o.ready,done:o.done,stock:o.stock,left:o.left,nextOp:o.nextOp,nextReady:o.nextReady};
+             ready:o.ready,readyEff:o.readyEff,done:o.done,stock:o.stock,left:o.left,nextOp:o.nextOp,nextReady:o.nextReady,place:o.place||''};
   }); });
   FLOORROWS[id]=m;
 }
@@ -2075,7 +2075,19 @@ function openFact(id,idsCsv){
   var ids=String(idsCsv||'').split(',').filter(Boolean), M=FLOORROWS[id]||{};
   var first=M[ids[0]]; if(!first) return;
   var c={ detail:first.detail, op:first.op };
-  var rows=ids.map(function(oid){
+  // новое ядро: одно место на несколько товаров (до развилки цвета — общее на весь заказ) — одна цифра на место, без разнесения по товарам
+  var rows;
+  if(isLedger(id)){
+    var G=[],byP={};
+    ids.forEach(function(oid){ var o=M[oid]; if(!o) return; var k=o.place||oid;
+      if(!byP[k]){ byP[k]={op:oid,models:[],need:0,ready:0,fact:0}; G.push(byP[k]); }
+      var g=byP[k]; g.models.push(o.model||o.eq); g.need+=Number(o.need)||0; g.ready+=Number(o.readyEff)||0; g.fact+=Number(o.fact)||0; });
+    rows=G.map(function(g){
+      return '<div class="mvn"><span style="flex:1">'+(g.models.length>1?('Все товары: '+esc(g.models.join(', '))):esc(g.models[0]))
+        +' <span class="muted">· нужно '+r1(g.need)+' · всего прошло '+r1(g.ready)+'</span></span>'
+        +'<input class="q fcq" data-op="'+esc(g.op)+'" data-was="'+r1(g.fact)+'" value="'+r1(g.fact)+'" inputmode="decimal"></div>';
+    }).join('');
+  } else rows=ids.map(function(oid){
     var o=M[oid]; if(!o) return '';
     return '<div class="mvn"><span style="flex:1">'+esc(o.model||o.eq)
       +' <span class="muted">· нужно '+r1(o.need)+' · всего прошло '+r1(o.ready)
@@ -2161,7 +2173,8 @@ function saveFact(id){
     var oid=inp.getAttribute('data-op'), o=M[oid];
     var val=Number(String(inp.value).replace(',','.'));
     if(!isFinite(val)||val<0) return;
-    if(o && Math.abs(val-(Number(o.fact)||0))<0.001) return;    // не трогали — не пишем
+    var was=inp.hasAttribute('data-was')?Number(inp.getAttribute('data-was')):(o?Number(o.fact)||0:NaN);
+    if(Math.abs(val-was)<0.001) return;    // не трогали — не пишем
     list.push({op:oid,qty:val});
   });
   if(!list.length){ closeFact(); return; }
