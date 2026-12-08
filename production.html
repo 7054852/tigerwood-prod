@@ -326,6 +326,18 @@
   .gcard.open .gcar{ transform:rotate(90deg); }
   .gbody{ display:none; padding:0 var(--s-3) var(--s-3); overflow-x:auto; } .gcard.open .gbody{ display:block; }
   .pill.sh{ cursor:help; }
+  /* переучёт прямо в таблице: поле в клетке, полоса действий прилипает к низу */
+  table.floor.mx td.cnt{ padding:1px 2px; vertical-align:middle; }
+  table.floor.mx td.cnt input{ width:100%; min-width:40px; height:26px; box-sizing:border-box; text-align:center; font:var(--t-small); font-weight:600; color:var(--fg); background:var(--card); border:1px solid var(--line2); border-radius:6px; padding:0 2px; }
+  table.floor.mx td.cnt input::placeholder{ color:var(--muted); font-weight:400; }
+  table.floor.mx td.cnt input:focus{ outline:2px solid var(--accent); outline-offset:-1px; }
+  table.floor.mx td.cnt.has input{ background:var(--green-bg); }
+  table.floor.mx td.cnt.cwait input{ border-color:var(--amber); } table.floor.mx td.cnt.cok input{ border-color:var(--green); } table.floor.mx td.cnt.cerr input{ border-color:var(--red); background:var(--red-bg); }
+  .cntbar{ position:sticky; bottom:0; z-index:6; display:flex; flex-wrap:wrap; align-items:center; gap:var(--s-2); margin-top:var(--s-2); padding:var(--s-2) var(--s-3); background:var(--card2); border:1px solid var(--line2); border-radius:10px; }
+  .cntbar .end{ margin-left:auto; display:flex; flex-wrap:wrap; gap:var(--s-2); }
+  .cntdone{ display:flex; flex-wrap:wrap; align-items:center; gap:var(--s-2); margin:var(--s-2) 0; padding:var(--s-2) var(--s-3); background:var(--green-bg); border-radius:10px; }
+  .cntlist{ max-height:220px; overflow:auto; margin-top:var(--s-2); font:var(--t-small); }
+  .cntlist div{ padding:2px 0; border-bottom:1px solid var(--line); }
   /* характеристика детали в сводной: шлиф. / лак / масло / цвет */
   table.floor.mx .dn .pill.fin{ background:var(--line2); color:var(--fg); font-weight:600; flex:none; margin-left:0; }
   table.floor.mx .dnx.dnf{ display:flex; gap:4px; align-items:flex-start; }
@@ -1154,7 +1166,7 @@ function renderDetail(){
       +((b.shipped||0)>0?('<button class="sec" title="что и когда увозили" onclick="shipLog(\''+b.id+'\')">🚚 История</button>'):'')
       +(b.status==='отгружено'?'':'<button class="sec" title="'+(b.paused?'снова принимать наряды по этому заказу':'заказ в производство передан, но делать его ещё рано: пока стоит пауза, наряды по нему подать нельзя')+'" onclick="pauseOrder(\''+b.id+'\',\''+esc(b.num)+'\','+(b.paused?0:1)+')">'+(b.paused?'▶ Снять с паузы':'⏸ На паузу')+'</button>').replace('class="sec"', b.paused?'':'class="sec"')
       +'<button class="sec" title="что делать завтра (ночью — сегодня) на каждом участке, чтобы заказ шёл к упаковке без затора" onclick="openDayPlan(\''+b.id+'\',\'\')">📋 План на день</button>'
-      +'<button class="sec" title="печатный лист: пойти в цех и пересчитать детали по операциям" onclick="inventSheet(\''+b.id+'\')">📋 Переучёт</button>'
+      +'<button class="sec" title="переучёт: вписать прямо в таблицу «Сводно по заказу», сколько лежит на участках; печатный лист — там же" onclick="countBtn(\''+b.id+'\')">📋 Переучёт</button>'
       +'<button class="sec" title="что делаем сами, что отдаём подрядчикам — по операции, с печатью" onclick="trfSheet(\''+b.id+'\')">🤝📋 Передача</button>'
       +'<button class="sec" title="часть работы сделал подрядчик: заказ продвинется по нашей расценке, а долг перед ним появится в разделе «Подрядчики»" onclick="openSub(\''+b.id+'\')">🤝 Подряд</button>'
       +'<button class="sec" title="взять в этот заказ детали, оставшиеся от прошлых партий" onclick="wipOffer(\''+b.id+'\')">🧩 Склад деталей</button>'
@@ -1626,7 +1638,8 @@ function summaryMatrixHtml(id,r){
   var SV=sumView();
   // новый учёт: у каждой операции детали есть место (деталь × отделка) — строки строим по местам, без стрелок
   var LED=all.every(function(o){ return o.level==='изделие'||o.place; });
-  return order.map(function(key,bi){
+  var CM=LED&&cntOn(id); if(CM) CNT.info={};
+  return (CNTDONE&&CNTDONE.id===id&&!CM?cntDoneHtml():'')+order.map(function(key,bi){
     var b=blocks[key], cols=opColumns(b.ops), rows=[], idx={}, grp=opGroups(b.ops), qc=opQc(b.ops);
     b.ops.forEach(function(o){
       var dk=(o.level==='изделие'?'§':'')+o.detail.toLowerCase();
@@ -1701,10 +1714,11 @@ function summaryMatrixHtml(id,r){
       // характеристика видна всегда: длинное имя сжимается, она — нет
       if(row.tag) nm=nm.replace('<span class="dnx">','<span class="dnx dnf"><span class="dnn">').replace('</span></td>','</span><span class="pill sh fin" title="'+esc(row.tagTip||'')+'">'+esc(row.tag)+'</span></span></td>');
       if(key===COMMON&&!row.sub&&row.models){ var ms=Object.keys(row.models).join(', '); nm=nm.replace('</span></td>','</span><span class="sub">'+esc(ms)+'</span></td>'); }
-      return '<tr'+(trc?' class="'+trc+'"':'')+'>'+nm+'<td class="num">'+r1(row.need)+'</td>'+cols.map(function(c){ return qcTd(qc,c,row.cells[c],row)+(function(){
+      return '<tr'+(trc?' class="'+trc+'"':'')+'>'+nm+'<td class="num">'+r1(row.need)+'</td>'+cols.map(function(c){ return (CM?cntQc(qc,c,row.cells[c],row):qcTd(qc,c,row.cells[c],row))+(function(){
         if(row.split&&row.split[c]) return '<td class="spl" title="по отделке — смотрите строки «↳» ниже">↓</td>';
         if(row.up&&row.up[c]) return '<td class="spl" title="до развилки деталь общая — цифра в строке детали выше">↑</td>';
         var x=row.cells[c]; if(!x) return '<td class="no"></td>';
+        if(CM) return cntCell(row,c,x);
         var done=x.left<=0.001, tip=row.name+' · '+c+'\nможно делать сейчас (прошли предыдущую): '+r1(x.avail)+'\nосталось сделать: '+r1(x.left)+' · сделано '+r1(x.ready)+' из '+r1(x.need)+'\nлежат после операции: '+r1(x.fact)+'\nнажми — поправить «лежит сейчас»';
         if(SV==='done'){   // как клетка «Сделано» в карточке товара: принято, «+подано», полоска принято/подано с видимым хвостом
           if(c==='Раскрой'&&!row.prod&&!row.sub) return cutDoneCell(x,row.name,x.need);
@@ -1722,7 +1736,7 @@ function summaryMatrixHtml(id,r){
         // склад деталей — и в сводной (владелец 29.10.2026): у строки детали, по первой операции клетки, у которой есть остаток на складе
         var ws=''; if(SV==='lie'&&!row.sub){ for(var wi=0;wi<x.ids.length;wi++){ if(WIPS[x.ids[wi]]&&WIPS[x.ids[wi]].wip>0){ ws=wipSub({id:x.ids[wi]}); break; } } }
         return '<td class="'+cls+(row.part&&row.part[c]?' part':'')+'" title="'+esc(tip)+'" onclick="openFact(\''+id+'\',\''+x.ids.join(',')+'\')"><span class="flf'+(v>0?'':' z')+'">'+(v>0?r1(v):(done?'✓':'·'))+'</span>'+ws+gapSub({lifted:x.lifted,detail:row.name},c)+'</td>';
-      })(); }).join('')+(row.prod||row.flat&&row.noRw?'<td class="no"></td><td class="no"></td>':row.noRw?'<td class="spl">↓</td><td class="spl">↓</td>':rwCells(id,row.name,Object.keys(row.keys)))+'</tr>';
+      })(); }).join('')+(row.prod||row.flat&&row.noRw?'<td class="no"></td><td class="no"></td>':row.noRw?'<td class="spl">↓</td><td class="spl">↓</td>':CM?cntRw(row):rwCells(id,row.name,Object.keys(row.keys)))+'</tr>';
     }).join('');
     var cid='sc_'+id+'_'+bi, isOpen=open[cid]===undefined?true:open[cid];
     var lying=0, left=0, byOp={}; rows.forEach(function(row){ cols.forEach(function(c){ var x=row.cells[c]; if(!x) return; lying+=x.fact; left+=x.left; if(x.avail>0&&x.left>0.001){ var a=Math.min(x.avail,x.left); byOp[c]=(byOp[c]||0)+a; } }); });
@@ -1735,7 +1749,144 @@ function summaryMatrixHtml(id,r){
       +'<span class="pname">'+esc(b.title)+' <span class="muted">· '+plural(rows.filter(function(x){ return !x.sub&&!x.cont; }).length,'деталь','детали','деталей')+' · осталось '+r1(left)+' · лежит '+r1(lying)+'</span></span></div>'
       +'<div class="pbody">'+todoLine+'<div class="tbl-wrap flwrap"><table class="tbl floor mx">'+mxHead(cols,false,grp,qc)+'<tbody>'+body+'</tbody></table></div></div></div>';
   }).join('')
+  +(CM?cntBarHtml(id):'')
   +'<div class="muted small">цифра — лежит после операции (как в ведомости переучёта), зелёная клетка — операция закрыта; '+(LED?'строка — деталь в одном состоянии: «шлиф.» — общая для всех товаров заказа до покрытия, дальше своя строка у каждой отделки':'деталь одной строкой — сумма по всем цветам')+'; «↺ шлифовка / малярка» — вернули с покраски на переделку, на операциях не лежат; наведи — сделано / нужно</div>';
+}
+/* ── переучёт прямо в таблице «Сводно по заказу» (владелец 08.12.2026: «зачем отдельная страница, если цифры можно вводить в таблицу»).
+   Клетка таблицы = место нового учёта. Сервер (invkeys) говорит, какой клетке ведомости она отвечает; пишем и проводим теми же
+   invsetcells / invapply, что страница переучёта, — расчёт один. Заказ на старом расчёте открывает страницу переучёта, как раньше. ── */
+var CNT=null, CNTDONE=null, CSEP='§§';
+function cntOn(id){ return !!(CNT&&CNT.id===id&&CNT.K); }
+function ledOrder(r){ var n=0, ok=true; ((r&&r.products)||[]).forEach(function(p){ (p.ops||[]).forEach(function(o){ if(o.level==='изделие') return; n++; if(!o.place) ok=false; }); }); return ok&&n>0; }
+function countBtn(id){ if(cntOn(id)){ showPTab(id,'sum'); return; } var r=OPSR[id]; if(r&&!isPart(id)&&ledOrder(r)) cntStart(id); else inventSheet(id); }
+function cntIso(){ var d=new Date(), z=function(n){ return (n<10?'0':'')+n; }; return d.getFullYear()+'-'+z(d.getMonth()+1)+'-'+z(d.getDate()); }
+function cntRu(iso){ return String(iso||'').split('-').reverse().join('.'); }
+function cntDraw(id){ var sum=$('pan_sum_'+id); if(sum&&OPSR[id]){ sum.innerHTML=partScopeHtml(id,OPSR[id])+summaryMatrixHtml(id,OPSR[id]); fitWraps(); } }
+function cntStart(id){
+  showPTab(id,'sum'); flashMsg('Готовлю переучёт…');
+  api({vapi:'invstart',batch:id,date:cntRu(cntIso())}).then(function(s){
+    if(!s||!s.ok){ flashMsg((s&&s.error)||'не удалось начать переучёт'); return; }
+    return api({vapi:'invkeys',inv:s.invId}).then(function(k){
+      if(!k||!k.ok){ flashMsg((k&&k.error)||'не удалось начать переучёт'); return; }
+      CNT={ id:id, inv:s.invId, K:k, vals:{}, pend:{}, mark:{}, info:{}, saving:0, t:null };
+      Object.keys(k.vals||{}).forEach(function(x){ CNT.vals[x]=String(k.vals[x]); });
+      CNTDONE=null; cntDraw(id);
+      var n=Object.keys(CNT.vals).length; if(s.resumed&&n) flashMsg('Продолжаем начатый переучёт: в нём уже '+plural(n,'цифра','цифры','цифр'));
+    });
+  }).catch(function(){ flashMsg('сеть недоступна'); });
+}
+/* поле клетки: ks — клетки ведомости этого места (обычно одна); вписанное идёт в первую, остальные очищаются */
+function cntInput(ks,was,row,c){
+  var has=false, v=0; ks.forEach(function(k){ var q=CNT.vals[k]; if(q!==undefined&&q!==''){ has=true; v+=Number(q)||0; } });
+  var kk=ks.join(CSEP); CNT.info[kk]={ name:row.name, tag:row.tag||'', op:c, was:r1(was) };
+  return '<td class="cnt'+(has?' has':'')+(CNT.mark[kk]?' '+CNT.mark[kk]:'')+'" title="'+esc(row.name+(row.tag?' · '+row.tag:'')+' · '+c+'\nсейчас по программе: '+r1(was)+'\nвпишите, сколько лежит на самом деле; пусто — не считали')+'">'
+    +'<input inputmode="decimal" autocomplete="off" data-k="'+esc(kk)+'" value="'+(has?r1(v):'')+'" placeholder="'+(was>0?r1(was):'·')+'" onchange="cntSet(this)" onkeydown="cntKey(event,this)"></td>';
+}
+function cntKeys(map,ids){ var ks=[]; (ids||[]).forEach(function(i){ var k=map[i]; if(k&&ks.indexOf(k)<0) ks.push(k); }); return ks; }
+function cntCell(row,c,x){
+  var ks=cntKeys(CNT.K.byOp,x.ids); if(!ks.length) return '<td class="no"></td>';
+  // «Раскрой» в переучёте — склад раскроя (общий): считаем всё раскроенное, что лежит
+  var cut=c==='Раскрой'&&!row.prod;
+  return cntInput(ks, (Number(x.fact)||0)+(cut?(CUTS[String(row.name).toLowerCase()]||0):0), row, cut?'Раскрой (склад раскроя, общий для заказов)':c);
+}
+function cntQc(qc,c,x,row){
+  if(!qc||!qc[c]) return ''; if(!x) return '<td class="no"></td>';
+  var ks=cntKeys(CNT.K.qc||{},x.ids); return ks.length?cntInput(ks,Number(x.qc)||0,row,c+' · ждёт ОТК'):'<td class="no"></td>';
+}
+function cntRw(row){
+  var rw=null; Object.keys(row.cells).some(function(c){ return row.cells[c].ids.some(function(i){ if(CNT.K.rw[i]){ rw=CNT.K.rw[i]; return true; } return false; }); });
+  var RW=RWPOOL[CNT.id]||{}, was={ sand:0, paint:0 }; Object.keys(row.keys).forEach(function(k){ var x=RW[String(k).toLowerCase()]; if(x){ was.sand+=x.sand; was.paint+=x.paint; } });
+  return ['sand','paint'].map(function(a){ return rw&&rw[a]?cntInput([rw[a]],was[a],row,a==='sand'?'↺ шлифовка':'↺ малярка'):'<td class="no"></td>'; }).join('');
+}
+function cntSt(html){ var m=$('cntst'); if(m) m.innerHTML=html; }
+function cntMark(keys,cls){
+  if(!CNT) return;
+  Array.prototype.forEach.call(document.querySelectorAll('#pan_sum_'+CNT.id+' td.cnt input'), function(el){
+    var kk=el.getAttribute('data-k'); if(!kk.split(CSEP).some(function(k){ return keys.indexOf(k)>=0; })) return;
+    CNT.mark[kk]=cls; var td=el.parentNode; td.classList.remove('cwait','cok','cerr'); td.classList.add(cls); });
+}
+function cntSet(el){
+  if(!CNT) return;
+  var kk=el.getAttribute('data-k'), ks=kk.split(CSEP), raw=String(el.value).trim().replace(',','.'), td=el.parentNode;
+  if(raw!==''&&!(Number(raw)>=0)){ td.classList.add('cerr'); cntSt('<span class="err">в клетке должно быть число от нуля</span>'); return; }
+  ks.forEach(function(k,i){ var v=i?'':raw; CNT.vals[k]=v; CNT.pend[k]=v; });
+  td.classList.toggle('has',raw!==''); cntMark(ks,'cwait');
+  clearTimeout(CNT.t); CNT.t=setTimeout(cntFlush,700); cntSt('записываю…');
+}
+/* Enter — на клетку ниже в той же колонке: считают по колонке участка */
+function cntKey(e,el){
+  if(e.key!=='Enter') return; e.preventDefault();
+  var td=el.parentNode, i=td.cellIndex, tr=td.parentNode.nextElementSibling;
+  while(tr){ var n=tr.cells[i]&&tr.cells[i].querySelector('input'); if(n){ n.focus(); n.select(); return; } tr=tr.nextElementSibling; }
+  el.blur();
+}
+/* запись пачками по 10 клеток (запрос идёт адресной строкой); не записалось — клетки возвращаются в очередь */
+function cntFlush(cb){
+  var me=CNT; if(!me) return; cb=typeof cb==='function'?cb:null;
+  if(me.saving){ clearTimeout(me.t); me.t=setTimeout(function(){ cntFlush(cb); },300); return; }
+  var take=Object.keys(me.pend).slice(0,10); if(!take.length){ if(cb) cb(true); return; }
+  var sent={}, batch=take.map(function(k){ var c=me.K.cells[k]; sent[k]=me.pend[k]; delete me.pend[k]; return { detail:c[0], variant:c[1], stage:c[2], value:sent[k] }; });
+  var fail=function(t){ me.saving=0; if(CNT!==me) return; take.forEach(function(k){ if(me.pend[k]===undefined) me.pend[k]=sent[k]; }); cntMark(take,'cerr');
+    cntSt('<span class="err">не записалось: '+esc(t)+' — повторю</span>'); if(cb) cb(false); else { clearTimeout(me.t); me.t=setTimeout(cntFlush,3000); } };
+  me.saving=1;
+  api({vapi:'invsetcells',inv:me.inv,cells:JSON.stringify(batch)}).then(function(r){
+    if(!r||!r.ok||r.unknown){ fail((r&&r.error)||(r&&r.unknown?'клетка не найдена в заказе':'ошибка')); return; }
+    me.saving=0; if(CNT!==me) return; cntMark(take,'cok');
+    if(Object.keys(me.pend).length) cntFlush(cb); else { cntSt('<span class="ok">✓ записано</span>'); if(cb) cb(true); }
+  }).catch(function(){ fail('сеть недоступна'); });
+}
+function cntBarHtml(id){
+  return '<div class="cntbar"><b>📋 Переучёт</b><span class="muted small" title="серая цифра в клетке — сколько сейчас по программе; пустая клетка — не считали; Enter — клетка ниже">впишите, сколько лежит после операции</span><span class="msg" id="cntst"></span>'
+    +'<span class="end"><button class="sec" title="печатный лист, фото листа, история переучётов" onclick="inventSheet(\''+id+'\')">🖨 Лист и история</button>'
+    +'<button class="sec" title="выйти из ввода; вписанное сохранится черновиком — продолжите кнопкой «Переучёт»" onclick="cntClose()">Отложить</button>'
+    +'<button class="sec" onclick="cntDiscard()">Удалить черновик</button>'
+    +'<button onclick="cntApplyAsk()">Провести…</button></span></div>';
+}
+function cntClose(){ if(!CNT) return; var id=CNT.id; cntFlush(function(){ CNT=null; cntDraw(id); }); }
+function cntDiscard(){
+  if(!CNT) return; var me=CNT;
+  askDlg('Удалить черновик переучёта?', '<div class="small">Остатки он не менял. Вписанные цифры пропадут.</div>', function(ov, close){
+    api({vapi:'invdiscard',inv:me.inv}).then(function(r){ if(!r||!r.ok){ pdaskErr(ov,(r&&r.error)||'сервер не ответил'); return; } close(); CNT=null; cntDraw(me.id); });
+    return false; }, 'Удалить');
+}
+/* что изменится — по клеткам таблицы: вписанное против «по программе»; в полном переучёте невписанное с остатком станет нулём */
+function cntPreview(partial){
+  var ch=[], zero=[], n=0, zq=0;
+  Object.keys(CNT.info).forEach(function(kk){ var i=CNT.info[kk], has=false, v=0; kk.split(CSEP).forEach(function(k){ var q=CNT.vals[k]; if(q!==undefined&&q!==''){ has=true; v+=Number(q)||0; } });
+    if(has){ n++; if(Math.abs(v-i.was)>0.001) ch.push({ i:i, now:r1(v) }); } else if(!partial&&i.was>0.001){ zero.push(i); zq+=i.was; } });
+  return { n:n, ch:ch, zero:zero, zq:r1(zq) };
+}
+function cntApplyAsk(){ if(!CNT) return; cntSt('записываю…'); cntFlush(function(ok){ if(!ok){ flashMsg('Не все цифры записались — повторите'); return; } cntSt('<span class="ok">✓ записано</span>'); cntApplyDlg(true); }); }
+function cntApplyDlg(partial){
+  var p=cntPreview(partial), line=function(i){ return esc(i.name)+(i.tag?' · '+esc(i.tag):'')+' · '+esc(i.op); };
+  var day=(document.getElementById('cntdate')||{}).value||cntIso();
+  var body='<div class="tabs seg"><button class="'+(partial?'on':'')+'" onclick="cntApplyDlg(true)">Только вписанное</button><button class="'+(partial?'':'on')+'" onclick="cntApplyDlg(false)">Полный переучёт</button></div>'
+    +'<div class="small" style="margin:var(--s-2) 0">'+(partial?'Меняются только вписанные клетки, остальные остаются как были.':'Пересчитан весь заказ: в системе останутся ровно вписанные цифры, <b>пустая клетка = 0</b>.')+'</div>'
+    +'<label class="small">Дата переучёта <input type="date" id="cntdate" value="'+day+'" max="'+cntIso()+'"></label>'
+    +'<div class="small" style="margin-top:var(--s-2)">Вписано клеток: <b>'+p.n+'</b> · изменят остаток: <b>'+p.ch.length+'</b></div>'
+    +(p.ch.length?'<div class="cntlist">'+p.ch.map(function(x){ return '<div>'+line(x.i)+': '+x.i.was+' → <b>'+x.now+'</b></div>'; }).join('')+'</div>':'')
+    +(p.zero.length?'<div class="small err" style="margin-top:var(--s-2)">Станут нулём (не вписаны): '+plural(p.zero.length,'клетка','клетки','клеток')+', сейчас там лежит '+p.zq+' шт</div><div class="cntlist">'+p.zero.map(function(i){ return '<div>'+line(i)+': '+i.was+' → <b>0</b></div>'; }).join('')+'</div>':'')
+    +'<div class="small muted" style="margin-top:var(--s-2)">Наряды и зарплата не меняются. Проведённый переучёт можно отменить целиком.</div>';
+  askDlg('Провести переучёт', body, function(ov, close){
+    if(partial&&!p.n){ pdaskErr(ov,'ничего не вписано'); return false; }
+    var me=CNT, ok=ov.querySelector('#pdaskOk'), d=(ov.querySelector('#cntdate')||{}).value||cntIso();
+    ok.disabled=true; pdaskErr(ov,''); var m=ov.querySelector('#pdaskM'); if(m){ m.className='msg'; m.textContent='провожу…'; }
+    api({vapi:'invapply',inv:me.inv,date:cntRu(d),partial:partial?'1':''}).then(function(r){
+      if(!r||!r.ok){ ok.disabled=false; pdaskErr(ov,(r&&r.error)||'сервер не ответил'); return; }
+      close(); CNT=null; CNTDONE={ id:me.id, inv:r.invId||me.inv, changed:p.ch.length+p.zero.length, partial:partial }; loadOps(me.id);
+    }).catch(function(){ ok.disabled=false; pdaskErr(ov,'сеть недоступна'); });
+    return false; }, partial?'Провести':'Провести полный');
+}
+function cntDoneHtml(){
+  return '<div class="cntdone"><b>✓ Переучёт проведён</b><span class="small">'+(CNTDONE.partial?'только вписанное':'полный')+' · изменено клеток: '+CNTDONE.changed+'</span>'
+    +'<span class="end" style="margin-left:auto;display:flex;gap:var(--s-2)"><button class="sec" onclick="inventSheet(\''+CNTDONE.id+'\')">Отчёт и история</button><button class="sec" onclick="cntUndo()">↩ Отменить переучёт</button>'
+    +'<button class="sec" onclick="CNTDONE=null;cntDraw(CUR)">Скрыть</button></span></div>';
+}
+function cntUndo(){
+  var d=CNTDONE; if(!d) return;
+  askDlg('Отменить этот переучёт?', '<div class="small">Вернётся всё, как было до него: остатки на операциях, переделка, склад раскроя. Наряды и зарплата не меняются.</div>', function(ov, close){
+    api({vapi:'invundo',inv:d.inv}).then(function(r){ if(!r||!r.ok){ pdaskErr(ov,(r&&r.error)||'сервер не ответил'); return; } close(); CNTDONE=null; flashMsg('Переучёт отменён'); loadOps(d.id); });
+    return false; }, 'Отменить переучёт');
 }
 /* новый учёт: деталь строками по состоянию (владелец 08.12.2026: «название детали + характеристика — шлиф., белая, лак, масло; цифра против своей детали, без стрелок»).
    Место хранит отделку цепочкой («pending>c:белый» продолжает «pending», всё продолжает «common»); участок без развилки — одна строка.
