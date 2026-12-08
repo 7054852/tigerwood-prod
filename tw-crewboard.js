@@ -1201,6 +1201,11 @@
           // раскрой (владелец 27.11.2026): форматка — оплата за детали; ЧПУ — выбирают лист и число листов, оплата за листы
           +(t.cut?'<div class="cb-cut wide"><label for="cbMat">Как резали</label><select id="cbMat"></select>'
             +'<span id="cbShW" hidden><label for="cbSh">Листов</label><input id="cbSh" inputmode="decimal" autocomplete="off"></span><div class="cb-hint" id="cbCutTip"></div></div>':'')
+          // станок (08.12.2026): оплата по времени — минуты (по умолчанию длина блока; уже записанные не повторять); приёмка покраски — возвраты
+          +(t.pay==='по времени'?'<div class="cb-cut wide"><label for="cbMin">Минут на станке</label><input id="cbMin" inputmode="numeric" autocomplete="off" value="'+(t.done>0?'0':String(t.dur||''))+'">'
+            +'<div class="cb-hint">'+(t.done>0?'минуты уже записаны — впишите только добавленные':'оплата по времени: минуты × '+numS(cfg().hourRate)+' р./час')+'</div></div>':'')
+          +(/^при[её]мка покраски$/i.test(String(t.op||'').trim())?'<div class="cb-cut wide"><label for="cbRws">Вернул на шлифовку</label><input id="cbRws" inputmode="numeric" autocomplete="off" placeholder="0">'
+            +'<label for="cbRwp">маляру</label><input id="cbRwp" inputmode="numeric" autocomplete="off" placeholder="0"></div>':'')
           +'<button class="green" id="cbDoneBtn" data-l="'+doneLbl+'" onclick="twCrewBoard._done()">'+doneLbl+'</button>'
           +(t.done>0?'<div class="cb-hint ok wide">записано '+qtyS(t.done)+' из '+qtyS(t.qty)+' шт'+(t.rate?' · '+money(t.done*t.rate*(t.koef!=null?t.koef:1))+' ₽'+(t.koef!=null&&t.koef!==1?' (коэф. '+numS(t.koef)+')':''):'')+(t.wait?' · ждёт: '+esc(t.wait):'')+' '+undoB
             // телефон: коэффициент нужен редко — раскрывается по нажатию, окно короче (владелец 01.12.2026)
@@ -1318,7 +1323,12 @@
   function doneSend(){
     var d=S.dlg, f=d&&taskBy(d.id); if(!f) return closeDlg(); if(d.sending) return;
     var t=f.t, p={ vapi:'crewdone', date:S.date, id:t.id }, what;
-    if(t.op){ var q=num($('cbDone').value); if(!(q>0)){ dlgErr('Укажите, сколько сделано всего'+(t.board?' (убрать запись совсем — «снять отметку»)':'')); return; } p.total=String(q); what=qtyS(q)+' шт';
+    var mn=$('cbMin')?String($('cbMin').value).trim():null;
+    if(mn!==null&&!/^\d{1,4}$/.test(mn)){ dlgErr('Минуты на станке — целое число (0 — если время записал напарник)'); return; }
+    if(mn!==null&&+mn>1440){ dlgErr('Минуты — не больше 1440'); return; }
+    if(mn!==null) p.minutes=mn;
+    if($('cbRws')){ var a1=num($('cbRws').value)||0, a2=num($('cbRwp').value)||0; if(a1<0||a2<0){ dlgErr('Возврат не может быть меньше нуля'); return; } if(a1) p.rws=String(a1); if(a2) p.rwp=String(a2); }
+    if(t.op){ var q=num($('cbDone').value); if(!(q>0)&&!(mn&&+mn>0&&String($('cbDone').value).trim()==='0')){ dlgErr('Укажите, сколько сделано всего'+(t.board?' (убрать запись совсем — «снять отметку»)':'')); return; } p.total=String(q>0?q:0); what=qtyS(q>0?q:0)+' шт'+(mn&&+mn>0?' · ⚙ '+mn+' мин':'');
       if($('cbMat')){ var m=$('cbMat').value;
         if(m==='-') p.nosheet='1';
         else if(m){ var ns=num($('cbSh').value); if(!(ns>0)){ dlgErr('Укажите, сколько листов раскроили'); return; } p.mat=m; p.sheets=String(ns); what+=' · листов '+qtyS(ns); }

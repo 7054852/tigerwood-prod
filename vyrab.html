@@ -265,7 +265,8 @@ function CARD(e){ return '<div style="padding:var(--s-4);line-height:1.5">'
   <div id="sitebox" style="display:none"><label>Участок</label><select id="site" onchange="onSiteChange()"></select></div>
   <label>Операции — отметьте всё, что сделали с этими деталями</label><div id="ops" class="oplist"></div>
   <label>Количество деталей</label><input id="qty" type="number" min="0" inputmode="numeric" oninput="calc()" placeholder="сколько деталей прошли эти операции">
-  <div id="rwbox" style="display:none"><label>На переделку, шт <span class="muted" style="font:var(--t-small)">— не взял в работу или увидел брак; не оплачивается</span></label><input id="rwq" type="number" min="0" inputmode="numeric" oninput="calc()" placeholder="0"></div>
+  <div id="mbox" style="display:none"><label>Минут на станке <span class="muted" style="font:var(--t-small)">— оплата по времени; 0, если время записал напарник</span></label><input id="minq" type="number" min="0" max="1440" step="1" inputmode="numeric" oninput="calc()" placeholder="например 90"></div>
+  <div id="pabox" style="display:none" class="row"><label style="flex:1">Вернул на шлифовку, шт<input id="rwsq" type="number" min="0" inputmode="numeric" oninput="calc()" placeholder="0"></label><label style="flex:1">маляру, шт<input id="rwpq" type="number" min="0" inputmode="numeric" oninput="calc()" placeholder="0"></label></div>
   <div class="sum" id="sum">—</div>
   <button class="sec" onclick="addToCart()">＋ Добавить в наряд</button>
   <div id="devbox" class="card" style="display:none;margin-top:var(--s-4)">
@@ -435,7 +436,7 @@ function applyMode(){
   // Раздел «Приёмка ОТК» (?tab=otk) и роль контролёра: только «Приёмка» — выработка, раскрой,
   // проверка и журнал здесь лишние для любого; у них в сервисе свои разделы.
   var ts=document.getElementById('tab-s'); if(ts) ts.style.display = DATA.canCheck ? '' : 'none';
-  var qcOnly = !!DATA.canQC && (qp('tab')==='otk' || (DATA.role==='контролёр' && !DATA.canCheck));
+  var qcOnly = !!DATA.canQC && qp('tab')==='otk';   // контролёр — приёмщик покраски (08.12.2026): «Моя выработка» ему открыта
   ['tab-w','tab-m','tab-j','tab-s'].forEach(function(id){ var b=document.getElementById(id); if(b && (id!=='tab-s' || DATA.canCheck)) b.style.display = qcOnly?'none':''; });
   if(qcOnly){ if(lc) lc.style.display='none'; if(document.getElementById('pane-o').style.display==='none') showTab('o'); }
   fillJWorkers();
@@ -687,8 +688,8 @@ function payRulesClose(){ var o=document.getElementById('prov'); if(o) o.remove(
 function payRulesDraw(){
   var q=((document.getElementById('prq')||{}).value||'').toLowerCase();
   var rows=(PAYRULES||[]).filter(function(x){ return !q || (x.detail+' '+x.op).toLowerCase().indexOf(q)>=0; });
-  var opts=['','за лист','за деталь','за лист и деталь'];
-  var names={'':'по умолчанию (с листом — лист, без листа — деталь)','за лист':'за лист (ЧПУ)','за деталь':'за деталь (вручную)','за лист и деталь':'за лист и деталь'};
+  var opts=['','за лист','за деталь','за лист и деталь','по времени','без оплаты'];
+  var names={'':'по умолчанию (с листом — лист, без листа — деталь)','за лист':'за лист (ЧПУ)','за деталь':'за деталь (вручную)','за лист и деталь':'за лист и деталь','по времени':'⚙ станок — по времени','без оплаты':'оклад — для учёта'};
   var el=document.getElementById('prlist'); if(!el) return;
   el.innerHTML=rows.slice(0,120).map(function(x,i){
     return '<div class="mvn"><span style="flex:1">'+esc(x.detail)+' <span class="muted">· '+esc(x.op)+' · '+x.rate+' р.</span></span>'
@@ -873,6 +874,8 @@ function opsAll(){
 }
 function opLbl(o){
   if(o.area) return o.rate>0?(o.rate+' р.'):'бесплатно';
+  if(isTime(o)) return '⚙ станок · '+(Number(DATA.devHourRate)||0)+' р./час';
+  if(isPA(o)||isNone(o)) return 'оклад';
   return (isProdMode()||opPaid(o))?(o.rate+' р.'):'0 р. · за лист';
 }
 function fillOps(){
@@ -889,8 +892,13 @@ function fillOps(){
   calc();
 }
 function opTgl(cb){ cb.parentNode.className='oprow'+(cb.checked?' on':''); calc(); }
-// сдача «готово + на переделку» с приёмкой по количеству (владелец 01.11.2026) — перетирка лака и масла
-function isQA(o){ return !!o && !o.area && /^перетирка (лака|масла)$/i.test(String(o.op||'').trim()); }
+// станок (08.12.2026): операция с оплатой «по времени» — штуки двигают заказ, деньги — минуты × ставка часа
+function payOf(o){ return String((o&&o.pay)||'').toLowerCase(); }
+function isTime(o){ return !!o && !o.area && payOf(o)==='по времени'; }
+function isNone(o){ return !!o && !o.area && payOf(o)==='без оплаты'; }
+// «Приёмка покраски» (08.12.2026): принято N, вернул на шлифовку X и маляру Y; приёмщик на окладе
+function isPA(o){ return !!o && !o.area && /^при[её]мка покраски$/i.test(String(o.op||'').trim()); }
+function numOrNull(id){ var e=document.getElementById(id), v=e?String(e.value).trim():''; return v===''?null:Math.round(Number(v.replace(',','.'))||0); }
 function selOps(){
   var r=[], cs=document.querySelectorAll('#ops input[type=checkbox]');
   for(var i=0;i<cs.length;i++) if(cs[i].checked) r.push(OPS[Number(cs[i].getAttribute('data-i'))]);
@@ -899,16 +907,19 @@ function selOps(){
 // «только ЧПУ» и «за лист» = деталь режет станок, человеку платит строка листа. Расценка остаётся
 // (это трудоёмкость), ЗП — нет. ⚠ Эту же деталь надо подавать во вкладке «🪚 Раскрой» ВМЕСТЕ С ЛИСТОМ:
 // поданная обычной формой, она даёт ноль — так и получился наряд Гончара 11.09 на 0 р.
-function opPaid(o){ var p=String((o&&o.pay)||'').toLowerCase(); return !o || (p!=='только чпу' && p!=='за лист'); }
+function opPaid(o){ var p=payOf(o); return !o || (p!=='только чпу' && p!=='за лист' && p!=='по времени' && p!=='без оплаты'); }
 function calc(){
   var q=Number(document.getElementById('qty').value)||0, sel=selOps(), el=document.getElementById('sum');
-  var qa=sel.some(isQA), rb=document.getElementById('rwbox'); if(rb) rb.style.display=qa?'':'none';
-  var rw=qa?(Number(document.getElementById('rwq').value)||0):0;
-  if(qa&&!(q>0)&&rw>0){ el.textContent='На переделку '+rw+' шт — не оплачивается'; return; }
+  var tm=sel.filter(isTime), pa=sel.some(isPA), hr=Number(DATA.devHourRate)||0;
+  document.getElementById('mbox').style.display=tm.length?'':'none'; document.getElementById('pabox').style.display=pa?'':'none';
+  var mins=tm.length?(numOrNull('minq')||0):0, rwb=pa?((numOrNull('rwsq')||0)+(numOrNull('rwpq')||0)):0;
   if(!sel.length){ el.textContent=q>0?'Отметьте операции':'—'; return; }
-  if(!(q>0)){ el.textContent='Отмечено операций: '+sel.length+' — укажите количество'; return; }
+  if(tm.length>1){ el.textContent='Станок: отметьте одну операцию — минуты пишутся на каждую отдельно'; return; }
+  if(!(q>0)&&!(mins>0)&&!(rwb>0)){ el.textContent='Отмечено операций: '+sel.length+' — укажите количество'; return; }
   var tot=0, notes=[];
   sel.forEach(function(o){
+    if(isTime(o)){ tot+=mins*hr/60; notes.push('⚙ станок: '+mins+' мин × '+hr+' р./час'); return; }
+    if(isPA(o)||isNone(o)){ notes.push('«'+o.op+'» — оклад, наряд для учёта'+(rwb>0?(', вернул '+rwb+' шт'):'')); return; }
     if(o.area==='paint'&&!(o.rate>0)){ notes.push('переделка покраски — бесплатно'); return; }   // масло — 30 % расценки покрытия (30.10.2026)
     if(!o.area && !isProdMode() && !opPaid(o)){ notes.push('«'+o.op+'» оплачен листом'); return; }
     tot+=q*o.rate;
@@ -959,7 +970,7 @@ function bonusBlockHtml(bd){
   if(prem>0) rows+='<div class="row"><span class="muted">Премия за наряд</span><span class="ok">+'+prem+' р.</span></div>';
   if(ni>0) rows+='<div class="row"><span class="muted">Ночная смена</span><span class="ok">+'+ni+' р.</span></div>';
   if(bd.bonus>0) rows+='<div class="row"><span class="muted">🎁 Премия мастера</span><span class="ok">+'+bd.bonus+' р.</span></div>';
-  if(bd.time>0) rows+='<div class="row"><span class="muted">🧪 Разработка (часы, без надбавок)</span><span class="ok">+'+bd.time+' р.</span></div>';
+  if(bd.time>0) rows+='<div class="row"><span class="muted">⏱ По времени: станок, разработка (без надбавок)</span><span class="ok">+'+bd.time+' р.</span></div>';
   rows+='<div class="row" style="margin-top:var(--s-1);border-top:1px solid var(--line);padding-top:var(--s-2)"><b>Итого к оплате</b><b class="ok num" style="font:var(--t-heading)">'+(Math.round(total*100)/100)+' р.</b></div>';
   return '<div style="background:var(--green-bg);border-radius:var(--r-ctl);padding:var(--s-2) var(--s-3);margin:var(--s-2) 0">'+rows+'</div>';
 }
@@ -969,8 +980,13 @@ function addToCart(){
   if(!worker){ wmsg('<span class="err">Не выбран рабочий</span>'); return; }
   var equip=document.getElementById('equip').value, detail=document.getElementById('detail').value, qty=Number(document.getElementById('qty').value)||0, sel=selOps();
   if(!sel.length){ wmsg('<span class="err">Отметьте операции</span>'); return; }
-  var rwq=sel.some(isQA)?(Number(document.getElementById('rwq').value)||0):0;
-  if(!(qty>0)&&!(rwq>0)){ wmsg('<span class="err">Укажите количество</span>'); return; }
+  var tm=sel.filter(isTime), pa=sel.some(isPA), hr=Number(DATA.devHourRate)||0, mins=tm.length?numOrNull('minq'):0;
+  var rws=pa?(numOrNull('rwsq')||0):0, rwp=pa?(numOrNull('rwpq')||0):0;
+  if(tm.length>1){ wmsg('<span class="err">Станок: отметьте одну операцию — минуты пишутся на каждую отдельно</span>'); return; }
+  if(tm.length&&mins===null){ wmsg('<span class="err">Укажите минуты на станке (0 — если время записал напарник)</span>'); return; }
+  if(tm.length&&!(mins>=0&&mins<=1440)){ wmsg('<span class="err">Минуты — целое число от 0 до 1440</span>'); return; }
+  if(rws<0||rwp<0){ wmsg('<span class="err">Возврат не может быть меньше нуля</span>'); return; }
+  if(!(qty>0)&&!(mins>0)&&!(rws+rwp>0)){ wmsg('<span class="err">Укажите количество</span>'); return; }
   var bs=document.getElementById('batch'), bv=bs.value, bn=bs.options[bs.selectedIndex]?bs.options[bs.selectedIndex].text:'';
   // пустой селектор (заказы ещё грузятся) молча давал batch='' — операция уходила «вне заказа»
   if(!bs.options.length){ wmsg('<span class="err">Список заказов ещё грузится — секунду</span>'); return; }
@@ -986,10 +1002,12 @@ function addToCart(){
     var pd=opPaid(o);
     var it={equip:equip,detail:detail,op:o.op,qty:qty,rate:o.rate,paid:pd,sum:pd?(Math.round(qty*o.rate*100)/100):0,batch:batch,batchName:batchName};
     if(o.fin){ it.fin=o.fin; it.label=detail+' ('+(o.finName||o.fin)+')'; }
-    if(isQA(o)&&rwq>0) it.rw=rwq;
+    if(isTime(o)){ it.timeOp=1; it.minutes=mins; it.paid=true; it.sum=Math.round(mins*hr/60*100)/100; }
+    if(isPA(o)||isNone(o)){ it.none=1; it.paid=true; it.sum=0; }
+    if(isPA(o)){ it.rws=rws; it.rwp=rwp; }
     CART.push(it);
   });
-  document.getElementById('qty').value=''; var rq=document.getElementById('rwq'); if(rq) rq.value=''; fillOps(); wmsg(''); renderCart(); saveDraft();
+  ['qty','minq','rwsq','rwpq'].forEach(function(id){ var e=document.getElementById(id); if(e) e.value=''; }); fillOps(); wmsg(''); renderCart(); saveDraft();
 }
 // ── РАЗРАБОТКА НОВОГО ПРОДУКТА (владелец 09.10.2026): МИНУТЫ × ставка часа / 60 («Компания и настройки»), на проверку мастеру,
 // без премии и ночной. Строка вне заказа и без детали — готовность заказов не двигает.
@@ -1012,7 +1030,7 @@ function renderCart(){
   if(!CART.length){ c.innerHTML=''; renderTotals(); return; }
   c.innerHTML='<div class="card"><div class="row"><b>Операции: '+CART.length+'</b><span class="muted">'+esc(shLbl(SHIFT))+'</span></div>'
     +CART.map(function(x,i){ if(x.dev) return '<div class="row" style="border-top:1px solid var(--line);padding-top:var(--s-1)"><span>'+esc(x.label)+' · '+devMin(x.minutes)+' → '+x.sum+' р. <span class="muted" style="font:var(--t-tiny)">без надбавок</span></span><button class="sm sec" onclick="rmCart('+i+')">✕</button></div>';
-      return '<div class="row" style="border-top:1px solid var(--line);padding-top:var(--s-1)"><span>'+esc(x.label||x.detail)+' · '+esc(x.op)+' · '+x.qty+' шт'+(x.rw?(' + на переделку '+x.rw):'')+' → '+(x.paid===false?'<span class="muted">0 р. · оплата за лист — подайте во вкладке «🪚 Раскрой» вместе с листом</span>':(x.sum+' р.'))
+      return '<div class="row" style="border-top:1px solid var(--line);padding-top:var(--s-1)"><span>'+esc(x.label||x.detail)+' · '+esc(x.op)+' · '+x.qty+' шт'+(x.timeOp?(' · ⚙ '+devMin(x.minutes||0)):'')+((x.rws||x.rwp)?(' · вернул: шлифовка '+(x.rws||0)+', маляру '+(x.rwp||0)):'')+(x.none?' · оклад':'')+' → '+(x.paid===false?'<span class="muted">0 р. · оплата за лист — подайте во вкладке «🪚 Раскрой» вместе с листом</span>':(x.sum+' р.'))
       +' <span class="muted" style="font:var(--t-tiny)">'+esc(x.batchName||'')+'</span></span><button class="sm sec" onclick="rmCart('+i+')">✕</button></div>'; }).join('')
     +'</div>';
   renderTotals();
@@ -1147,7 +1165,7 @@ function sendWork(){
   var worker=curWorker();
   if(!worker){ wmsg('<span class="err">Не выбран рабочий</span>'); return; }
   var items=CART.map(function(x){ return x.dev?{dev:1,minutes:x.minutes,note:x.note||''}
-    :{equip:x.equip,detail:x.detail,op:x.op,qty:x.qty,batch:x.batch||'',level:x.level||'',model:x.model||'',fin:x.fin||'',rw:x.rw||0}; });
+    :{equip:x.equip,detail:x.detail,op:x.op,qty:x.qty,batch:x.batch||'',level:x.level||'',model:x.model||'',fin:x.fin||'',rw:x.rw||0,minutes:x.timeOp?x.minutes:'',rws:x.rws||0,rwp:x.rwp||0}; });
   var work=items.filter(function(x){ return !x.dev; });   // часы разработки всегда вне заказа — вопрос «точно без заказа?» не про них
   // ⚠ Наряд, целиком ушедший «вне заказа», не двигает выполнение заказа — и это заметили
   // только на проверке, через полдня. Спрашиваем прямо перед отправкой.
@@ -2035,7 +2053,7 @@ function jCells(it){
   var p=String(it.detail||'').split(' — '), prod=p[0], det=p.slice(1).join(' — '), wide='', qty='';
   if(it.kind==='повременно' && !isDev(it)) wide=kindBadge(it)+esc(it.note||it.detail);
   else if(it.kind==='премия') wide='🎁 <b>Премия</b>'+(it.note?(' — '+esc(it.note)):'');
-  else if(isDev(it)){ wide='🧪 '+esc(it.detail)+(it.note?(' — '+esc(it.note)):''); qty=devMin(Number(it.qty)||0); }
+  else if(isDev(it)){ wide=devIco(it)+esc(it.detail)+(it.note&&it.note!=='станок'?(' — '+esc(it.note)):''); qty=devMin(Number(it.qty)||0); }
   else {
     // операция изделия (упаковка): детали нет или «деталь» — само изделие; тогда показываем модель товара
     if(!det || det.trim()===prod.trim()) det=(it.model && String(it.detail).indexOf(it.model)<0)?esc(it.model):'<span class="muted">изделие целиком</span>'; else det=esc(det);
@@ -2832,7 +2850,8 @@ function isDev(it){ return !!it && it.kind==='повременно' && !!it.op &
 function lineName(it){ var d=String(it.detail||''), m=String(it.model||'').trim(), p=d.split(' — ');
   var prod=p.length<2 || p.slice(1).join(' — ').trim()===p[0].trim();   // операция изделия: детали нет или «деталь» — само оборудование («Складная башня Foldable — Складная башня Foldable»)
   return (m && prod && d.indexOf(m)<0) ? p[0]+' — '+m : d; }
-function lineTxt(it){ return isDev(it) ? ('🧪 '+esc(it.detail)+(it.note?(' — '+esc(it.note)):'')+' · '+devMin(Number(it.qty)||0)) : (esc(lineName(it))+' · '+esc(it.op)+' · '+it.qty+' шт'); }
+function devIco(it){ return it.note==='станок' ? ('⚙ '+esc(it.op)+' · ') : '🧪 '; }
+function lineTxt(it){ return isDev(it) ? (devIco(it)+esc(it.detail)+(it.note&&it.note!=='станок'?(' — '+esc(it.note)):'')+' · '+devMin(Number(it.qty)||0)) : (esc(lineName(it))+' · '+esc(it.op)+' · '+it.qty+' шт'); }
 function kindBadge(it){
   if(!it||isDev(it)) return '';
   if(it.kind==='подряд') return '<span class="pill warn" title="работу выполнил подрядчик: в зарплату не идёт, платим по акту">🤝 подряд</span> ';
