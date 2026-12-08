@@ -109,21 +109,20 @@
   .lgnd i{ display:inline-block; width:12px; height:12px; border-radius:3px; margin-right:6px; vertical-align:-1px; border:1px solid var(--line); }
   @media print{ .lgnd,#pane_load .card{ display:none !important; } }
   .pb{ font-size:11px; color:var(--accent-text); font-weight:600; }
-  td.vd{ padding-left:var(--s-4); font-weight:600; color:var(--fg2); font-size:11px; }
-  tr.hasv td.det{ border-bottom:0; }
-  td.down,td.up,td.cell.down,td.cell.up{ background:var(--grey-bg); text-align:center; color:var(--muted); font-size:11px; }
+  /* строка листа = деталь + характеристика («шлиф.», «лак 170») — как «Сводно по заказу» (владелец 08.12.2026) */
+  .ft{ font-size:11px; font-weight:600; white-space:nowrap; border:1px solid var(--line2); border-radius:3px; padding:0 3px; }
+  tr.gtop td{ border-top:2px solid var(--line2); }
   th.qc{ font-size:10px; }
   /* «Переделка» — не стадия цепочки, а сколько вернули на переделку: отбиваем группу толстой линией слева */
   th.rw{ background:var(--red-bg); }
   th.rw1,td.rw1{ border-left:2px solid var(--fg2); }
   th.qc.w{ background:var(--amber-bg); }
   th.qc.a{ background:var(--green-bg); }
-  tr.vrow td{ background:var(--card); }
   .foot{ margin-top:var(--s-3); font:var(--t-small); color:var(--fg2); display:flex; gap:var(--s-5); flex-wrap:wrap; }
 
   @media print{
     /* без print-color-adjust браузер при печати выкидывает фоны — штриховка пропадала */
-    td.cell.no,td.cell.up,td.cell.down,th{ -webkit-print-color-adjust:exact; print-color-adjust:exact; }
+    td.cell.no,th{ -webkit-print-color-adjust:exact; print-color-adjust:exact; }
     td.cell.no{ background:repeating-linear-gradient(135deg,var(--card),var(--card) 3px,var(--line2) 3px,var(--line2) 5px) !important; }
     .noprint{ display:none !important; }
     .sheet{ border:0; border-radius:0; padding:0; }
@@ -182,6 +181,10 @@ try{ if(window.Telegram&&Telegram.WebApp){ var u=Telegram.WebApp.initDataUnsafe&
 /* сколько этой детали на одно изделие (владелец 02.11.2026): ×4; в разных товарах по-разному — ×2–4 */
 function perTag(p){ p=(p||[]).filter(function(x){ return x>0; }); if(!p.length) return ''; var t=p.length>1?p[0]+'–'+p[p.length-1]:String(p[0]);
   return ' <span class="pu" title="на одно изделие: '+t+' шт">×'+t+'</span>'; }
+// Лист — как «Сводно по заказу»: строка детали (до покрытия) и по строке на отделку, без стрелок.
+// Отделка без своих операций (товар без покрытия) строки не получает; «Нужно» — одна клетка на деталь, количество отделки — в метке.
+function flatVars(d,keep){ return (d.variants||[]).filter(function(v){ return Object.keys(v.stages).some(function(s){ return v.stages[s].has; })||(keep&&keep(v)); }); }
+function tagHtml(t,n){ return t?' <span class="ft">'+esc(t)+(n!=null?' '+n:'')+'</span>':''; }
 function esc(s){ return String(s==null?'':s).replace(/[&<>"]/g,function(c){return {'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c];}); }
 function msg(t,err){ var m=document.getElementById('msg'); m.className='msg'+(err?' err':''); m.textContent=t||''; }
 // ⚠ ЛИЧНОСТЬ — ТОКЕНОМ, А НЕ АДРЕСОМ: ?tgid= в ссылке ничего не доказывает (Telegram ID виден
@@ -295,8 +298,6 @@ function draw(){
   if(!R) return;
   var warn=checksHtml(R.checks, null);
   var acc=document.getElementById('showAcc').checked;
-  // ⚠ где деталь расходится по цветам — решает сервер (INV_SPLIT_AT). Раньше здесь стояло
-  // имя стадии, и добавление «Грунтовано» молча сдвинуло бы стрелки ↑ на чужую колонку.
   var ALLST=R.stages;   // колонки — операции заказа; у каждого блока свои (p.stages), расхождение по цветам — у каждой детали своё (d.splitAt)
   var legend='<div class="legend">'
     +'Пишите, сколько деталей <b>сейчас физически лежит</b> в этом состоянии — каждую деталь считаем один раз, в самой поздней пройденной стадии. '
@@ -304,10 +305,10 @@ function draw(){
     +'<b>Полный переучёт</b>: пустая клетка — материала нет (станет 0) у всех деталей заказа. <b>Корректировка</b>: меняются только вписанные клетки, пустые не трогаются — чтобы поставить ноль, впишите 0. Клетка «Раскрой» — это склад раскроя: вписанное станет его остатком; при полном переучёте пустая «Раскрой» — на складе раскроя 0.'
     +' Колонки — операции этого изделия в порядке работы. У операций, которые принимает ОТК, <b>две клетки</b>: «ждёт ОТК» — сделано, но контролёр ещё не принял; «принято ✓» — после приёмки. Деталь пишем в одну из них.'
     +' Строка с пометкой <b>изделие</b> — само собранное изделие: его не пилят и не красят, физически считают только упакованные коробки.'
-    +((R.rework||[]).length?' <b>Переделка</b> — сколько деталей вернули с покраски и ещё не переделали: «шлифовка» — лежат на шлифовке (дефект материала), «малярка» — у маляра (его ошибка). Эти детали в стадиях слева не пишем. У детали с цветами вносится в строку цвета, общая строка показывает сумму.':'')
-    +(R.mode==='detail'?('<br>Пока деталь одна на все цвета — её считаем в строке детали. '
-      +'С операции, где цвет расходится (обычно грунт), ниже идут строки по каждому цвету: '
-      +'<b>↓</b> — считать в строках ниже, <b>↑</b> — уже посчитано в строке детали.'):'')
+    +((R.rework||[]).length?' <b>Переделка</b> — сколько деталей вернули с покраски и ещё не переделали: «шлифовка» — лежат на шлифовке (дефект материала), «малярка» — у маляра (его ошибка). Эти детали в стадиях слева не пишем. У детали с несколькими отделками — в строке отделки.':'')
+    +(R.mode==='detail'?('<br>Строка — деталь в одном состоянии. <b>«шлиф.»</b> — до покрытия, общая для всех товаров заказа; '
+      +'дальше своя строка у каждой отделки, число в метке — сколько деталей идёт под неё (<b>«лак 170»</b>). '
+      +'«Нужно» — одно число на деталь: сколько заготовок на весь заказ.'):'')
     +'</div>';
   // в колонке — короткое пояснение (шире не влезет), полное — в подсказке при наведении
   var RWP0=(R.rework||[])[0];
@@ -318,31 +319,25 @@ function draw(){
     var title=(R.mode==='detail') ? esc(p.title||p.eq||'Детали заказа')
       : (esc(p.eq)+' · '+esc(p.model)+' <span class="qty">×'+p.ordered+'</span>');
     var rows=p.details.map(function(d){
-      var vars=d.variants||[];
+      var vars=flatVars(d);
       var cells=ST.map(function(s){
         var st=d.stages[s];
         var rw1=(s===RWP0)?' rw1':'';
-        if(!st||!st.has) return '<td class="cell no'+rw1+'"></td>';
-        // клетка отдана цветам: писать в неё нельзя, считаем в строках ниже
-        if(st.split) return '<td class="cell down">↓</td>';
+        // клетка отдана отделкам — в строке детали её нет: штриховка
+        if(!st||!st.has||st.split) return '<td class="cell no'+rw1+'"></td>';
         return '<td class="cell'+(acc?' acc':'')+rw1+'">'+(acc?progLies(st):'')+'</td>';
       }).join('');
-      var head='<tr'+(vars.length?' class="hasv"':'')+'><td class="det">'+esc(d.detail)+perTag(d.per)
+      var head='<tr'+(vars.length?' class="gtop"':'')+'><td class="det">'+esc(d.detail)+perTag(d.per)+tagHtml(d.tag)
         +(d.isProduct?' <span class="pb">изделие</span>':'')
         +(d.shared?' <span class="sh">общая</span>':'')+'</td>'
-        +'<td class="n">'+d.need+'</td>'+cells+'<td class="cell"></td></tr>';
-      if(!vars.length) return head;
-      var SPLIT=(d.splitAt!=null?d.splitAt:Infinity);
+        +'<td class="n"'+(vars.length?' rowspan="'+(vars.length+1)+'"':'')+'>'+d.need+'</td>'+cells+'<td class="cell"></td></tr>';
       return head+vars.map(function(v){
         var vc=ST.map(function(s){
-          var st=v.stages[s], si=ALLST.indexOf(s);
-          // до расхождения по цветам деталь общая → «↑»; после — пусто = такой операции у детали нет → штриховка
-          var rw1=(s===RWP0)?' rw1':'';
-          if(!st||!st.has) return (si>=0&&si<SPLIT) ? '<td class="cell up">↑</td>' : '<td class="cell no'+rw1+'"></td>';
+          var st=v.stages[s], rw1=(s===RWP0)?' rw1':'';
+          if(!st||!st.has) return '<td class="cell no'+rw1+'"></td>';
           return '<td class="cell'+(acc?' acc':'')+rw1+'">'+(acc?progLies(st):'')+'</td>';
         }).join('');
-        return '<tr class="vrow"><td class="det vd">└ '+esc(v.model)+((d.per||[]).length>1?perTag(v.per):'')+'</td>'
-          +'<td class="n">'+v.need+'</td>'+vc+'<td class="cell"></td></tr>';
+        return '<tr><td class="det">'+esc(d.detail)+perTag(v.per)+tagHtml(v.tag||v.model,v.need)+'</td>'+vc+'<td class="cell"></td></tr>';
       }).join('');
     }).join('');
     // общие детали изделия физически считаются в блоке «Общие детали» — здесь только отсылка,
@@ -454,7 +449,7 @@ function drawLoad(){
         +nf.target+' шт, а в цеху уже '+nf.ready+'. Поднимать нечего, вниз переучёт сам не опускает.\n'
         +'Если в цеху на самом деле меньше — впишите цифру, вписанное всегда главнее.')+'">'
         +'<input value="" inputmode="numeric" onchange="setCell(\''+esc(k)+'\',this.value)"></td>';
-    if(!c&&stg&&stg.split) return '<td class="cell down">↓</td>';
+    if(!c&&stg&&stg.split) return '<td class="cell no"></td>';
     var cls='g cell', mark='', tip='', acc='';
     var noop=(!stg||!stg.has);
     if(c&&c.derived&&!(c.qty!==null&&c.qty!==undefined&&c.qty!=='')) c=null;   // выведенная клетка выглядит как пустая
@@ -531,18 +526,15 @@ function drawLoad(){
     var ST=(p.stages||ALLST).concat(d.rework||[]), SH=stageHeads(ST,hints,hshort);
     var head='<tr><th class="det" rowspan="2">Деталь</th><th rowspan="2">Нужно<br>по заказу</th>'+SH.top+'</tr><tr>'+SH.bot+'</tr>';
     var rows=(p.details||[]).map(function(x){
-      var vars=x.variants||[], SPLIT=(x.splitAt!=null?x.splitAt:Infinity);
+      // строка отделки без операций остаётся, только если в неё уже что-то вписано (цифра в заштрихованной клетке должна быть видна)
+      var vars=flatVars(x,function(v){ return ST.some(function(sname){ return C[ikey(x.detail,v.model,sname)]; }); });
       var cells=ST.map(function(sname){ return cellHtml(x.detail,'',sname,x.stages[sname],false); }).join('');
-      var out='<tr'+(vars.length?' class="hasv"':'')+'><td class="det">'+esc(x.detail)+perTag(x.per)
+      var out='<tr'+(vars.length?' class="gtop"':'')+'><td class="det">'+esc(x.detail)+perTag(x.per)+tagHtml(x.tag)
         +(x.isProduct?' <span class="pb">изделие</span>':'')+(x.shared?' <span class="sh">общая</span>':'')+'</td>'
-        +'<td class="n">'+x.need+'</td>'+cells+'</tr>';
+        +'<td class="n"'+(vars.length?' rowspan="'+(vars.length+1)+'"':'')+'>'+x.need+'</td>'+cells+'</tr>';
       vars.forEach(function(v){
-        var vc=ST.map(function(sname){
-          var stg=v.stages[sname], si=ALLST.indexOf(sname);
-          if((!stg||!stg.has)&&si>=0&&si<SPLIT) return '<td class="cell up">↑</td>';
-          return cellHtml(x.detail,v.model,sname,stg,true);
-        }).join('');
-        out+='<tr class="vrow"><td class="det vd">└ '+esc(v.model)+((x.per||[]).length>1?perTag(v.per):'')+'</td><td class="n">'+v.need+'</td>'+vc+'</tr>';
+        var vc=ST.map(function(sname){ return cellHtml(x.detail,v.model,sname,v.stages[sname],true); }).join('');
+        out+='<tr><td class="det">'+esc(x.detail)+perTag(v.per)+tagHtml(v.tag||v.model,v.need)+'</td>'+vc+'</tr>';
       });
       return out;
     }).join('');
