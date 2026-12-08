@@ -85,6 +85,9 @@
     <option value="cx">сложность ↓</option>
     <option value="cost">себестоимость ↓</option>
   </select>
+  <div class="seg" id="vat" title="Цены материалов в расчёте: как заплатили (с НДС) или без НДС. Формулы те же">
+    <button data-v="0" onclick="vatSet(0)">Материалы с НДС</button><button data-v="1" onclick="vatSet(1)">без НДС</button>
+  </div>
   <div class="end">
     <button class="sec sm" onclick="help()" title="Как считается">?</button>
     <button class="sec" id="kBtn" onclick="panelToggle()">⚙ Расходы</button>
@@ -135,11 +138,16 @@ function setMsg(t){ var m=el('msg'); m.textContent=t||''; m.className=t?'on':'';
 
 // D — последний ответ сервера; K — ручки на экране; OPEN — раскрытые строки; FLT — выбранная плашка сводки
 var D=null, K=null, OPEN={}, FLT='', SEQ=0, TMR=0;
+// NET — материалы по ценам без НДС (переключатель над таблицей); запоминается на этом устройстве
+var NET=(function(){ try{ return localStorage.getItem('tw_cost_net')==='1'; }catch(e){ return false; } })();
+function vatDraw(){ [].forEach.call(el('vat').querySelectorAll('button'),function(b){ b.className=(b.getAttribute('data-v')==='1')===NET?'on':''; }); }
+function vatSet(v){ if(NET===!!v) return; NET=!!v; try{ localStorage.setItem('tw_cost_net',NET?'1':'0'); }catch(e){} vatDraw(); load(); }
 function dirty(){ return !!(D&&K&&JSON.stringify(K)!==JSON.stringify(D.savedKnobs)); }
 
 function load(fresh){
   var my=++SEQ, p={vapi:'costcalc'};
   if(fresh) p.fresh='1';
+  if(NET) p.net='1';
   if(K&&D&&dirty()) p.knobs=JSON.stringify(K);
   return apiPost(p).then(function(d){
     if(my!==SEQ) return;
@@ -225,7 +233,7 @@ function detHtml(r){
 function draw(){
   if(!D) return;
   chips();
-  el('th').innerHTML='<tr><th>Товар</th><th class="num">Материалы</th><th class="num">Зарплата</th><th class="num">Налоги с зарплаты '+n1(K.taxPct)+' %</th><th class="num">Прочее</th>'
+  el('th').innerHTML='<tr><th>Товар</th><th class="num">Материалы'+(NET?' <span class="sub2">без НДС</span>':'')+'</th><th class="num">Зарплата</th><th class="num">Налоги с зарплаты '+n1(K.taxPct)+' %</th><th class="num">Прочее</th>'
     +'<th class="num">Себестоимость</th><th class="num">Цена сейчас</th><th class="num">Прибыль</th><th class="num">При прибыли '+n1(K.profitPct)+' %</th></tr>';
   var rs=rowsNow(), h='';
   if(el('sort').value==='cat'){
@@ -300,7 +308,7 @@ function kDel(list,i){ K[list].splice(i,1); panelDraw(); load(); }
 function kReset(){ K=clone(D.savedKnobs); panelDraw(); load(); }
 function kSave(){
   var my=++SEQ; el('kSave').disabled=true;
-  apiPost({vapi:'costsave', knobs:JSON.stringify(K)}).then(function(d){
+  apiPost({vapi:'costsave', knobs:JSON.stringify(K), net:NET?'1':''}).then(function(d){
     if(my!==SEQ) return;
     if(!d||!d.ok){ setMsg((d&&d.error)||'Не сохранено — повторите.'); panelNums(); return; }
     setMsg(''); D=d; K=clone(d.knobs); draw(); panelNums();
@@ -311,7 +319,7 @@ function help(){
   el('dlgT').textContent='Как считается';
   el('dlgB').innerHTML='<div class="hl">'
     +'<p><b>Себестоимость</b> = материалы + зарплата + налоги с зарплаты + прочее. Всё на одну штуку, в рублях; под суммой — евро по курсу из панели.</p>'
-    +'<p><b>Материалы и работа</b> — из состава товара, читаются заново при каждом открытии раздела. Расценка — из реестра операций. Цена материала — «цена для расчёта» из реестра материалов: средняя закупок за последние полгода + 10 %, меняется сама с каждой проведённой накладной. «Не досчитано» — у части строк нет цены или размера: сумма не меньше показанной.</p>'
+    +'<p><b>Материалы и работа</b> — из состава товара, читаются заново при каждом открытии раздела. Расценка — из реестра операций. Цена материала — «цена для расчёта» из реестра материалов: средняя закупок за последние полгода + 10 %, меняется сама с каждой проведённой накладной. Переключатель «Материалы с НДС / без НДС»: без НДС цена каждого материала уменьшается на НДС его закупок за те же полгода (ставка — из строки накладной; поставщик без НДС — цена та же; закупка без накладной и ручная цена — 20 %). Остальные формулы те же. «Не досчитано» — у части строк нет цены или размера: сумма не меньше показанной.</p>'
     +'<p><b>Зарплата</b> = работа + сложность + люди.</p>'
     +'<p><b>Сложность</b> — время, которое расценки не оплачивают. Каждую строку состава «деталь × операция» надо привезти стопкой, пересчитать и отдать дальше. За каждым видом детали следят, чтобы хватило до комплекта. Эти минуты считаются на партию и делятся на число изделий в ней. После каждого покрытия деталь кладут сушиться и потом снимают — это минуты на каждую деталь. Всё вместе стоит как час работы.</p>'
     +'<p><b>Люди</b> — процент к работе рабочих. Рядом с процентом — сколько это рублей при выработке за последние 30 дней.</p>'
@@ -326,7 +334,7 @@ function help(){
 try{ window.top.postMessage({tw:'hello',sec:qp('twsec')},'*'); }catch(e){}
 // раздел живёт в скрытом iframe: при возврате в него состав, расценки и цены материалов читаются заново, мимо минутного кэша сервера
 window.addEventListener('message',function(e){ var d=e&&e.data; if(d&&d.tw==='refresh') load(true); });
-load(true);
+vatDraw(); load(true);
 </script>
 </body>
 </html>
