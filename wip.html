@@ -26,32 +26,30 @@
 </head>
 <body>
 <div class="hi">🏬 Склады</div>
-<div class="muted sub0">Склад раскроя, обрезки, незавершённые детали из закрытых заказов и упакованный товар, который ещё не увезли.</div>
+<div class="muted sub0">Раскроенные детали до первой операции, обрезки и упакованный товар, который ещё не увезли.</div>
 
 <!-- каркас: вкладки → панель действий → уведомление → плитки → таблица в карточке -->
 <div class="tabs noprint">
-  <button id="tb_cut" onclick="setTab('cut')">Склад раскроя</button>
+  <button id="tb_cut" onclick="setTab('cut')">После раскроя</button>
   <button id="tb_off" onclick="setTab('off')">Обрезки</button>
-  <button id="tb_wip" onclick="setTab('wip')">Детали</button>
   <button id="tb_fg" onclick="setTab('fg')">Готовая продукция</button>
 </div>
 
-<!-- ═══ СКЛАД РАСКРОЯ (24.10.2026): годные детали участка раскроя; заказ берёт их выдачей ═══ -->
+<!-- ═══ ПОСЛЕ РАСКРОЯ (08.12.2026): раскрой — первая операция общего склада цеха; здесь то, что раскроено и ещё не ушло в работу ═══ -->
 <div id="pane_cut" style="display:none">
   <div class="toolbar noprint">
     <input id="cq" type="search" class="search" placeholder="🔎 деталь" oninput="cutRender()">
     <select id="cprod" onchange="cutRender()" style="max-width:260px"><option value="">все товары</option></select>
     <select id="cgrp" onchange="cutRender()"><option value="">все группы</option></select>
-    <div class="chips"><button class="chip" id="cc_have" onclick="cutChip('have')">есть на складе</button><button class="chip" id="cc_short" onclick="cutChip('short')">не хватает заказам</button></div>
+    <div class="chips"><button class="chip" id="cc_have" onclick="cutChip('have')">лежит</button><button class="chip" id="cc_short" onclick="cutChip('short')">ещё раскроить</button></div>
     <span class="meta" id="cmeta"></span>
-    <div class="end"><button class="sec ib" title="Обновить" onclick="cutLoad()">↻</button><button onclick="cutDist()">📦 Раздать по заказам</button></div>
+    <div class="end"><button class="sec ib" title="Обновить" onclick="cutLoad()">↻</button></div>
   </div>
-  <div class="note hint"><div>Сюда приходят <b>годные детали участка раскроя</b> (ЧПУ и пила) после одобрения наряда мастером. «Ждёт проверки» — поданные, но ещё не одобренные.
-    <b>Группа</b> — оборудование товаров, где стоит деталь; деталь из товаров разного оборудования — «Общее».
-    <b>Раздать по заказам</b> — детали уходят в заказы, начиная с самого раннего срока, до их потребности: «Раскрой» заказа засчитывается, зарплата повторно не начисляется.
-    Взять в один конкретный заказ — кнопка «🧩 Склад деталей» в карточке заказа.</div></div>
+  <div class="note hint"><div>Что <b>раскроено и лежит</b> на общем складе цеха до первой операции. Наряд раскроя после одобрения мастером прибавляет сюда, первая работа после раскроя — забирает.
+    «Ждёт проверки» — поданные, но ещё не одобренные наряды раскроя. <b>Ещё раскроить</b> — сколько не хватает открытым заказам (лежащее уже роздано им по очереди).
+    Пересчитать — переучётом из карточки заказа, клетка «Раскрой».</div></div>
   <div class="msg" id="cmsg"></div>
-  <div class="tbl-wrap fill"><table class="tbl sm"><thead><tr><th>Деталь</th><th class="num">На складе</th><th class="num">Ждёт проверки</th><th class="num">Нужно заказам</th><th class="num">Выдано за 30 дн.</th></tr></thead><tbody id="ctb"></tbody></table></div>
+  <div class="tbl-wrap fill"><table class="tbl sm"><thead><tr><th>Деталь</th><th class="num">Лежит после раскроя</th><th class="num">Ждёт проверки</th><th class="num">Ещё раскроить</th></tr></thead><tbody id="ctb"></tbody></table></div>
 </div>
 
 <!-- ═══ ОБРЕЗКИ (24.10.2026): куски листа после пилы — Д×Ш×толщина, материал ═══ -->
@@ -119,11 +117,11 @@ function api(p){ var _t=twTok(); if(_t) p.tok=_t; p.app=APP; if(TGID) p.tgid=TGI
   return fetch(BASE+'?'+q).then(function(r){return r.json();}).then(twAuthWall); }
 function msg(h){ $('msg').innerHTML=h||''; }
 
-var TAB=qp('tab')||'cut', DATA=null;
+var TAB=qp('tab')||'cut', DATA=null; if(TAB==='wip') TAB='cut';
 function setTab(t){
   TAB=t;
-  ['cut','off','wip','fg'].forEach(function(x){ $('tb_'+x).className=(t===x)?'on':''; });
-  $('pane_cut').style.display=t==='cut'?'':'none'; $('pane_off').style.display=t==='off'?'':'none'; $('pane_main').style.display=(t==='wip'||t==='fg')?'':'none';
+  ['cut','off','fg'].forEach(function(x){ $('tb_'+x).className=(t===x)?'on':''; });
+  $('pane_cut').style.display=t==='cut'?'':'none'; $('pane_off').style.display=t==='off'?'':'none'; $('pane_main').style.display=t==='fg'?'':'none';
   if(t==='cut'){ cutLoad(); return; } if(t==='off'){ offLoad(); return; }
   ISSUE=false; $('issue').style.display=(t==='fg')?'':'none';
   $('issue').textContent='🚚 Отгрузить со склада'; $('save').style.display='';
@@ -154,45 +152,24 @@ function cutRender(){
     if(gr && x.group!==gr) return false;
     if(CCHIP.have && !(x.stock>0)) return false;
     if(CCHIP.short && !(x.short>0)) return false;
-    return x.stock||x.pending||x.need||x.issued30;
+    return x.stock||x.pending||x.short;
   });
   var stock=0, short=0; rows.forEach(function(x){ stock+=Math.max(0,x.stock); short+=x.short; });
-  $('cmeta').textContent=rows.length+' дет. · на складе '+n1(stock)+(short?' · не хватает '+n1(short):'');
+  $('cmeta').textContent=rows.length+' дет. · лежит '+n1(stock)+(short?' · ещё раскроить '+n1(short):'');
   var h='', last=null;
   rows.forEach(function(x){
-    if(x.group!==last){ last=x.group; h+='<tr><td colspan="5" style="background:var(--bg2)"><b>'+esc(x.group)+'</b></td></tr>'; }
+    if(x.group!==last){ last=x.group; h+='<tr><td colspan="4" style="background:var(--bg2)"><b>'+esc(x.group)+'</b></td></tr>'; }
     var prods=x.products.map(function(p){ return p.sku; }).join(', ');
     h+='<tr><td>'+esc(x.detail)+(prods?'<span class="sub2" title="'+esc(x.products.map(function(p){ return p.sku+(p.name?' — '+p.name:''); }).join('\n'))+'">'+esc(prods.length>90?prods.slice(0,90)+'…':prods)+'</span>':'')+'</td>'
-      +'<td class="num">'+(x.stock<0?'<span class="neg" title="строку раскроя удалили после выдачи — проверьте">'+n1(x.stock)+'</span>':'<b>'+n1(x.stock)+'</b>')+'</td>'
+      +'<td class="num">'+(x.stock<0?'<span class="neg" title="первая операция после раскроя взяла больше, чем раскроено: наряд раскроя не подан или не принят">'+n1(x.stock)+'</span>':'<b>'+n1(x.stock)+'</b>')+'</td>'
       +'<td class="num">'+(x.pending?n1(x.pending):'<span class="cell0">—</span>')+'</td>'
       +'<td class="num" title="'+esc(x.orders.map(function(o){ return o.num+(o.deadline?' (срок '+o.deadline.split('-').reverse().join('.')+')':'')+': '+n1(o.left); }).join('\n'))+'">'
-        +(x.need?n1(x.need)+(x.short?'<span class="sub2" style="color:var(--amber)">не хватает '+n1(x.short)+'</span>':''):'<span class="cell0">—</span>')+'</td>'
-      +'<td class="num">'+(x.issued30?n1(x.issued30):'<span class="cell0">—</span>')+'</td></tr>';
+        +(x.short?n1(x.short):'<span class="cell0">—</span>')+'</td></tr>';
   });
-  $('ctb').innerHTML=h||'<tr><td colspan="5" class="muted">Ничего нет — детали появятся после одобрения нарядов участка раскроя.</td></tr>';
+  $('ctb').innerHTML=h||'<tr><td colspan="4" class="muted">Ничего нет — детали появятся после одобрения нарядов участка раскроя.</td></tr>';
   if(window.twFitTables) twFitTables();
 }
 function wdlg(html){ $('wdlgB').innerHTML=html; $('wdlg').style.display='flex'; }
-function cutDist(){
-  $('cmsg').textContent='считаю план…';
-  api({vapi:'cutdistribute', dry:'1'}).then(function(r){
-    $('cmsg').textContent='';
-    if(!r||!r.ok){ $('cmsg').innerHTML='<span class="err">'+esc((r&&r.error)||'ошибка')+'</span>'; return; }
-    if(!r.plan.length){ wdlg('<h3>Раздать по заказам</h3><div>Раздавать нечего: деталей со склада раскроя не ждёт ни один открытый заказ.</div><div class="dlg-btns"><button onclick="$(\'wdlg\').style.display=\'none\'">Понятно</button></div>'); return; }
-    wdlg('<h3>Раздать по заказам — '+r.qty+' дет.</h3><div class="muted">Сначала заказ с самым ранним сроком, до его потребности. «Раскрой» в заказе засчитается, со склада спишется.</div>'
-      +'<div style="max-height:55vh;overflow:auto;margin-top:var(--s-2)">'+r.plan.map(function(p){ return '<div style="margin-top:var(--s-2)"><b>'+esc(p.order)+'</b> <span class="muted">'+(p.deadline?'срок '+esc(p.deadline.split('-').reverse().join('.')):'без срока')+'</span>'
-        +'<div class="muted">'+p.items.map(function(x){ return esc(x.detail)+' — '+x.qty; }).join(' · ')+'</div></div>'; }).join('')+'</div>'
-      +'<div class="msg" id="dmsg"></div><div class="dlg-btns"><button class="sec" onclick="$(\'wdlg\').style.display=\'none\'">Отмена</button><button id="dgo" onclick="cutDistGo()">Выдать в заказы</button></div>');
-  }).catch(function(e){ $('cmsg').innerHTML='<span class="err">'+esc(e.message)+'</span>'; });
-}
-function cutDistGo(){
-  $('dgo').disabled=true; $('dmsg').textContent='выдаю…';
-  api({vapi:'cutdistribute'}).then(function(r){
-    if(!r||!r.ok){ $('dmsg').innerHTML='<span class="err">'+esc((r&&r.error)||'ошибка')+'</span>'; $('dgo').disabled=false; return; }
-    $('wdlg').style.display='none'; $('cmsg').innerHTML='<span class="ok">✅ Выдано в заказы: '+(r.done||[]).length+'</span>'; cutLoad();
-  }).catch(function(e){ $('dmsg').innerHTML='<span class="err">'+esc(e.message)+'</span>'; $('dgo').disabled=false; });
-}
-
 // ─── ОБРЕЗКИ ───
 var OF=null, OFT=0;
 function offSoon(){ clearTimeout(OFT); OFT=setTimeout(offLoad, 350); }
@@ -235,31 +212,10 @@ function offAddGo(){
 }
 function load(){
   msg('загрузка…'); DATA=null;
-  api({vapi:(TAB==='wip')?'wipsheet':'fglist'}).then(function(r){
+  api({vapi:'fglist'}).then(function(r){
     if(!r||!r.ok){ msg('<span class="err">'+esc((r&&r.error)||'ошибка')+'</span>'); return; }
-    DATA=r; msg(''); (TAB==='wip')?renderWip():renderFg();
+    DATA=r; msg(''); renderFg();
   }).catch(function(e){ msg('<span class="err">'+esc(e.message)+'</span>'); });
-}
-
-// ─── ДЕТАЛИ: строка = деталь + вариант, колонки = стадии ───
-function renderWip(){
-  var st=DATA.stages||[], rows=DATA.rows||[], hints=DATA.hints||{};
-  $('tiles').innerHTML='<div class="tile"><div class="t">позиций</div><div class="v">'+(DATA.stat.rows||0)+'</div></div>'
-    +'<div class="tile"><div class="t">деталей всего</div><div class="v">'+(DATA.stat.qty||0)+'</div></div>';
-  $('hint').textContent='Впишите фактическое количество — сохранится только изменённое.';
-  $('foot').innerHTML='Цифра может <b>уменьшиться</b>: склад — это состояние, а не накопленная выработка. Пустая клетка = «не считали», а не ноль.';
-  $('thd').innerHTML='<tr><th>Деталь</th><th>Вариант</th>'
-    +st.map(function(s){ return '<th class="num" title="'+esc(hints[s]||'')+'">'+esc(s)+'</th>'; }).join('')+'<th class="num">всего</th></tr>';
-  if(!rows.length){ $('tb').innerHTML='<tr><td colspan="'+(st.length+3)+'" class="muted">Склад пуст. Детали попадают сюда при закрытии заказа — недоделанное остаётся за цехом.</td></tr>'; recount(); return; }
-  $('tb').innerHTML=rows.map(function(d,i){
-    var tot=0;
-    var cells=st.map(function(s){
-      var c=d.cells[s]; if(c) tot+=c.qty;
-      return '<td class="num wr"><input class="q'+(c?'':' cell0')+'" id="c_'+i+'_'+esc(s)+'" type="number" min="0" value="'+(c?c.qty:'')+'" data-was="'+(c?c.qty:'')+'" oninput="recount()"></td>';
-    }).join('');
-    return '<tr><td>'+esc(d.detail)+'</td><td class="muted">'+esc(d.model||'—')+'</td>'+cells+'<td class="num"><b>'+tot+'</b></td></tr>';
-  }).join('');
-  recount();
 }
 
 // ─── ГОТОВАЯ ПРОДУКЦИЯ: строка = артикул ───
@@ -288,26 +244,13 @@ function renderFg(){
 
 function collect(){
   var out=[];
-  if(TAB==='wip'){
-    var st=DATA.stages||[];
-    (DATA.rows||[]).forEach(function(d,i){
-      st.forEach(function(s){
-        var el=$('c_'+i+'_'+s); if(!el) return;
-        var was=el.getAttribute('data-was'), now=el.value;
-        el.className='q'+((String(was)!==String(now))?' chg':'');
-        if(String(was)===String(now)) return;
-        out.push({detail:d.detail, model:d.model, stage:s, qty:(now===''?0:Number(now))});
-      });
-    });
-  } else {
-    (DATA.rows||[]).forEach(function(x,i){
-      var el=$('f_'+i); if(!el) return;
-      var was=el.getAttribute('data-was'), now=el.value;
-      el.className='q'+((String(was)!==String(now))?' chg':'');
-      if(String(was)===String(now)||now==='') return;
-      out.push({sku:x.sku, equip:x.equip, model:x.model, qty:Number(now)});
-    });
-  }
+  (DATA.rows||[]).forEach(function(x,i){
+    var el=$('f_'+i); if(!el) return;
+    var was=el.getAttribute('data-was'), now=el.value;
+    el.className='q'+((String(was)!==String(now))?' chg':'');
+    if(String(was)===String(now)||now==='') return;
+    out.push({sku:x.sku, equip:x.equip, model:x.model, qty:Number(now)});
+  });
   return out;
 }
 function recount(){
@@ -322,10 +265,9 @@ function recount(){
 }
 function saveCount(){
   var ch=collect(); if(!ch.length) return;
-  var what=(TAB==='wip')?'склада деталей':'склада готовой продукции';
-  if(!confirm('Провести пересчёт '+what+' по '+ch.length+' позициям?\nЦифры могут как вырасти, так и уменьшиться.')) return;
+  if(!confirm('Провести пересчёт склада готовой продукции по '+ch.length+' позициям?\nЦифры могут как вырасти, так и уменьшиться.')) return;
   msg('сохраняю…'); $('save').disabled=true;
-  api({vapi:(TAB==='wip')?'wipcount':'fgcount', items:JSON.stringify(ch)}).then(function(r){
+  api({vapi:'fgcount', items:JSON.stringify(ch)}).then(function(r){
     if(!r||!r.ok){ msg('<span class="err">'+esc((r&&r.error)||'ошибка')+'</span>'); $('save').disabled=false; return; }
     msg('<span class="ok">проведено: '+(r.changed||0)+' изменений</span>');
     load();
