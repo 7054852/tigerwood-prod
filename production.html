@@ -585,7 +585,7 @@ function statusColor(st){ var m={'новая':'var(--line2)','в работе':'
 function itemName(it){ return [it.equip,it.model].filter(Boolean).join(' · ')||it.sku||'—'; }
 function catUrl(x){ var f='find='+encodeURIComponent(x||'')+'&tok='+encodeURIComponent(twTok()||''); return (window.TW_CFG&&TW_CFG.srv!=='gas') ? 'catalog.html?'+f : BASE+'?page=catalog&'+f; }   // каталог с фокусом на изделие: через Прохаб — новый экран, иначе панель хаба
 
-function render(){ if(VIEW==='flow'){ renderFlow(); return; } if(VIEW==='dayplan'){ renderDayPlan(); return; } if(VIEW==='detail'&&CUR){ if(DETAIL&&DETAIL.id===CUR) renderDetail(); else loadDetail(CUR); } else { renderList(); } }
+function render(){ if(VIEW==='shop'){ renderShop(); return; } if(VIEW==='flow'){ renderFlow(); return; } if(VIEW==='dayplan'){ renderDayPlan(); return; } if(VIEW==='detail'&&CUR){ if(DETAIL&&DETAIL.id===CUR) renderDetail(); else loadDetail(CUR); } else { renderList(); } }
 /* ── у одной работы два имени (владелец 14.10.2026): ПАРТ-N в цехе, №N у продаж. Заказ показывает свои сделки; отгрузка и документы — в сделке ── */
 function pageUrl(page, k, v){ var sp=new URLSearchParams(location.search); ['batch','deal'].forEach(function(x){ sp.delete(x); }); sp.set(k, v); return page+'?'+sp.toString(); }
 function dealsChips(b){ return (b.deals||[]).map(function(d){ return '<span class="pill info" title="сделка продаж">'+esc(d.num)+(d.client?' · '+esc(d.client):'')+'</span>'; }).join(''); }
@@ -645,7 +645,7 @@ function listToolbar(){
     meta=plural(p.activeCount||0,'заказ','заказа','заказов')+' в работе · очередь '+money(p.totalLeft)+' ₽ · разгребём за '+cap;
   }
   return '<div class="toolbar"><span class="meta">'+meta+'</span>'
-    +'<div class="end"><button class="sec" onclick="newBatchFromInvoice()" title="позиции сделки или счёта → новый заказ или привязка к открытому">＋ Из продажи</button> <button onclick="newBatch()">＋ Новый заказ</button></div></div>';
+    +'<div class="end"><button class="sec" onclick="openShop()" title="все открытые заказы одной таблицей: что лежит в цехе по каждой детали и чего не хватает">📦 Склад цеха</button> <button class="sec" onclick="newBatchFromInvoice()" title="позиции сделки или счёта → новый заказ или привязка к открытому">＋ Из продажи</button> <button onclick="newBatch()">＋ Новый заказ</button></div></div>';
 }
 /* ── «Куда идут силы» (владелец 01.11.2026): сколько ₽ труда (расценка × шт) каждый день прибавили наряды каждому заказу и работе вне заказа.
    Сплошной цвет — проверено мастером/ОТК, бледный — подано и ещё не проверено. Нажал на заказ — что именно делали. ── */
@@ -864,6 +864,33 @@ function renderDayPlan(){
         +((x.questions||[]).length?'<div class="dpwhen">вопросы — без ответа план ненадёжен</div>'+li(x.questions,function(t){ return '<div class="small">❓ '+esc(t.q)+(t.who?' <span class="muted">('+esc(t.who)+')</span>':'')+(t.why?'<div class="muted">'+esc(t.why)+'</div>':'')+'</div>'; }):'')
         +'<div class="small muted noprint" style="margin-top:6px">'+(DPAI.cached?'из утреннего расчёта':'только что')+(DPAI.at?' · '+esc(String(DPAI.at).slice(11,16)):'')+' · <a href="javascript:void(0)" onclick="dpAiLoad(true)">пересчитать объяснение</a></div></div>'; } }
   app.innerHTML=bar+sel+head+goalCard+aiCard+evCard+ppl+prioCard+histCard+peopleCard+paceCard+qcCard+'<div class="dpwhen" style="margin:12px 0 6px">'+(qcTot?'2. ':'')+'По участкам — по порядку</div><div class="dpgrid">'+sites+'</div>'+jamCard+fc;
+}
+/* ── Склад цеха «в тени» (владелец 08.12.2026: общий склад по детали, качеству и операции; заказ только смотрит, чего хватает).
+   Шаг 1: только чтение. Сервер складывает операции всех открытых заказов по местам без заказа (shopops) в формате orderops —
+   рисуем той же таблицей «Сводно». Клетки не правятся, переучёта здесь нет: учёт пока ведётся по заказам. ── */
+var SHOP=null, SHOPID='shop';
+function openShop(){ VIEW='shop'; SHOP=null; window.scrollTo(0,0); app.innerHTML='<div class="center muted">Загрузка…</div>';
+  Promise.all([api({vapi:'shopops'}), api({vapi:'cutstock'}).catch(function(){ return null; })]).then(function(res){ var r=res[0], cs=res[1];
+    if(VIEW!=='shop') return;
+    if(!r||!r.ok){ app.innerHTML='<div class="err">'+esc((r&&r.error)||'не загрузилось')+'</div>'; return; }
+    CUTS={}; ((cs&&cs.items)||[]).forEach(function(x){ CUTS[String(x.detail).toLowerCase()]=Number(x.stock)||0; }); WIPS={};
+    SHOP=r; renderShop(); }).catch(function(){ if(VIEW==='shop') app.innerHTML='<div class="err">сеть недоступна</div>'; });
+}
+function shopView(v){ try{ localStorage.setItem('tw_prod_mx',v); }catch(e){} renderShop(); }
+function renderShop(){
+  if(VIEW!=='shop'||!SHOP) return; var r=SHOP, id=SHOPID, v=mxView();
+  OPSR[id]=r; FLOORLOG[id]={};
+  var RW=RWPOOL[id]={};
+  (r.products||[]).forEach(function(p){ (p.ops||[]).forEach(function(o){ if(!o.rework) return; var k=(p.eq+'|'+p.model+'|'+o.detail).toLowerCase(); var x=RW[k]=RW[k]||{sand:0,paint:0}; x.sand+=o.rework.sand||0; x.paint+=o.rework.paint||0; }); });
+  var sw='<div class="mxsw">'+[['done','Сделано'],['lie','На участке'],['left','Осталось']].map(function(t){ return '<span class="'+(v===t[0]?'on':'')+'" onclick="shopView(\''+t[0]+'\')">'+t[1]+'</span>'; }).join('')+'</div>';
+  var q=(r.queue||[]).map(function(o){ return '<b>'+esc(o.num)+'</b>'+(o.paused?' <span class="muted">(на паузе)</span>':''); }).join(' → ');
+  app.innerHTML='<div class="toolbar"><button class="sec" onclick="VIEW=\'list\';render()">← заказы</button> <b>📦 Склад цеха</b> <span class="pill mute">пробный вид · только просмотр</span><div class="end">'+sw+'</div></div>'
+    +'<div class="note hint">Все открытые заказы одной таблицей: строка — деталь в одном состоянии, клетка — операция. «Нужно» — на все заказы вместе (наведите — по заказам). '
+    +'Очередь заказов: '+(q||'—')+'.'+(r.pooled>0?' Сделанное сверх потребности одного заказа закрыло нехватку другого: <b>'+r1(r.pooled)+'</b> шт.':'')
+    +' Учёт пока ведётся по заказам — здесь цифры только складываются, править их нужно в карточке заказа.</div>'
+    +((r.skipped||[]).length?'<div class="pill warn" style="white-space:normal;height:auto">не вошли: '+r.skipped.map(esc).join('; ')+'</div>':'')
+    +'<div id="pan_sum_'+id+'">'+summaryMatrixHtml(id,r)+'</div>';
+  fitWraps();
 }
 function openFlow(){ VIEW='flow'; FLOWDAY=-1; FLOWOPEN=''; window.scrollTo(0,0); app.innerHTML='<div class="center muted">Загрузка…</div>'; loadFlow(FLOWN,renderFlow); }
 function flowDays(n){ FLOWN=n; try{ localStorage.setItem('tw_flow_days',String(n)); }catch(e){} FLOWDAY=-1; loadFlow(n,renderFlow); }
@@ -1657,6 +1684,8 @@ function summaryMatrixHtml(id,r){
       if(LED&&o.level!=='изделие'){
         var fk=String(o.place).split('|').slice(4).join('|')||'common', fn=(row.fin=row.fin||{})[fk]=row.fin[fk]||{ cells:{}, models:{}, keys:{} };
         fn.models[o.model]=1; fn.keys[o.eq+'|'+o.model+'|'+o.detail]=1; sumAdd(fn.cells[o.op]=fn.cells[o.op]||sumCell(), o);
+        // склад цеха: потребность места по заказам
+        if(o.by){ fn.by=fn.by||{}; Object.keys(o.by).forEach(function(n){ var b=fn.by[n]=fn.by[n]||{}; b[o.op]=(b[o.op]||0)+(Number(o.by[n].need)||0); }); }
       }
     });
     rows.sort(function(a,b){ return (a.prod?1:0)-(b.prod?1:0) || a.name.localeCompare(b.name,'ru'); });
@@ -1716,7 +1745,8 @@ function summaryMatrixHtml(id,r){
       if(row.tag) nm=nm.replace('<span class="dnx">','<span class="dnx dnf"><span class="dnn">').replace('</span></td>','</span><span class="pill sh fin" title="'+esc(row.tagTip||'')+'">'+esc(row.tag)+(row.part?' '+r1(row.need):'')+'</span></span></td>');
       if(key===COMMON&&!row.sub&&row.models){ var ms=Object.keys(row.models).join(', '); nm=nm.replace('</span></td>','</span><span class="sub">'+esc(ms)+'</span></td>'); }
       // «Нужно» — одно число на деталь: сколько заготовок на весь заказ; у строк отделок своей клетки нет, их количество — в метке (владелец 08.12.2026)
-      var nd=row.part?'':'<td class="num'+(row.span>1?' gspan" rowspan="'+row.span+'" title="столько заготовок этой детали нужно на весь заказ':'')+'">'+r1(row.need)+'</td>';
+      var byT=row.by?Object.keys(row.by).map(function(o){ return o+': '+r1(row.by[o]); }).join('\n'):'';
+      var nd=row.part?'':'<td class="num'+(row.span>1?' gspan" rowspan="'+row.span:'')+'" title="'+esc(byT?'нужно заказам\n'+byT:row.span>1?'столько заготовок этой детали нужно на весь заказ':'')+'">'+r1(row.need)+'</td>';
       return '<tr'+(trc?' class="'+trc+'"':'')+'>'+nm+nd+cols.map(function(c){ return (CM?cntQc(qc,c,row.cells[c],row):qcTd(qc,c,row.cells[c],row))+(function(){
         if(row.split&&row.split[c]) return '<td class="spl" title="по отделке — смотрите строки «↳» ниже">↓</td>';
         if(row.up&&row.up[c]) return '<td class="spl" title="до развилки деталь общая — цифра в строке детали выше">↑</td>';
@@ -1906,6 +1936,7 @@ function flatRows(row){
     for(;;){
       var n=F[last]; Object.keys(n.cells).forEach(function(op){ sumMerge(g.cells[op]=g.cells[op]||sumCell(), n.cells[op]); });
       Object.keys(n.keys).forEach(function(k){ g.keys[k]=1; }); Object.keys(n.models).forEach(function(m){ g.models[m]=1; });
+      Object.keys(n.by||{}).forEach(function(o){ var b=(g.by=g.by||{})[o]=g.by[o]||0; Object.keys(n.by[o]).forEach(function(op){ if(n.by[o][op]>b) b=n.by[o][op]; }); g.by[o]=b; });
       var k=kids[last]||[]; if(k.length===1&&same(last,k[0])) last=k[0]; else break;
     }
     var next=(kids[last]||[]).slice().sort(function(a,b){ return ru(a).localeCompare(ru(b),'ru'); }), ms=Object.keys(g.models);
