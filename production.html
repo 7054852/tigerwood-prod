@@ -338,7 +338,7 @@
   .cntdone{ display:flex; flex-wrap:wrap; align-items:center; gap:var(--s-2); margin:var(--s-2) 0; padding:var(--s-2) var(--s-3); background:var(--green-bg); border-radius:10px; }
   .cntlist{ max-height:220px; overflow:auto; margin-top:var(--s-2); font:var(--t-small); }
   .cntlist div{ padding:2px 0; border-bottom:1px solid var(--line); }
-  table.floor.mx td.num b{ color:var(--fg); } table.floor.mx td.num .sub{ display:block; margin:0; line-height:11px; }
+  table.floor.mx td.gspan{ border-bottom:2px solid var(--line2); vertical-align:middle; }
   /* характеристика детали в сводной: шлиф. / лак / масло / цвет */
   table.floor.mx .dn .pill.fin{ background:var(--line2); color:var(--fg); font-weight:600; flex:none; margin-left:0; }
   table.floor.mx .dnx.dnf{ display:flex; gap:4px; align-items:flex-start; }
@@ -1713,11 +1713,10 @@ function summaryMatrixHtml(id,r){
       var trc=[row.sub?'sumsub':'', (row.gfirst||row.split&&Object.keys(row.split).length)?'gmain':'', (row.glast||row.sub&&!(rows[ri+1]&&rows[ri+1].sub))?'gend':''].filter(Boolean).join(' ');
       var nm=row.sub?'<td class="dn sumsub" title="'+esc(row.name+' · '+row.label+'\n'+row.full)+'"><span class="dnx">↳ '+esc(row.label)+perBadge(row)+'</span></td>':mxName(row,true);
       // характеристика видна всегда: длинное имя сжимается, она — нет
-      if(row.tag) nm=nm.replace('<span class="dnx">','<span class="dnx dnf"><span class="dnn">').replace('</span></td>','</span><span class="pill sh fin" title="'+esc(row.tagTip||'')+'">'+esc(row.tag)+'</span></span></td>');
+      if(row.tag) nm=nm.replace('<span class="dnx">','<span class="dnx dnf"><span class="dnn">').replace('</span></td>','</span><span class="pill sh fin" title="'+esc(row.tagTip||'')+'">'+esc(row.tag)+(row.part?' '+r1(row.need):'')+'</span></span></td>');
       if(key===COMMON&&!row.sub&&row.models){ var ms=Object.keys(row.models).join(', '); nm=nm.replace('</span></td>','</span><span class="sub">'+esc(ms)+'</span></td>'); }
-      var nd=row.part?'<td class="num" title="входят в число строкой выше — отдельно раскраивать не нужно"><span class="sub">из них</span>'+r1(row.need)+'</td>'
-        :row.whole?'<td class="num" title="столько заготовок нужно на весь заказ; строки ниже — сколько из них идёт под покрытие"><b>'+r1(row.need)+'</b>'+(row.stay?'<span class="sub">без покрытия '+row.stay+'</span>':'')+'</td>'
-        :'<td class="num">'+r1(row.need)+'</td>';
+      // «Нужно» — одно число на деталь: сколько заготовок на весь заказ; у строк отделок своей клетки нет, их количество — в метке (владелец 08.12.2026)
+      var nd=row.part?'':'<td class="num'+(row.span>1?' gspan" rowspan="'+row.span+'" title="столько заготовок этой детали нужно на весь заказ':'')+'">'+r1(row.need)+'</td>';
       return '<tr'+(trc?' class="'+trc+'"':'')+'>'+nm+nd+cols.map(function(c){ return (CM?cntQc(qc,c,row.cells[c],row):qcTd(qc,c,row.cells[c],row))+(function(){
         if(row.split&&row.split[c]) return '<td class="spl" title="по отделке — смотрите строки «↳» ниже">↓</td>';
         if(row.up&&row.up[c]) return '<td class="spl" title="до развилки деталь общая — цифра в строке детали выше">↑</td>';
@@ -1820,8 +1819,8 @@ function cntSet(el){
 /* Enter — на клетку ниже в той же колонке: считают по колонке участка */
 function cntKey(e,el){
   if(e.key!=='Enter') return; e.preventDefault();
-  var td=el.parentNode, i=td.cellIndex, tr=td.parentNode.nextElementSibling;
-  while(tr){ var n=tr.cells[i]&&tr.cells[i].querySelector('input'); if(n){ n.focus(); n.select(); return; } tr=tr.nextElementSibling; }
+  var td=el.parentNode, back=td.parentNode.cells.length-td.cellIndex, tr=td.parentNode.nextElementSibling;
+  while(tr){ var cc=tr.cells[tr.cells.length-back], n=cc&&cc.querySelector('input'); if(n){ n.focus(); n.select(); return; } tr=tr.nextElementSibling; }
   el.blur();
 }
 /* запись пачками по 10 клеток (запрос идёт адресной строкой); не записалось — клетки возвращаются в очередь */
@@ -1916,12 +1915,12 @@ function flatRows(row){
     g.noRw=next.length>0;   // возвраты с покраски лежат у строки отделки
     g.per=perOf(row.mper,ms);
     out.push(g);
-    // сколько заготовок: строка до покрытия — на весь заказ; строки отделок — часть этого числа, а не добавка (владелец 08.12.2026: «не понятно, сколько раскроить»)
-    var under=0; next.forEach(function(f){ var k=walk(f); k.part=1; under+=k.need; });
-    if(next.length){ g.whole=1; if(g.need-under>0.001) g.stay=r1(g.need-under); }
+    // строки отделок — часть заготовок детали, а не добавка: своего «Нужно» у них нет, количество стоит в метке
+    var under=0; next.forEach(function(f){ var k=walk(f); k.part=1; under+=k.need; k.tagTip='под эту отделку идёт '+r1(k.need)+' из '+r1(g.need)+'\n'+k.tagTip; });
+    if(g.need-under>0.001&&next.length) g.tagTip='без покрытия остаётся '+r1(g.need-under)+' из '+r1(g.need)+'\n'+g.tagTip;
     return g;
   };
-  roots.forEach(walk);
+  roots.forEach(function(f){ var at=out.length; walk(f).span=out.length-at; });
   out.forEach(function(g,i){ g.cont=i>0; g.gfirst=out.length>1&&i===0; g.glast=out.length>1&&i===out.length-1; });
   return out;
 }
