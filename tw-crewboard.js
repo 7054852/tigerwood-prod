@@ -405,7 +405,7 @@
     var top='<div class="cb-msg" id="cbMsg">'+msgHtml()+'</div>'+nackHtml(ps)+(sumX?'':sumH)
       +'<div class="note hint'+(S.help?' show':'')+'" data-hb="1">Щёлкните по пустому месту в строке — добавить работу: начните писать (деталь, операция, заказ) и выберите из списка, или просто впишите текст и нажмите Enter. '
       +'Блок тянется мышью — по времени и на другого человека; за правый край растягивается. К работе можно дописать примечание — оно видно на блоке (✎), в раскрытии при наведении и уходит рабочему вместе с заданием. Скопировать блок: наведите на него и нажмите Ctrl+C (или щёлкните по блоку → «⧉ Копировать»), затем щёлкните по месту, куда вставить, — у другого человека, на другое время или в другом дне; Esc — убрать из буфера. Назначили не ту деталь — щёлкните по блоку и нажмите «✎ заменить»: блок, время и человек останутся. Отдать часть работы другому: щёлкните по блоку → «✂ Разделить» → кому и сколько штук → «Разделить». Потяните нижний край блока на соседние строки — работа разделится между этими людьми поровну. Людей переставляют за ⋮⋮. Длина блока считается из количества и расценки при темпе '
-      +String(Math.round(c.efficiency*100))+' % от '+String(c.hourRate).replace('.',',')+' ₽/час; растянутый вручную блок помнит свою длину. ⚠ — перед операцией сейчас лежит меньше, чем задано (это подсказка, а не запрет). Наведите на блок — подсветится цепочка этой детали на день: номера шагов по техпорядку, синим — что делается до, серым — после, красным — шаг, стоящий по времени не на своём месте; внизу та же цепочка словами. Если текст в блок не помещается, наведите на него — блок раскроется и покажет текст целиком; кнопка «Компактно / Подробно» переносит текст задач в блоках целиком. Работа, которая идёт сама (станок режет, человек занят другим): натяните её блок мышью на другую работу человека (или откройте блок и отметьте «Параллельно с другой работой») — он встанет узкой полосой над остальными, не сдвинет их и не займёт часы человека; стянете на свободное время — снова встанет в общую очередь. Кружок в начале блока — состояние работы: пустой — день прошёл, а работа не начата; с сектором — сделана часть (в блоке написано, сколько осталось); с часами и штриховкой — рабочий сдал, работа ждёт приёмки: нажмите на блок и «Принять»; с галочкой, зелёный — принята; красный — рабочий не согласен с записью. Зелёная часть блока — то, что принято бригадиром; штриховка — сдано рабочим и ждёт приёмки. Число на кнопке «Недоделанное» — сколько работ с прошлого дня можно перенести на этот; по нажатию откроется список — отметьте, что нести. У имени — «сделано / план» в ₽: план — работа в плане по расценкам, сделано — всё сданное нарядами за день с коэффициентом мастера (до налогов и премий). Красным «−N» — не добрали, зелёным «+N» — перевыполнили, «✓» — ровно, «ещё N» — сегодня, день идёт; полоска под именем того же цвета, риска на ней — где был план. В будущих днях — только план. Переделки ставятся как обычная работа: найдите «переделка» — расценка та же, что при подаче наряда (доля от операции), рядом видно, сколько лежит на переделке. Серая работа (текстом, без расценки) оплачивается по часам: длина блока × '+String(c.hourRate).replace('.',',')+' ₽/час — сумма видна на блоке; поправить её можно в окне блока. Если человек сдал нарядом работу из плана другого, она сама переходит в его план: у того, у кого стояла, остаётся несделанное (или блок убирается), у сделавшего встаёт блок на то же время, а если оно занято — сразу после его работы. Зелёный блок с пунктирной рамкой «вне плана» — сдано нарядом (штуки и ₽), а в плане ни у кого такой работы не было.</div>'
+      +String(Math.round(c.efficiency*100))+' % от '+String(c.hourRate).replace('.',',')+' ₽/час; растянутый вручную блок помнит свою длину. ⚠ — перед операцией сейчас лежит меньше, чем задано (это подсказка, а не запрет). Наведите на блок — подсветится цепочка этой детали на день: номера шагов по техпорядку, синим — что делается до, серым — после, красным — шаг, стоящий по времени не на своём месте; внизу та же цепочка словами. Если текст в блок не помещается, наведите на него — блок раскроется и покажет текст целиком; кнопка «Компактно / Подробно» переносит текст задач в блоках целиком. Работа, которая идёт сама (станок режет, человек занят другим): натяните её блок мышью на другую работу человека (или откройте блок и отметьте «Параллельно с другой работой») — он встанет узкой полосой над остальными, не сдвинет их и не займёт часы человека; стянете на свободное время — снова встанет в общую очередь. Кружок в начале блока — состояние работы: пустой — день прошёл, а работа не начата; с сектором — сделана часть (в блоке написано, сколько осталось); с часами и штриховкой — рабочий сдал, работа ждёт приёмки: нажмите на блок, поправьте число, если посчитано неверно, и «Принять»; с галочкой, зелёный — принята; красный — рабочий не согласен с записью. Зелёная часть блока — то, что принято бригадиром; штриховка — сдано рабочим и ждёт приёмки. Число на кнопке «Недоделанное» — сколько работ с прошлого дня можно перенести на этот; по нажатию откроется список — отметьте, что нести. У имени — «сделано / план» в ₽: план — работа в плане по расценкам, сделано — всё сданное нарядами за день с коэффициентом мастера (до налогов и премий). Красным «−N» — не добрали, зелёным «+N» — перевыполнили, «✓» — ровно, «ещё N» — сегодня, день идёт; полоска под именем того же цвета, риска на ней — где был план. В будущих днях — только план. Переделки ставятся как обычная работа: найдите «переделка» — расценка та же, что при подаче наряда (доля от операции), рядом видно, сколько лежит на переделке. Серая работа (текстом, без расценки) оплачивается по часам: длина блока × '+String(c.hourRate).replace('.',',')+' ₽/час — сумма видна на блоке; поправить её можно в окне блока. Если человек сдал нарядом работу из плана другого, она сама переходит в его план: у того, у кого стояла, остаётся несделанное (или блок убирается), у сделавшего встаёт блок на то же время, а если оно занято — сразу после его работы. Зелёный блок с пунктирной рамкой «вне плана» — сдано нарядом (штуки и ₽), а в плане ни у кого такой работы не было.</div>'
       +(ps.length?'':'<div class="empty">На '+dmy(S.d.date)+' в табеле никого нет — добавьте людей кнопкой «＋ Человек».</div>')
       +(S.pr?'<div class="cb-ph"><b>План на '+ruD(S.d.date)+'</b> ('+WD[new Date(S.d.date+'T00:00:00').getDay()]+') · '+ps.length+' чел · занято '+n1(tot/60)+' из '+n1(ps.length*cap)+' ч</div>':'')
     var wcls='cb-wrap'+(S.pr?' pr':(narrow()?' tbl-wrap':' tbl-wrap fill'));
@@ -1195,7 +1195,9 @@
     // Поле — «сделано ВСЕГО по блоку» (владелец 27.11.2026: вписал число рабочего — оно прибавилось сверху): сервер сам дописывает разницу
     // или убирает лишнее, повтор с тем же числом ничего не меняет. Подставляем: число из ответа «не так», иначе план (или записанное, если оно больше).
     var nk=(t.nack&&/^\d+([.,]\d+)?$/.test(String(t.nackNote||'').replace(/\s/g,'')))?num(t.nackNote):0;
-    var canDone=!!(S.d&&S.d.can)&&S.d.date<=S.d.today, tot=free?0:(nk||Math.max(t.qty||0,t.done||0)), doneLbl=(!free&&t.done>0)?'✓ Записать':'✓ Выполнено', doneHtml='';
+    // приёмка (владелец 10.12.2026): рабочий сдал, принимающий видит сданное число, правит его, если посчитано неверно, и принимает одной кнопкой
+    var acc=!free&&t.chk>0&&!!(S.d&&S.d.can&&S.d.can.approve);
+    var canDone=!!(S.d&&S.d.can)&&S.d.date<=S.d.today, tot=free?0:(nk||(acc?t.done:Math.max(t.qty||0,t.done||0))), doneLbl=acc?'✓ Принять':((!free&&t.done>0)?'✓ Записать':'✓ Выполнено'), doneHtml='';
     if(canDone){
       var undoB=t.board?'<button class="gho sm" onclick="twCrewBoard._undone()" title="убрать последнюю запись, сделанную с доски">снять отметку</button>':'';
       if(free) doneHtml=t.dn>0
@@ -1204,8 +1206,7 @@
           +'<button class="green" id="cbDoneBtn" onclick="twCrewBoard._done()">✓ Выполнено</button><div class="cb-hint wide" id="cbSumTip"></div></div>';
       else doneHtml='<div class="cb-donebox">'
           // приёмка сданного рабочим (владелец 10.12.2026): принимает тот, кто проверяет наряды; до приёмки блок не зелёный
-          +(t.chk>0?'<div class="cb-acc wide"><span class="cb-hint warn">рабочий сдал '+qtyS(t.chk)+' шт — ждёт приёмки</span><span class="cb-sp"></span>'
-            +(S.d.can.approve?'<button class="green" id="cbAccBtn" onclick="twCrewBoard._accept()">✓ Принять '+qtyS(t.chk)+' шт</button>':'<span class="cb-hint">принимает бригадир</span>')+'</div>':'')
+          +(t.chk>0?'<div class="cb-acc wide"><span class="cb-hint warn">рабочий сдал '+qtyS(t.chk)+' шт — ждёт приёмки'+(acc?'. Сделано меньше или больше — поправьте число: примется столько, сколько вписано':' · принимает бригадир')+'</span></div>':'')
           +'<label for="cbDone" title="сколько сделано всего по этому блоку: впишите итог — запись исправится сама (больше — допишется разница, меньше — лишнее уберётся)">Сделано всего</label><span class="cb-step"><button class="sec" data-st="-1" aria-label="меньше">−</button>'
           +'<input id="cbDone" inputmode="decimal" autocomplete="off" value="'+(tot?String(tot).replace('.',','):'')+'"><button class="sec" data-st="1" aria-label="больше">＋</button></span>'
           // раскрой (владелец 27.11.2026): форматка — оплата за детали; ЧПУ — выбирают лист и число листов, оплата за листы
@@ -1216,7 +1217,7 @@
             +'<div class="cb-hint">'+(t.done>0?'минуты уже записаны — впишите только добавленные':'оплата по времени: минуты × '+numS(cfg().hourRate)+' р./час')+'</div></div>':'')
           +(/^при[её]мка покраски$/i.test(String(t.op||'').trim())?'<div class="cb-cut wide"><label for="cbRws">Вернул на шлифовку</label><input id="cbRws" inputmode="numeric" autocomplete="off" placeholder="0">'
             +'<label for="cbRwp">маляру</label><input id="cbRwp" inputmode="numeric" autocomplete="off" placeholder="0"></div>':'')
-          +'<button class="'+(t.chk>0&&S.d.can.approve?'sec':'green')+'" id="cbDoneBtn" data-l="'+doneLbl+'" onclick="twCrewBoard._done()">'+doneLbl+'</button>'
+          +'<button class="green" id="cbDoneBtn" data-l="'+doneLbl+'" onclick="twCrewBoard.'+(acc?'_accept':'_done')+'()">'+doneLbl+'</button>'
           +(t.done>0?'<div class="cb-hint ok wide">записано '+qtyS(t.done)+' из '+qtyS(t.qty)+' шт'+(t.rate?' · '+money(t.done*t.rate*(t.koef!=null?t.koef:1))+' ₽'+(t.koef!=null&&t.koef!==1?' (коэф. '+numS(t.koef)+')':''):'')+(t.wait==='ОТК'?' · ждёт: ОТК':'')+' '+undoB
             // телефон: коэффициент нужен редко — раскрывается по нажатию, окно короче (владелец 01.12.2026)
             +(S.d.can&&S.d.can.approve?'<button class="gho sm cb-tg" data-open="cbKoefBox">коэф. '+numS(t.koef!=null?t.koef:1)+'</button>':'')+'</div>':'')
@@ -1291,7 +1292,7 @@
       $('cbInsB').addEventListener('click',function(){ openAdd(f.p.name,t.start,'перед '+nmT); });
       $('cbInsA').addEventListener('click',function(){ openAdd(f.p.name,t.start+t.dur,'после '+nmT); }); }
     // Enter в поле поиска выбирает человека из списка, а не сохраняет окно
-    S.dlg.bg.addEventListener('keydown',function(e){ if(e.key==='Enter'&&e.target.tagName!=='BUTTON'&&!(e.target.closest&&e.target.closest('.pick'))){ e.preventDefault(); if(e.target.id==='cbDone'||e.target.id==='cbSum'||e.target.id==='cbSh') doneSend(); else saveEdit(); } });
+    S.dlg.bg.addEventListener('keydown',function(e){ if(e.key==='Enter'&&e.target.tagName!=='BUTTON'&&!(e.target.closest&&e.target.closest('.pick'))){ e.preventDefault(); if(e.target.id==='cbDone'||e.target.id==='cbSum'||e.target.id==='cbSh'){ var db=$('cbDoneBtn'); if(db) db.click(); } else saveEdit(); } });
     if($('cbNote')) grow($('cbNote'));
     // кнопки «− / ＋» у количества: под палец, без клавиатуры
     var st=S.dlg.bg.querySelectorAll('.cb-step button');
@@ -1330,9 +1331,10 @@
       S.o.api({ vapi:'crewcut' }).then(function(r){ S.cutLoad=false; if(r&&r.ok){ S.cutSheets=r.sheets||[]; fill(); } }).catch(function(){ S.cutLoad=false; }); }
   }
   // отметить сделанное: сервер создаёт строку наряда (тот, кто одобряет наряды, — сразу принятую; контрольная операция — в «ждёт ОТК»)
-  function doneSend(){
+  function doneSend(acc){
     var d=S.dlg, f=d&&taskBy(d.id); if(!f) return closeDlg(); if(d.sending) return;
-    var t=f.t, p={ vapi:'crewdone', date:S.date, id:t.id }, what;
+    acc=acc===true;
+    var t=f.t, p={ vapi:acc?'crewaccept':'crewdone', date:S.date, id:t.id }, what;
     var mn=$('cbMin')?String($('cbMin').value).trim():null;
     if(mn!==null&&!/^\d{1,4}$/.test(mn)){ dlgErr('Минуты на станке — целое число (0 — если время записал напарник)'); return; }
     if(mn!==null&&+mn>1440){ dlgErr('Минуты — не больше 1440'); return; }
@@ -1348,6 +1350,8 @@
     doneBusy(true);
     send(p,function(r){
       closeDlg(); merge(r.rows);
+      if(acc){ say('✓ Принято '+esc(what)+': '+esc(nm2(f.p.name))+' · '+esc(t.op+((t.model||t.detail)?' · '+(t.model||t.detail):''))+(r.was!=null?' — рабочий сдал '+qtyS(r.was)+', исправлено':'')
+        +((r.warnings||[]).length?'<br><span class="err">'+esc(r.warnings.join(' · '))+'</span>':'')); return; }
       if(r.same){ say(esc(nm2(f.p.name))+': '+esc(t.op)+' — уже записано '+esc(what)+(r.cleared?'. Пометка «не согласен» снята — рабочий подтвердит запись заново':', без изменений')); return; }
       say('✓ '+esc(nm2(f.p.name))+': '+esc(t.op?(t.op+' — '+(r.fixed?'исправлено: было '+qtyS(r.was)+' → стало ':(r.was>0?'было '+qtyS(r.was)+' → всего ':''))+what):what)+(r.sum?' · '+qtyS(r.sum)+' р.':'')
         +(r.dup?' — уже записано, повтор пропущен':r.status==='qc_wait'?' — ждёт приёмку ОТК':r.status==='pending'?' — на проверке у мастера':'')
@@ -1361,12 +1365,6 @@
     var id=t.id; closeDlg(); remember();
     send({ vapi:'crewkoef', date:S.date, id:id, koef:String(k) },function(r){ merge(r.rows);
       say('Коэф. '+numS(k)+' на «'+esc(tLabel(t))+'»: сумма в наряде и зарплате пересчитана'+(k===1?'':' · вернуть — коэф. 1')); });
-  }
-  function acceptSend(){
-    var d=S.dlg, f=d&&taskBy(d.id); if(!f) return closeDlg(); if(d.sending) return;
-    var n=f.t.chk; doneBusy(true);
-    send({ vapi:'crewaccept', date:S.date, id:f.t.id },function(r){ closeDlg(); merge(r.rows);
-      say(r.changed?'Принято '+qtyS(n)+' шт: '+esc(nm2(f.p.name))+' · '+esc(f.t.op+((f.t.model||f.t.detail)?' · '+(f.t.model||f.t.detail):'')):'Принимать уже нечего — работу приняли раньше'); },function(err){ doneBusy(false); dlgErr(err); });
   }
   function doneUndo(){
     var d=S.dlg, f=d&&taskBy(d.id); if(!f) return closeDlg(); if(d.sending) return;
@@ -1574,6 +1572,6 @@
     // оболочка просит обновиться при возврате на вкладку: день подтягиваем на месте (прокрутка и «↶» остаются), а не собираем доску заново
     refresh:function(){ if(S.d&&S.el.querySelector('.cb')) poll(); else load(true); },
     undo:undo, addPerson:addPerson, carry:carry, _carryGo:carryGo, sendAll:sendAll, print:print, _printOn:printOn, _printOff:printOff,
-    _help:function(){ S.help=!S.help; draw(); }, _det:function(){ setView(!isDet()); }, _back:back, _addPicked:addPicked, _save:saveEdit, _edit:openEdit, _done:doneSend, _undone:doneUndo, _accept:acceptSend, _koef:koefSend, _del:delEdit, _copy:function(){ var d=S.dlg; if(!d) return; var id=d.id; closeDlg(); copyBlk(id); }, _clipOff:clipOff, _rebase:rebase, _close:closeDlg, _shift:setShift, _remove:removePerson, _sendOne:sendOne, _new:newTask, _mvOff:mvOff, _zoom:zoom, _view:setView
+    _help:function(){ S.help=!S.help; draw(); }, _det:function(){ setView(!isDet()); }, _back:back, _addPicked:addPicked, _save:saveEdit, _edit:openEdit, _done:function(){ doneSend(false); }, _undone:doneUndo, _accept:function(){ doneSend(true); }, _koef:koefSend, _del:delEdit, _copy:function(){ var d=S.dlg; if(!d) return; var id=d.id; closeDlg(); copyBlk(id); }, _clipOff:clipOff, _rebase:rebase, _close:closeDlg, _shift:setShift, _remove:removePerson, _sendOne:sendOne, _new:newTask, _mvOff:mvOff, _zoom:zoom, _view:setView
   };
 })();
