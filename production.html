@@ -270,6 +270,13 @@
   table.floor.mx tbody tr td.spl{ color:var(--fg2,var(--fg)); font:var(--t-small); font-weight:600; cursor:default; background:var(--line); }   /* tbody tr — сильнее зебры (nth-child)  */
   table.floor.mx tbody tr:hover td.spl, table.floor.mx td.spl.colh{ background:var(--line2); }
   table.floor.mx td.part .flf{ font-weight:400; color:var(--muted); }   /* доля общей операции у отделки — приглушённо */
+  /* материалы на заказ: свёрнутый блок в карточке товара и оборудования, таблица «материал — нужно — ед.» */
+  .matd{ margin:var(--s-2) 0; } .matd>summary{ cursor:pointer; font:var(--t-small); font-weight:600; } .matd>summary .pill{ margin-left:var(--s-2); }
+  .matd[open]>summary{ margin-bottom:var(--s-2); }
+  .pbody table.matt, table.matt{ table-layout:auto; width:auto; min-width:min(100%,460px); } .matt td.num{ white-space:nowrap; }
+  .matt tr.mg td{ background:var(--card2); font:var(--t-small); font-weight:600; color:var(--muted); }
+  .matgap{ background:var(--amber-bg); border-radius:var(--r-ctl); padding:var(--s-2) var(--s-3); margin:0 0 var(--s-2); font:var(--t-small); }
+  .matgap>div{ margin:2px 0; } .matgap .mgh{ font-weight:600; color:var(--amber); cursor:pointer; } .matgap[open] .mgh{ margin-bottom:var(--s-1); }
   .sumtodo{ font:var(--t-small); margin:0 0 var(--s-2); } .sumtodo b{ font-weight:600; } .sumtodo.ok{ color:var(--green); }
   table.floor.mx td.lie .flf{ color:var(--green); }
   table.floor.mx td .sub{ display:inline-block; font:var(--t-tiny); line-height:16px; color:var(--muted); white-space:nowrap; margin:0 0 0 4px; vertical-align:top; }   /* в одну строку с главной цифрой, чтобы не наезжать на полоску; margin целиком: у темы .sub имеет отступ снизу 24 px */
@@ -1249,6 +1256,7 @@ function renderDetail(){
       +'<div class="ppan" id="pan_part_'+b.id+'"></div>'
       +'<div class="ppan" id="pan_disc_'+b.id+'"></div>'
       +'<div class="ppan" id="pan_sum_'+b.id+'"></div>'
+      +'<div class="ppan" id="pan_mat_'+b.id+'"><div class="muted">Считаю материалы…</div></div>'
       +'<div class="ppan" id="pan_site_'+b.id+'"></div>'
       +'<div class="ppan" id="pan_ship_'+b.id+'">'
       +'<div id="ship_'+b.id+'" style="margin-top:var(--s-2)"></div>'
@@ -1266,7 +1274,7 @@ function renderDetail(){
     +'</div></div>'   /* конец вкладки «Состав заказа» и карточки */
     +'<div id="ops_'+b.id+'"></div>';
   showPTab(id, PTAB[id]||ptabSaved()||'det');
-  loadOps(id); loadParts(id);
+  loadOps(id); loadParts(id); loadMats(id);
 }
 /* ── партии внутри заказа (01.11.2026): только план — очередь; факт раздаётся по очереди, общие детали — первой партии ── */
 var PART={}, PARTS={}, PARTED={};
@@ -1369,7 +1377,7 @@ function partDrop(e,id){ e.preventDefault(); var to=e.currentTarget.getAttribute
   api({vapi:'pbatchorder',batch:id,ids:JSON.stringify(ids)}).then(function(r){ if(!r||!r.ok) alert((r&&r.error)||'ошибка'); loadParts(id); if(PART[id]) loadOps(id); }); }
 /* ── вкладки карточки заказа ── */
 var PTAB={};
-var PTABS=[['part','Партии','Партии'],['det','Детали и операции','Детали'],['disc','Расхождения','Расхожд.'],['sum','Сводно по заказу','Сводно'],['site','Участки и операции','Участки'],['items','Состав заказа','Состав'],['ship','Отгрузка','Отгрузка']];
+var PTABS=[['part','Партии','Партии'],['det','Детали и операции','Детали'],['disc','Расхождения','Расхожд.'],['sum','Сводно по заказу','Сводно'],['mat','Материалы','Матер.'],['site','Участки и операции','Участки'],['items','Состав заказа','Состав'],['ship','Отгрузка','Отгрузка']];
 function ptabSaved(){ try{ return localStorage.getItem('tw_prod_tab')||''; }catch(e){ return ''; } }
 function ptabsHtml(id){ return '<div class="ptabw" id="ptabw_'+id+'"><div class="ptabs">'+PTABS.map(function(t){ return '<span class="ptab" id="ptab_'+t[0]+'_'+id+'" onclick="showPTab(\''+id+'\',\''+t[0]+'\')"><span class="l">'+t[1]+'</span><span class="s">'+t[2]+'</span><span class="cnt" id="ptabc_'+t[0]+'_'+id+'"></span></span>'; }).join('')+'</div><div class="ptabv" id="ptabv_'+id+'">'+viewBarHtml()+'</div></div>'; }
 /* вид таблиц: один на обе вкладки, хранится в tw_prod_mx */
@@ -1653,7 +1661,7 @@ function prodMatrixCard(id,p,pi,flags){
       +'<a href="'+catUrl(p.sku||p.model)+'" target="_blank" onclick="event.stopPropagation()" class="asm pill '+(p.assembled?'ok':'warn')+'" title="открыть изделие в каталоге">'
         +(p.assembled?'✔':'⚠')+'<span class="t">'+(p.assembled?'состав':'состав не подтверждён')+'</span></a>'
     +'</div>'
-    +'<div class="pbody"><div class="muted small" id="opsp_'+id+'_'+pi+'">'+opProdStat(p)+'</div>'+t1+t2+t3+'</div></div>';
+    +'<div class="pbody"><div class="muted small" id="opsp_'+id+'_'+pi+'">'+opProdStat(p)+'</div>'+matSlot(id,'i',p.eq+'||'+p.model,pi)+t1+t2+t3+'</div></div>';
 }
 /* вид матриц изделия — один на все карточки, запоминается: «сделано» или «ждут операции» */
 function mxView(){ try{ var v=localStorage.getItem('tw_prod_mx'); return v==='lie'||v==='left'?v:'done'; }catch(e){ return 'done'; } }
@@ -1785,7 +1793,7 @@ function summaryMatrixHtml(id,r){
     return '<div class="pcard'+(isOpen?' open':'')+'" id="'+cid+'">'
       +'<div class="phead" onclick="this.parentNode.classList.toggle(\'open\');fitWraps()"><span class="pcar">▸</span>'
       +'<span class="pname">'+esc(b.title)+' <span class="muted">· '+plural(rows.filter(function(x){ return !x.sub&&!x.cont; }).length,'деталь','детали','деталей')+' · осталось '+r1(left)+' · лежит '+r1(lying)+'</span></span></div>'
-      +'<div class="pbody">'+todoLine+'<div class="tbl-wrap flwrap"><table class="tbl floor mx">'+mxHead(cols,false,grp,qc)+'<tbody>'+body+'</tbody></table></div></div></div>';
+      +'<div class="pbody">'+todoLine+(key===COMMON?'':matSlot(id,'e',key,bi))+'<div class="tbl-wrap flwrap"><table class="tbl floor mx">'+mxHead(cols,false,grp,qc)+'<tbody>'+body+'</tbody></table></div></div></div>';
   }).join('')
   +(CM?cntBarHtml(id):'')
   +'<div class="muted small">цифра — лежит после операции (как в ведомости переучёта), зелёная клетка — операция закрыта; '+(LED?'строка — деталь в одном состоянии: «шлиф.» — общая для всех товаров заказа до покрытия, дальше своя строка у каждой отделки':'деталь одной строкой — сумма по всем цветам')+'; «↺ шлифовка / малярка» — вернули с покраски на переделку, на операциях не лежат; наведи — сделано / нужно</div>';
@@ -1982,6 +1990,56 @@ var OPSR={};
 function shopLineHtml(id){ if(!isShop(id)||PART[id]||cntOn(id)) return ''; var Q=OPSR[id].order.shop, qq=Q.queue||[];
   return '<div class="shopl muted" title="'+esc('Очередь: '+qq.join(' → ')+'. Детали на участках общие для всех заказов: сначала их получает заказ, который в очереди раньше. Переучёт и правка «лежит» ставят место целиком.')+'">📦 Детали — с общего склада цеха'+(Q.pos?' · в очереди заказов '+Q.pos+'-й из '+qq.length:'')+'</div>'; }
 function sumHtml(id){ var r=OPSR[id]; return partScopeHtml(id,r)+shopLineHtml(id)+summaryMatrixHtml(id,r); }
+/* ── материалы на заказ (владелец 09.12.2026): итог — вкладка «Материалы»; по товару — в его карточке («Детали»); по оборудованию — в блоке «Сводно».
+   Количество на штуку товара считает «Состав изделий» на сервере (ordermats), здесь только показ. Чего посчитать не из чего — названо списком. ── */
+var MATS={}, MATOPEN={};
+function loadMats(id){
+  api({vapi:'ordermats',batch:id}).then(function(r){ MATS[id]=r||{ok:false}; fillMats(id); })
+    .catch(function(){ if(!MATS[id]){ MATS[id]={ok:false,error:'нет связи с сервером'}; fillMats(id); } });
+}
+// число для экрана: до двух знаков (меньше единицы — до трёх), пробел между тысячами; ненулевое нулём не показываем
+function mq(x){ x=Number(x)||0; var a=Math.abs(x), v=Number(x.toFixed(a>=100?1:a>=1?2:3)); if(!v&&x>0) return '< 0,001';
+  var s=String(v).split('.'); return s[0].replace(/\B(?=(\d{3})+(?!\d))/g,'\u00a0')+(s[1]?','+s[1]:''); }
+// total — итог заказа: то, что покупают целым (листы, штуки), округлено вверх на сервере (buy)
+function matTable(r,rows,total){
+  if(!rows||!rows.length) return '';
+  var g=-1, body=rows.map(function(x){ var h='';
+    if(x.g!==g){ g=x.g; h='<tr class="mg"><td colspan="3">'+esc((r.groups||[])[g]||'')+'</td></tr>'; }
+    var up=total&&x.buy!=null, tip=up&&Math.abs(x.buy-x.qty)>0.005?' title="'+esc('по норме '+mq(x.qty)+' '+x.unit+' — покупается целыми')+'"':'';
+    return h+'<tr><td>'+esc(x.name)+'</td><td class="num"'+tip+'><b>'+mq(up?x.buy:x.qty)+'</b></td><td class="muted">'+esc(x.unit)+'</td></tr>'; }).join('');
+  return '<div class="tbl-wrap"><table class="tbl sm matt"><thead><tr><th>Материал</th><th class="num">Нужно</th><th></th></tr></thead><tbody>'+body+'</tbody></table></div>';
+}
+// «не посчитано» — поимённо: строка состава и чего ей не хватает; одна деталь в нескольких расцветках называется один раз
+// список длиннее трёх строк свёрнут (рабочая таблица остаётся на виду), раскрывается нажатием и помнит это
+function matGapHtml(gaps,models,did){
+  if(!gaps||!gaps.length) return '';
+  var by={}, keys=[]; gaps.forEach(function(g){ var k=(g.row||g.sku)+'|'+g.what; if(!by[k]){ by[k]={ g:g, models:[] }; keys.push(k); } if(by[k].models.indexOf(g.model)<0) by[k].models.push(g.model); });
+  var op=MATOPEN[did]===undefined?keys.length<=3:MATOPEN[did];
+  return '<details class="matgap" id="'+did+'"'+(op?' open':'')+' ontoggle="MATOPEN[this.id]=this.open"><summary class="mgh">⚠ посчитано не всё — в составе не хватает: '+keys.length+'</summary>'+keys.map(function(k){ var x=by[k], g=x.g;
+    return '<div><b>'+esc(g.row||(g.eq+' · '+g.model))+'</b> — '+esc(g.what)+(models&&g.row?' <span class="muted">· '+esc(x.models.join(', '))+'</span>':'')
+      +' <span class="cgo" data-sku="'+esc(g.sku)+'" data-det="'+esc(g.row)+'" onclick="matGo(this)">показать →</span></div>'; }).join('')+'</details>';
+}
+function matGo(el){ var sku=el.getAttribute('data-sku'), det=el.getAttribute('data-det')||'';
+  try{ if(window.parent!==window && parent.goFocus && parent.goFocus('products',det?{ sku:sku, det:det }:{ sku:sku })!==false) return; }catch(e){}
+  window.open('products.html?sku='+encodeURIComponent(sku)+(det?'&det='+encodeURIComponent(det):''),'_blank'); }
+// kind: i — товар (ключ «оборудование||модель», как у карточки), e — оборудование; n — номер карточки, чтобы блок помнил «раскрыт»
+function matSlot(id,kind,key,n){ return '<div class="matslot" data-id="'+esc(id)+'" data-kind="'+kind+'" data-key="'+esc(key)+'" data-n="'+n+'">'+matSlotHtml(id,kind,key,n)+'</div>'; }
+function matSlotHtml(id,kind,key,n){
+  // карточка в объёме партии — материалы считаются на заказ целиком, здесь не показываем
+  var r=MATS[id]; if(!r||!r.ok||PART[id]) return '';
+  var one=function(y){ return kind==='i'?y.eq+'||'+y.model:y.eq; }, x=null; ((kind==='i'?r.items:r.eqs)||[]).forEach(function(y){ if(one(y)===key) x=y; }); if(!x) return '';
+  var gaps=(r.gaps||[]).filter(function(g){ return one(g)===key; }), did='md_'+id+'_'+kind+n;
+  return '<details class="matd" id="'+did+'"'+(MATOPEN[did]?' open':'')+' ontoggle="MATOPEN[this.id]=this.open;fitWraps()">'
+    +'<summary>🧱 Материалы на '+(kind==='i'?mq(x.qty)+' шт':'«'+esc(x.eq)+'»')+(gaps.length?'<span class="pill warn">посчитано не всё</span>':'')+'</summary>'
+    +matGapHtml(gaps,kind!=='i',did+'g')+(matTable(r,x.rows,false)||'<div class="muted small">материалы не посчитаны</div>')+'</details>';
+}
+function fillMats(id){
+  Array.prototype.forEach.call(document.querySelectorAll('.matslot'), function(s){ if(s.getAttribute('data-id')===id) s.innerHTML=matSlotHtml(id,s.getAttribute('data-kind'),s.getAttribute('data-key'),s.getAttribute('data-n')); });
+  var box=$('pan_mat_'+id), r=MATS[id]; if(!box) return;
+  if(!r||!r.ok){ box.innerHTML='<div class="err">'+esc((r&&r.error)||'материалы не посчитаны: сервер не ответил')+'</div>'; ptabCount(id,'mat',''); return; }
+  ptabCount(id,'mat',(r.gaps||[]).length?'⚠':'');
+  box.innerHTML=matGapHtml(r.gaps,true,'mg_'+id)+(matTable(r,r.total,true)||'<div class="muted">материалы не посчитаны — у товаров заказа не заполнен состав</div>');
+}
 function toggleProd(id,pi){ var c=$('pc_'+id+'_'+pi); if(c) c.classList.toggle('open'); fitWraps(); }
 function toggleGroup(id,gi){ var c=$('gc_'+id+'_'+gi); if(c) c.classList.toggle('open'); }
 // панель «Проверки логики»: нестыковки в данных заказа, чтобы админ видел и проверял
