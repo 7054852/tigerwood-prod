@@ -1484,6 +1484,9 @@ function mxHead(cols,fin,grp,qc){
     +(fin!==null?'<th class="op rw"'+(anyQc?' rowspan="2"':'')+' title="вернули с покраски на шлифовку и ещё не переделали: на операциях не лежат"><span>↺ шлифовка</span></th><th class="op rw"'+(anyQc?' rowspan="2"':'')+' title="вернули на малярку (перекрасить) и ещё не переделали: на операциях не лежат"><span>↺ малярка</span></th>':'')+(anyQc?'</tr><tr class="qsub">'+sub:'')+'</tr></thead>';
 }
 /* строки матрицы: деталь → по операции её строка расчёта; prev — предыдущая операция в цепочке детали */
+// порядок строк в списках деталей: детали → фурнитура → упаковка (коробка) → сам товар (владелец 09.12.2026)
+function rowTier(r){ if(r.prod) return 3; var n=String(r.name||'').trim().toLowerCase(); return n.indexOf('коробка ')===0?2:n.indexOf('фурнитура ')===0?1:0; }
+function rowCmp(a,b){ return rowTier(a)-rowTier(b) || String(a.name).localeCompare(String(b.name),'ru'); }
 function mxRows(ops){
   var rows=[], idx={};
   ops.forEach(function(o){
@@ -1493,7 +1496,7 @@ function mxRows(ops){
     if(o.level!=='изделие'&&Number(o.perunit)>0){ (row.per=row.per||{})[Number(o.perunit)]=1; }
   });
   rows.forEach(function(row){ row.prev={}; row.seq.forEach(function(op,i){ row.prev[op]=i?row.seq[i-1]:''; }); row.last=row.seq[row.seq.length-1]; });
-  rows.sort(function(a,b){ return (a.prod?1:0)-(b.prod?1:0) || a.name.localeCompare(b.name,'ru'); });
+  rows.sort(rowCmp);
   return rows;
 }
 /* сколько этой детали идёт на одно изделие (владелец 02.11.2026): ×4; в разных товарах по-разному — ×2–4 */
@@ -1654,7 +1657,7 @@ function summaryMatrixHtml(id,r){
         if(o.by){ fn.by=fn.by||{}; Object.keys(o.by).forEach(function(n){ var b=fn.by[n]=fn.by[n]||{}; b[o.op]=(b[o.op]||0)+(Number(o.by[n].need)||0); }); }
       }
     });
-    rows.sort(function(a,b){ return (a.prod?1:0)-(b.prod?1:0) || a.name.localeCompare(b.name,'ru'); });
+    rows.sort(rowCmp);
     // деталь, общая для цветов, после развилки (лак / покраска / ничего) — строками по отделке, как в ведомости переучёта (владелец 29.10.2026:
     // «крючки лакированные и просто шлифованные — в таблице не вижу»): до развилки — одна строка на все цвета, после — своя строка у каждой отделки
     var out=[];
@@ -2114,7 +2117,7 @@ function floorMatrix(g){
       if(o>row.over) row.over=o;
     });
   });
-  dets.sort(function(a,b){ return a.name.localeCompare(b.name,'ru'); });
+  dets.sort(rowCmp);
   return { ops:ops, dets:dets };
 }
 function floorCell(id,t,d){
