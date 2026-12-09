@@ -164,14 +164,14 @@ function apiPost(p){ var _t=twTok(); if(_t) p.tok=_t; p.app=APP; if(TGID&&!p.tgi
 function esc(s){ return String(s==null?'':s).replace(/[&<>"]/g,function(c){return {'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c];}); }
 function $(id){ return document.getElementById(id); }
 function money(n){ if(window.twMoney) return twMoney(n); n=Number(n)||0; return n.toFixed(2).replace('.',','); }
-var ROWS=[], ROLES=[], FROLE='', ALERT=5;
+var ROWS=[], ROLES=[], FROLE='', ALERT=5, PACKS=[];
 function pct(x){ return String(Math.round((Number(x)||0)*10)/10).replace('.',','); }
 function pf(x){ x=Number(x)||0; return (x>=1? x.toFixed(2) : x.toFixed(4)).replace('.',','); }
 function qf(x){ return String(Math.round((Number(x)||0)*1000)/1000).replace('.',','); }
 
 function load(){
   api({vapi:'matdata'}).then(function(r){
-    ROWS=(r&&r.rows)||[]; ROLES=(r&&r.roles)||[]; ALERT=(r&&r.alertPct)||ALERT;
+    ROWS=(r&&r.rows)||[]; ROLES=(r&&r.roles)||[]; ALERT=(r&&r.alertPct)||ALERT; PACKS=(r&&r.packUnits)||PACKS;
     $('roles').innerHTML='<span class="chip'+(FROLE?'':' on')+'" onclick="setRole(\'\')">все</span>'+ROLES.map(function(x){
       return '<span class="chip'+(FROLE===x?' on':'')+'" onclick="setRole(\''+x+'\')">'+esc(x)+'</span>';
     }).join('');
@@ -500,7 +500,25 @@ function renderLink(name){
       +'<span class="msg" id="lk_msg"></span></div>'+pr
       +'<div class="muted" style="margin-top:var(--s-1);font:var(--t-small)">Заполняйте, если поставщик режет покупной лист на несколько наших (например 2800x2070 → 4 шт 1395x1030). Пусто — обычная позиция.</div>';
   }
+  // упаковка при закупке: фанеру заказываем пачками, скотч — рулонами. У позиции, которую режут из большого листа, упаковка — у большого листа
+  if(m.from) h+='<div class="muted" style="margin-top:var(--s-2)">Упаковка при закупке задаётся у «'+esc(m.from)+'».</div>';
+  else h+='<div class="frm" style="margin-top:var(--s-2)">'
+      +'<span class="muted">Покупаем упаковками: в одной</span>'
+      +'<select class="s" id="pk_unit">'+PACKS.map(function(u){ return '<option'+(u===(m.packUnit||'пачка')?' selected':'')+'>'+esc(u)+'</option>'; }).join('')+'</select>'
+      +'<input class="xs" id="pk_qty" inputmode="decimal" value="'+(m.packQty||'')+'" placeholder="27">'
+      +'<span class="muted">'+esc(m.unit||'')+'</span>'
+      +'<button class="green sm" onclick="savePack(\''+qn(name)+'\')">Сохранить</button>'
+      +'<span class="msg" id="pk_msg"></span></div>'
+      +'<div class="muted" style="margin-top:var(--s-1);font:var(--t-small)">В материалах заказа рядом с количеством появится, сколько упаковок заказывать: «35 лист (2 пачки)». Пусто — покупаем поштучно.</div>';
   box.innerHTML=h;
+}
+function savePack(name){
+  var msg=$('pk_msg'); msg.className='msg'; msg.textContent='…';
+  api({vapi:'savematerial', data:JSON.stringify({name:name, packQty:$('pk_qty').value.trim().replace(',','.'), packUnit:$('pk_unit').value})}).then(function(r){
+    if(r&&r.ok){ msg.className='msg ok'; msg.textContent='✓ сохранено';
+      for(var i=0;i<ROWS.length;i++) if(ROWS[i].name===name){ ROWS[i].packQty=parseFloat($('pk_qty').value.replace(',','.'))||0; ROWS[i].packUnit=ROWS[i].packQty>0?$('pk_unit').value:''; } }
+    else { msg.className='msg err'; msg.textContent=(r&&r.error)||'ошибка'; }
+  }).catch(function(e){ msg.className='msg err'; msg.textContent='Связь оборвалась'; });
 }
 function saveLink(name){
   var f={name:name, from:$('lk_from').value.trim(), yield:$('lk_yield').value.trim()||0};
