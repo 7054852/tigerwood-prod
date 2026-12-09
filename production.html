@@ -583,7 +583,7 @@ function statusColor(st){ var m={'новая':'var(--line2)','в работе':'
 function itemName(it){ return [it.equip,it.model].filter(Boolean).join(' · ')||it.sku||'—'; }
 function catUrl(x){ var f='find='+encodeURIComponent(x||'')+'&tok='+encodeURIComponent(twTok()||''); return (window.TW_CFG&&TW_CFG.srv!=='gas') ? 'catalog.html?'+f : BASE+'?page=catalog&'+f; }   // каталог с фокусом на изделие: через Прохаб — новый экран, иначе панель хаба
 
-function render(){ if(VIEW==='shop'){ renderShop(); return; } if(VIEW==='flow'){ renderFlow(); return; } if(VIEW==='dayplan'){ renderDayPlan(); return; } if(VIEW==='detail'&&CUR){ if(DETAIL&&DETAIL.id===CUR) renderDetail(); else loadDetail(CUR); } else { renderList(); } }
+function render(){ if(VIEW==='shop'){ renderShop(); return; } if(VIEW==='pack'){ renderPack(); return; } if(VIEW==='flow'){ renderFlow(); return; } if(VIEW==='dayplan'){ renderDayPlan(); return; } if(VIEW==='detail'&&CUR){ if(DETAIL&&DETAIL.id===CUR) renderDetail(); else loadDetail(CUR); } else { renderList(); } }
 /* ── у одной работы два имени (владелец 14.10.2026): ПАРТ-N в цехе, №N у продаж. Заказ показывает свои сделки; отгрузка и документы — в сделке ── */
 function pageUrl(page, k, v){ var sp=new URLSearchParams(location.search); ['batch','deal'].forEach(function(x){ sp.delete(x); }); sp.set(k, v); return page+'?'+sp.toString(); }
 function dealsChips(b){ return (b.deals||[]).map(function(d){ return '<span class="pill info" title="сделка продаж">'+esc(d.num)+(d.client?' · '+esc(d.client):'')+'</span>'; }).join(''); }
@@ -643,7 +643,7 @@ function listToolbar(){
     meta=plural(p.activeCount||0,'заказ','заказа','заказов')+' в работе · очередь '+money(p.totalLeft)+' ₽ · разгребём за '+cap;
   }
   return '<div class="toolbar"><span class="meta">'+meta+'</span>'
-    +'<div class="end"><button class="sec" onclick="openShop()" title="все открытые заказы одной таблицей: что лежит в цехе по каждой детали и чего не хватает">📦 Склад цеха</button> <button class="sec" onclick="newBatchFromInvoice()" title="позиции сделки или счёта → новый заказ или привязка к открытому">＋ Из продажи</button> <button onclick="newBatch()">＋ Новый заказ</button></div></div>';
+    +'<div class="end"><button class="sec" onclick="openShop()" title="все открытые заказы одной таблицей: что лежит в цехе по каждой детали и чего не хватает">📦 Склад цеха</button> <button class="sec" onclick="openPack()" title="сколько штук каждого товара можно упаковать прямо сейчас из полных комплектов готовых деталей">🎁 Можно упаковать</button> <button class="sec" onclick="newBatchFromInvoice()" title="позиции сделки или счёта → новый заказ или привязка к открытому">＋ Из продажи</button> <button onclick="newBatch()">＋ Новый заказ</button></div></div>';
 }
 /* ── «Куда идут силы» (владелец 01.11.2026): сколько ₽ труда (расценка × шт) каждый день прибавили наряды каждому заказу и работе вне заказа.
    Сплошной цвет — проверено мастером/ОТК, бледный — подано и ещё не проверено. Нажал на заказ — что именно делали. ── */
@@ -888,6 +888,42 @@ function renderShop(){
     +((r.skipped||[]).length?'<div class="pill warn" style="white-space:normal;height:auto">не вошли: '+r.skipped.map(esc).join('; ')+'</div>':'')
     +'<div id="pan_sum_'+id+'">'+summaryMatrixHtml(id,r)+'</div>';
   fitWraps();
+}
+/* ── «Можно упаковать» (владелец 09.12.2026): сколько штук каждого товара собирается в полный комплект из готовых деталей.
+   Сервер (packable) считает по раздаче общего склада: общая деталь достаётся заказам по очереди и дважды не считается. Только чтение. ── */
+var PACK=null, PACKOPEN={}, PACKROWS=[];
+function openPack(){ VIEW='pack'; PACK=null; window.scrollTo(0,0); app.innerHTML='<div class="center muted">Загрузка…</div>';
+  api({vapi:'packable'}).then(function(r){
+    if(VIEW!=='pack') return;
+    if(!r||!r.ok){ app.innerHTML='<div class="err">'+esc((r&&r.error)||'не загрузилось')+'</div>'; return; }
+    PACK=r; renderPack(); }).catch(function(){ if(VIEW==='pack') app.innerHTML='<div class="err">сеть недоступна</div>'; });
+}
+function packKey(p){ return p.sku||(p.eq+'|'+p.model); }
+function packToggle(i){ var p=PACKROWS[i]; if(!p) return; var k=packKey(p); PACKOPEN[k]=!PACKOPEN[k]; renderPack(); }
+function renderPack(){
+  if(VIEW!=='pack'||!PACK) return; var r=PACK;
+  var rows=PACKROWS=(r.products||[]).filter(function(p){ return p.left>0||p.can>0; });
+  var body=rows.map(function(p,i){
+    var open=!!PACKOPEN[packKey(p)], many=(p.orders||[]).length>1;
+    var ords=(p.orders||[]).map(function(o){ return esc(o.num)+(many?' — '+o.can:'')+(o.paused?' (на паузе)':''); }).join(' · ');
+    var can=p.noKit?'<span class="pill warn" title="в составе товара нет деталей, входящих в сборку или упаковку — комплект не проверить">нет состава</span>':p.can>0?'<b>'+p.can+'</b>':'—';
+    var hold=p.noKit?'':p.can>=p.left?'<span class="muted">хватает на весь остаток</span>':p.hold?esc(p.hold.detail)+'<span class="sub2">лежит '+r1(p.hold.lying)+', на штуку '+r1(p.hold.per)+'</span>':'';
+    var h='<tr class="go" tabindex="0" onclick="packToggle('+i+')" onkeydown="if(event.key===\'Enter\')packToggle('+i+')">'
+      +'<td><div style="text-align:left">'+(open?'▾ ':'▸ ')+'<b>'+esc(p.model)+'</b><span class="sub2">'+esc(p.sku||'')+(ords?' · '+ords:'')+'</span></div></td>'
+      +'<td class="num" data-l="Осталось упаковать">'+r1(p.left)+'</td>'
+      +'<td class="num" data-l="Можно сейчас">'+can+'</td>'
+      +'<td data-l="Что держит следующую"><div style="white-space:normal;min-width:0">'+hold+'</div></td></tr>';
+    if(open) h+='<tr><td colspan="4"><table class="tbl sm"><thead><tr><th>Деталь комплекта</th><th class="num">На штуку</th><th class="num" title="готовые детали, которые по очереди заказов достаются этому товару">Лежит готовых</th><th class="num">Хватает на, шт</th></tr></thead><tbody>'
+      +((p.kit||[]).map(function(k){ return '<tr><td><div style="text-align:left">'+esc(k.detail)+'</div></td><td class="num" data-l="На штуку">'+r1(k.per)+'</td><td class="num" data-l="Лежит готовых">'+(k.lying?r1(k.lying):'—')+'</td><td class="num" data-l="Хватает на, шт">'+(k.kits?'<b>'+k.kits+'</b>':'—')+'</td></tr>'; }).join('')||'<tr><td colspan="4" class="muted">в составе нет деталей</td></tr>')
+      +'</tbody></table></td></tr>';
+    return h; }).join('');
+  var q=(r.queue||[]).map(function(o){ return esc(o.num)+(o.paused?' (на паузе)':''); }).join(' → ');
+  var t=r.total||{};
+  app.innerHTML='<div class="toolbar"><button class="sec" onclick="VIEW=\'list\';render()">← заказы</button> <b>🎁 Можно упаковать</b> <span class="meta">сейчас '+(t.can||0)+' шт · товаров '+(t.products||0)+'</span>'
+    +'<div class="end"><button class="sec" onclick="openPack()">Обновить</button></div></div>'
+    +'<div class="note hint">Полный комплект: каждая деталь товара прошла свою последнюю операцию в нужной отделке, коробка и фурнитура готовы. Общие детали заказы получают по очереди: '+(q||'—')+'. Нажмите на товар — увидите комплект по деталям.</div>'
+    +(rows.length?'<div class="box tbl-wrap"><table class="tbl sm mob"><thead><tr><th>Товар</th><th class="num">Осталось упаковать</th><th class="num">Можно сейчас</th><th>Что держит следующую</th></tr></thead><tbody>'+body+'</tbody></table></div>'
+      :'<div class="center muted">В открытых заказах всё упаковано</div>');
 }
 function openFlow(){ VIEW='flow'; FLOWDAY=-1; FLOWOPEN=''; window.scrollTo(0,0); app.innerHTML='<div class="center muted">Загрузка…</div>'; loadFlow(FLOWN,renderFlow); }
 function flowDays(n){ FLOWN=n; try{ localStorage.setItem('tw_flow_days',String(n)); }catch(e){} FLOWDAY=-1; loadFlow(n,renderFlow); }
