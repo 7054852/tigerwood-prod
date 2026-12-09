@@ -1197,27 +1197,45 @@
     var nk=(t.nack&&/^\d+([.,]\d+)?$/.test(String(t.nackNote||'').replace(/\s/g,'')))?num(t.nackNote):0;
     // приёмка (владелец 10.12.2026): рабочий сдал, принимающий видит сданное число, правит его, если посчитано неверно, и принимает одной кнопкой
     var acc=!free&&t.chk>0&&!!(S.d&&S.d.can&&S.d.can.approve);
+    // простая карточка (владелец 10.12.2026: «слишком много всего; бригадиру с телефона — открыл, принял, поправил»): когда работа ждёт приёмки,
+    // а на телефоне — у любой работы текущего и прошлых дней, в окне только факт (число и одна кнопка); правка задания свёрнута за «Изменить задание»
+    var simple=!free&&!!(S.d&&S.d.can)&&S.d.date<=S.d.today&&(acc||narrow());
     var canDone=!!(S.d&&S.d.can)&&S.d.date<=S.d.today, tot=free?0:(nk||(acc?t.done:Math.max(t.qty||0,t.done||0))), doneLbl=acc?'✓ Принять':((!free&&t.done>0)?'✓ Записать':'✓ Выполнено'), doneHtml='';
-    if(canDone){
-      var undoB=t.board?'<button class="gho sm" onclick="twCrewBoard._undone()" title="убрать последнюю запись, сделанную с доски">снять отметку</button>':'';
-      if(free) doneHtml=t.dn>0
-        ?'<div class="cb-donebox"><span class="cb-hint ok">✓ Отмечено'+(t.rub>0?' · '+qtyS(t.rub)+' р.':' · без оплаты')+'</span><span class="cb-sp"></span>'+undoB+'</div>'
-        :'<div class="cb-donebox">'+sumF(t,'без оплаты',!S.d.can.approve)
-          +'<button class="green" id="cbDoneBtn" onclick="twCrewBoard._done()">✓ Выполнено</button><div class="cb-hint wide" id="cbSumTip"></div></div>';
-      else doneHtml='<div class="cb-donebox">'
-          // приёмка сданного рабочим (владелец 10.12.2026): принимает тот, кто проверяет наряды; до приёмки блок не зелёный
-          +(t.chk>0?'<div class="cb-acc wide"><span class="cb-hint warn">рабочий сдал '+qtyS(t.chk)+' шт — ждёт приёмки'+(acc?'. Сделано меньше или больше — поправьте число: примется столько, сколько вписано':' · принимает бригадир')+'</span></div>':'')
-          +'<label for="cbDone" title="сколько сделано всего по этому блоку: впишите итог — запись исправится сама (больше — допишется разница, меньше — лишнее уберётся)">Сделано всего</label><span class="cb-step"><button class="sec" data-st="-1" aria-label="меньше">−</button>'
-          +'<input id="cbDone" inputmode="decimal" autocomplete="off" value="'+(tot?String(tot).replace('.',','):'')+'"><button class="sec" data-st="1" aria-label="больше">＋</button></span>'
-          // раскрой (владелец 27.11.2026): форматка — оплата за детали; ЧПУ — выбирают лист и число листов, оплата за листы
+    // доп. поля отметки: как резали (раскрой), минуты станка, возвраты приёмки покраски — одни и те же в обычной отметке и в приёмке
+    var xF=''
           +(t.cut?'<div class="cb-cut wide"><label for="cbMat">Как резали</label><select id="cbMat"></select>'
             +'<span id="cbShW" hidden><label for="cbSh">Листов</label><input id="cbSh" inputmode="decimal" autocomplete="off"></span><div class="cb-hint" id="cbCutTip"></div></div>':'')
           // станок (08.12.2026): оплата по времени — минуты (по умолчанию длина блока; уже записанные не повторять); приёмка покраски — возвраты
           +(t.pay==='по времени'?'<div class="cb-cut wide"><label for="cbMin">Минут на станке</label><input id="cbMin" inputmode="numeric" autocomplete="off" value="'+(t.done>0?'0':String(t.dur||''))+'">'
             +'<div class="cb-hint">'+(t.done>0?'минуты уже записаны — впишите только добавленные':'оплата по времени: минуты × '+numS(cfg().hourRate)+' р./час')+'</div></div>':'')
           +(/^при[её]мка покраски$/i.test(String(t.op||'').trim())?'<div class="cb-cut wide"><label for="cbRws">Вернул на шлифовку</label><input id="cbRws" inputmode="numeric" autocomplete="off" placeholder="0">'
-            +'<label for="cbRwp">маляру</label><input id="cbRwp" inputmode="numeric" autocomplete="off" placeholder="0"></div>':'')
-          +'<button class="green" id="cbDoneBtn" data-l="'+doneLbl+'" onclick="twCrewBoard.'+(acc?'_accept':'_done')+'()">'+doneLbl+'</button>'
+            +'<label for="cbRwp">маляру</label><input id="cbRwp" inputmode="numeric" autocomplete="off" placeholder="0"></div>':'');
+    if(canDone){
+      var undoB=t.board?'<button class="gho sm" onclick="twCrewBoard._undone()" title="убрать последнюю запись, сделанную с доски">снять отметку</button>':'';
+      if(free) doneHtml=t.dn>0
+        ?'<div class="cb-donebox"><span class="cb-hint ok">✓ Отмечено'+(t.rub>0?' · '+qtyS(t.rub)+' р.':' · без оплаты')+'</span><span class="cb-sp"></span>'+undoB+'</div>'
+        :'<div class="cb-donebox">'+sumF(t,'без оплаты',!S.d.can.approve)
+          +'<button class="green" id="cbDoneBtn" onclick="twCrewBoard._done()">✓ Выполнено</button><div class="cb-hint wide" id="cbSumTip"></div></div>';
+      else if(acc){ var kf=t.koef!=null?t.koef:1, ov=h&&h.over?(h.ref.left>0?'по заказу осталось '+qtyS(h.ref.left)+' шт':'по заказу уже сделано '+qtyS(h.ref.done)+' из '+qtyS(h.ref.need)+' — это сверх заказа'):'';
+        doneHtml='<div class="cb-donebox cb-accbox">'
+          +'<div class="cb-accl wide">Сдано <b>'+qtyS(t.chk)+' шт</b><span>'+(t.done>t.chk?' · раньше принято '+qtyS(r2(t.done-t.chk)):'')+(t.unplanned?'':' · в плане '+qtyS(t.qty))+'</span></div>'
+          +'<span class="cb-step wide"><button class="sec" data-st="-1" aria-label="меньше">−</button>'
+          +'<input id="cbDone" aria-label="сколько сделано всего по блоку" inputmode="decimal" autocomplete="off" value="'+(tot?String(tot).replace('.',','):'')+'"><button class="sec" data-st="1" aria-label="больше">＋</button></span>'
+          +xF
+          +'<div class="cb-hint wide" id="cbAccTip"></div>'
+          +(ov?'<div class="cb-hint warn wide">⚠ '+esc(ov)+'</div>':'')
+          +'<button class="green wide" id="cbDoneBtn" data-l="✓ Принять" onclick="twCrewBoard._accept()">✓ Принять</button>'
+          +'<div class="cb-accx wide"><button class="gho sm cb-tg" data-open="cbKoefBox">коэф. '+numS(kf)+'</button>'+undoB+'</div>'
+          +'<div class="cb-koef wide cb-fold" id="cbKoefBox"><label for="cbKoef">Коэф. к оплате</label><input id="cbKoef" inputmode="decimal" autocomplete="off" value="'+numS(kf)+'">'
+            +'<button class="cb-koefgo" onclick="twCrewBoard._koef()">Применить коэф.</button><span class="cb-hint" id="cbKoefTip">1 — как по расценке; 0,8 — минус 20 %; 0 — не платить</span></div>'
+          +(t.nack?'<div class="cb-hint bad wide">рабочий не согласен'+(t.nackNote?': «'+esc(t.nackNote)+'»':'')+'</div>':'')+'</div>'; }
+      else doneHtml='<div class="cb-donebox">'
+          // приёмка сданного рабочим (владелец 10.12.2026): принимает тот, кто проверяет наряды; до приёмки блок не зелёный
+          +(t.chk>0?'<div class="cb-acc wide"><span class="cb-hint warn">рабочий сдал '+qtyS(t.chk)+' шт — ждёт приёмки · принимает бригадир</span></div>':'')
+          +'<label for="cbDone" title="сколько сделано всего по этому блоку: впишите итог — запись исправится сама (больше — допишется разница, меньше — лишнее уберётся)">Сделано всего</label><span class="cb-step"><button class="sec" data-st="-1" aria-label="меньше">−</button>'
+          +'<input id="cbDone" inputmode="decimal" autocomplete="off" value="'+(tot?String(tot).replace('.',','):'')+'"><button class="sec" data-st="1" aria-label="больше">＋</button></span>'
+          +xF
+          +'<button class="green" id="cbDoneBtn" data-l="'+doneLbl+'" onclick="twCrewBoard._done()">'+doneLbl+'</button>'
           +(t.done>0?'<div class="cb-hint ok wide">записано '+qtyS(t.done)+' из '+qtyS(t.qty)+' шт'+(t.rate?' · '+money(t.done*t.rate*(t.koef!=null?t.koef:1))+' ₽'+(t.koef!=null&&t.koef!==1?' (коэф. '+numS(t.koef)+')':''):'')+(t.wait==='ОТК'?' · ждёт: ОТК':'')+' '+undoB
             // телефон: коэффициент нужен редко — раскрывается по нажатию, окно короче (владелец 01.12.2026)
             +(S.d.can&&S.d.can.approve?'<button class="gho sm cb-tg" data-open="cbKoefBox">коэф. '+numS(t.koef!=null?t.koef:1)+'</button>':'')+'</div>':'')
@@ -1228,7 +1246,7 @@
     }
     // окно (владелец 29.11.2026: «всё растянуто»): шапка работы → «сделано» одной строкой → поля в две колонки, подпись над полем → кнопки в один ряд
     var head=free?'':('<div class="cb-picked">'+(t.unplanned?'<span class="cb-xpi">вне плана</span>':'')+'<span class="cb-dot'+colorOf(t.group)+'" id="cbHeadDot"></span><span id="cbHead"><b>'+esc(t.op)+'</b>'+(t.model?' · '+esc(t.model):(t.detail?' · '+esc(t.detail):''))
-        +'<i>'+esc([t.order,t.group,t.rate?String(t.rate).replace('.',',')+' ₽/шт':''].filter(Boolean).join(' · '))+'</i></span>'
+        +'<i>'+esc([nm2(f.p.name),t.order,t.group,t.rate?String(t.rate).replace('.',',')+' ₽/шт':''].filter(Boolean).join(' · '))+'</i></span>'
         +'<span class="cb-sp"></span><button class="gho sm" id="cbSwapBtn" title="назначили не ту деталь или операцию — выбрать другую, не удаляя блок: время, человек и количество останутся">✎ заменить</button></div>'
         +'<div id="cbSwap" hidden><input id="cbQ2" autocomplete="off" placeholder="деталь, операция, заказ"><div class="cb-list" id="cbList2"></div></div>');
     var fTime='<div class="cb-fl"><label for="cbFrom">Время</label><span class="cb-tm"><input type="time" id="cbFrom" step="900" value="'+hm2(t.start)+'"><span>—</span><input type="time" id="cbTo" step="900" value="'+hm2(t.start+t.dur)+'"></span></div>';
@@ -1238,7 +1256,9 @@
     // «вне плана» — уже сданная работа: параллельность ей ни к чему; остальным работам она не положена — только раскрою на ЧПУ (владелец 01.12.2026)
     if(t.unplanned||!t.cnc) fOv='';
     // «вне плана» — заказ из наряда сразу под названием: по нему видно, не ошибся ли сотрудник
-    openDlg('edit',head+(t.unplanned?'<div class="cb-uord">Заказ в наряде: <b>'+esc(t.order||'без заказа')+'</b><span>не тот заказ — сотрудник ошибся: поправьте строку наряда в «Выработке»</span></div>':'')+doneHtml+'<div class="cb-fs">'
+    openDlg('edit',head+(t.unplanned?'<div class="cb-uord">Заказ в наряде: <b>'+esc(t.order||'без заказа')+'</b><span>не тот заказ — сотрудник ошибся: поправьте строку наряда в «Выработке»</span></div>':'')+doneHtml+(simple?'<div id="cbErr"></div>':'')
+      +(simple?'<div class="cb-morebar" id="cbMoreBar"><button class="sec" id="cbMoreBtn">✎ Изменить задание</button><button class="sec" onclick="twCrewBoard._close()">Закрыть</button></div>':'')
+      +'<div class="cb-more" id="cbMore"'+(simple?' hidden':'')+'><div class="cb-fs">'
       +(free?('<div class="cb-fl wide"><label for="cbTitle">Что делать</label><textarea id="cbTitle" rows="1">'+esc(t.title)+'</textarea></div>'+fTime
           +(!canDone&&!t.dn?'<div class="cb-fl">'+sumF(t,'по часам')+'<span class="cb-hint" id="cbSumTip"></span></div>':'')+fWho+fOv)
         :('<div class="cb-fl"><label for="cbQty">Количество, шт</label><input id="cbQty" inputmode="decimal" value="'+String(t.qty).replace('.',',')+'"></div>'+fTime
@@ -1251,8 +1271,16 @@
       +(h?'<div class="cb-hint'+(h.warn?' warn':'')+'">'+esc(hintText(t,h))+'</div>':'')+(t.done>0&&!canDone?'<div class="cb-hint ok">сдано нарядами: '+qtyS(t.done)+' из '+qtyS(t.qty)+' шт'+(t.rate?' · '+money(t.done*t.rate)+' ₽':'')+'</div>':'')
       // вставить работу рядом с этой (владелец 01.12.2026): блоки стоят вплотную — на шкале между ними не нажать
       +(t.unplanned||t.ov?'':'<div class="cb-insb"><button class="sec sm" id="cbInsB">＋ работу перед</button><button class="sec sm" id="cbInsA">＋ работу после</button></div>')
-      +'<div id="cbErr"></div><div class="dlg-btns cb-eb">'+(t.unplanned?'':'<button class="gho sm del" onclick="twCrewBoard._del()">Удалить</button>')+'<button class="gho sm" onclick="twCrewBoard._copy()" title="скопировать блок, чтобы вставить его в другом месте: у другого человека, на другое время или в другом дне">⧉<span class="cb-bx"> Копировать</span></button>'+(people().length>1?'<button class="gho sm" id="cbSplitBtn" title="отдать часть работы другому человеку: выберите, кому и сколько штук">✂<span class="cb-bx"> Разделить</span></button>':'')+'<span class="cb-sp"></span>'
-      +'<button class="sec" onclick="twCrewBoard._close()">Отмена</button><button onclick="twCrewBoard._save()">Сохранить</button></div>',{ id:id, auto:false, ref:null, list:[], sel:-1 });
+      +(simple?'<div id="cbErrSlot"></div>':'<div id="cbErr"></div>')+'<div class="dlg-btns cb-eb">'+(t.unplanned?'':'<button class="gho sm del" onclick="twCrewBoard._del()">Удалить</button>')+'<button class="gho sm" onclick="twCrewBoard._copy()" title="скопировать блок, чтобы вставить его в другом месте: у другого человека, на другое время или в другом дне">⧉<span class="cb-bx"> Копировать</span></button>'+(people().length>1?'<button class="gho sm" id="cbSplitBtn" title="отдать часть работы другому человеку: выберите, кому и сколько штук">✂<span class="cb-bx"> Разделить</span></button>':'')+'<span class="cb-sp"></span>'
+      +'<button class="sec" onclick="twCrewBoard._close()">Отмена</button><button onclick="twCrewBoard._save()">Сохранить</button></div></div>',{ id:id, auto:false, ref:null, list:[], sel:-1 });
+    if(simple){ S.dlg.bg.firstChild.className+=' simple';
+      $('cbMoreBtn').addEventListener('click',function(){ $('cbMore').hidden=false; $('cbMoreBar').hidden=true; S.dlg.bg.firstChild.className+=' more';
+        var er=$('cbErr'), sl=$('cbErrSlot'); if(er&&sl){ er.innerHTML=''; sl.parentNode.replaceChild(er,sl); } }); }
+    // приёмка: на кнопке — сколько примется; изменили число — видно «сдано → станет» и сумму
+    if(acc&&$('cbAccTip')){ S.dlg.accUpd=function(){ var e=$('cbDone'), b=$('cbDoneBtn'), v=num(e.value), kk=t.koef!=null?t.koef:1, lbl='✓ Принять'+(v>0?' '+qtyS(v)+' шт':''), paid=t.rate>0&&t.pay!=='по времени';
+        b.setAttribute('data-l',lbl); if(!S.dlg.sending) b.textContent=lbl;
+        $('cbAccTip').innerHTML=(v>0&&v!==t.done?'<b class="cb-left">сдано '+qtyS(t.done)+' → станет '+qtyS(v)+'</b>'+(paid?' · ':''):'')+(v>0&&paid?money(v*t.rate*kk)+' ₽'+(kk!==1?' (коэф. '+numS(kk)+')':''):''); };
+      $('cbDone').addEventListener('input',S.dlg.accUpd); S.dlg.accUpd(); }
     var qi=$('cbQty');
     if(qi){
       // расценка — выбранной на замену работы, если её поменяли
@@ -1296,10 +1324,10 @@
     if($('cbNote')) grow($('cbNote'));
     // кнопки «− / ＋» у количества: под палец, без клавиатуры
     var st=S.dlg.bg.querySelectorAll('.cb-step button');
-    for(var si=0;si<st.length;si++) st[si].addEventListener('click',function(){ var e=$('cbDone'), v=num(e.value); e.value=String(Math.max(0,r2((v>0?v:0)+(+this.getAttribute('data-st'))))).replace('.',','); });
+    for(var si=0;si<st.length;si++) st[si].addEventListener('click',function(){ var e=$('cbDone'), v=num(e.value); e.value=String(Math.max(0,r2((v>0?v:0)+(+this.getAttribute('data-st'))))).replace('.',','); if(S.dlg&&S.dlg.accUpd) S.dlg.accUpd(); });
     // на телефоне поле не занимаем сразу: клавиатура закрыла бы «Выполнено»
     if(narrow()){ var ti0=$('cbTitle'); if(ti0) grow(ti0); }
-    else if(qi) qi.focus(); else { var ti=$('cbTitle'); grow(ti); ti.focus(); ti.setSelectionRange(ti.value.length,ti.value.length); }
+    else if(simple){ } else if(qi) qi.focus(); else { var ti=$('cbTitle'); grow(ti); ti.focus(); ti.setSelectionRange(ti.value.length,ti.value.length); }
   }
   // раскрой в окне блока: список листов ЧПУ с ценой (один запрос на сеанс), выбранный лист помним по детали
   function cutFill(t){
