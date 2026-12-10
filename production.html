@@ -282,7 +282,11 @@
   table.floor.mx td.lie .flf{ color:var(--green); }
   table.floor.mx td .sub{ display:inline-block; font:var(--t-tiny); line-height:16px; color:var(--muted); white-space:nowrap; margin:0 0 0 4px; vertical-align:top; }   /* в одну строку с главной цифрой, чтобы не наезжать на полоску; margin целиком: у темы .sub имеет отступ снизу 24 px */
   table.floor.mx td .chk{ vertical-align:top; line-height:16px; }
-  table.floor.mx td .sub.q{ color:var(--green); font-weight:600; }   /* подано, ждёт проверки — зелёным, как и полоска */
+  table.floor.mx td .sub.q{ color:var(--green); font-weight:600; }
+  table.floor.mx td .dm{ display:inline-block; font:var(--t-tiny); line-height:16px; padding:0 5px; margin:0 0 0 4px; border-radius:8px; white-space:nowrap; vertical-align:top; font-weight:600; background:var(--green-bg); color:var(--green); }   /* сдвиг за день (10.12.2026) */
+  table.floor.mx td .dm.up{ background:var(--amber-bg); color:var(--amber); }
+  .daybar{ display:flex; flex-wrap:wrap; align-items:center; gap:var(--s-2); margin:0 0 var(--s-2); }
+  .daybar input[type=date]{ width:auto; } .daybar .mxsw{ flex:none; }   /* подано, ждёт проверки — зелёным, как и полоска */
   table.floor.mx td .sub.gap{ color:var(--orange,#e8820c); font-weight:600; }   /* «ждём N» — следующие операции отчитались больше, чем эта: чей-то наряд не подан/не принят (29.10.2026) */
   table.floor.mx td.over{ background-color:var(--amber-bg); }   /* сверх плана — видно фоном, а не только цветом цифры */
   table.floor.mx td.over .flf{ color:var(--amber); }
@@ -1455,7 +1459,38 @@ function ptabCount(id,t,txt){ var c=$('ptabc_'+t+'_'+id); if(c) c.textContent=tx
 function loadOps(id){
   var box=$('ops_'+id); if(!box) return;
   api({vapi:'orderops',batch:id,part:PART[id]||''}).then(function(r){
-    if(!r||!r.ok){ box.innerHTML='<div class="err">'+esc((r&&r.error)||'ошибка')+'</div>'; return; } renderOps(id,r); loadDisc(id); });
+    if(!r||!r.ok){ box.innerHTML='<div class="err">'+esc((r&&r.error)||'ошибка')+'</div>'; return; } renderOps(id,r); loadDisc(id); loadDay(id); });
+}
+/* ── сдвиг заказа за день (владелец 10.12.2026): «видеть, как оперативно двигается заказ».
+   Сервер (orderday) считает клетки на начало и конец дня той же раскладкой; метка — разница: «Сделано» +N, «На участке» ▲/▼ (копится / разобрали),
+   «Осталось» −N. День — сегодня, вчера или любая дата; у партии метки не показываем (строки партии — свои). ── */
+var DAYM={}, DAYSEL={};
+function loadDay(id){
+  if(PART[id]){ DAYM[id]=null; return; }
+  api({vapi:'orderday',batch:id,day:DAYSEL[id]||''}).then(function(r){ DAYM[id]=r&&r.ok?r:null; if(OPSR[id]) renderOps(id,OPSR[id]); }).catch(function(){});
+}
+function setDay(id,v){ DAYSEL[id]=v; loadDay(id); }
+function isoShift(n){ var d=new Date(Date.now()+3*3600e3+n*864e5); return d.toISOString().slice(0,10); }
+function dayBarHtml(id){
+  var D=DAYM[id]; if(PART[id]||!D) return '';
+  var sel=DAYSEL[id]||'', y=isoShift(-1), n=Object.keys(D.rows||{}).length;
+  var chip=function(v,t){ return '<span class="'+(sel===v?'on':'')+'" onclick="setDay(\''+id+'\',\''+v+'\')">'+t+'</span>'; };
+  var lbl=D.today?'сегодня':(D.day===y?'вчера':D.day.split('-').reverse().join('.'));
+  return '<div class="daybar"><div class="mxsw">'+chip('','Сегодня')+chip(y,'Вчера')+'</div>'
+    +'<input type="date" value="'+esc(D.day)+'" max="'+isoShift(0)+'" onchange="setDay(\''+id+'\',this.value)" title="другой день">'
+    +'<span class="muted small" title="метки в клетках: стрелка — на сколько число в клетке изменилось за день: «Сделано» ▲ — прошло операцию; «На участке» ▲ — кучка выросла (жёлтым — копится), ▼ — разобрали; «Осталось» ▼ — меньше осталось. Зелёное «+N» без заливки — подано, ещё не принято">'
+    +(n?('за '+lbl+': <b>+'+r2s(D.rub)+' р</b> труда · метки в клетках — что сдвинулось'):('за '+lbl+' по заказу движения не было'))+'</span></div>';
+}
+function r2s(v){ return (Math.round((Number(v)||0)*100)/100).toFixed(2).replace('.',','); }
+/* метка дня в клетке: kind — done / fact / left; ids — id строк через запятую (в сводной клетка складывает несколько) */
+function dayMark(id,ids,kind){
+  var D=DAYM[id]; if(!D||!D.rows) return '';
+  var v=0; String(ids||'').split(',').forEach(function(k){ var x=D.rows[k]; if(x) v+=Number(x[kind])||0; });
+  v=Math.round(v*10)/10; if(!v) return '';
+  var when=D.today?'сегодня':'за '+D.day.split('-').reverse().join('.');
+  if(kind==='fact') return '<span class="dm'+(v>0?' up':'')+'" title="'+esc(when+': лежит '+(v>0?'больше на '+r1(v)+' — копится':'меньше на '+r1(-v)+' — разобрали'))+'">'+(v>0?'▲':'▼')+r1(Math.abs(v))+'</span>';
+  if(kind==='left') return '<span class="dm'+(v>0?' up':'')+'" title="'+esc(when+': осталось '+(v>0?'больше':'меньше')+' на '+r1(Math.abs(v)))+'">'+(v>0?'▲':'▼')+r1(Math.abs(v))+'</span>';
+  return '<span class="dm'+(v<0?' up':'')+'" title="'+esc(when+': '+(v>0?'прошло операцию '+r1(v):'сделанное уменьшилось на '+r1(-v)+' (отмена наряда или переучёт)'))+'">'+(v>0?'▲':'▼')+r1(Math.abs(v))+'</span>';
 }
 function renderOps(id,r){
   var box=$('ops_'+id); if(!box) return;
@@ -1476,7 +1511,7 @@ function renderOps(id,r){
   var nP=(r.products||[]).length, issues=((r.checks||{}).issues||[]).length;
   var chk=issues?'<details class="chkd"'+(open['chk_'+id]?' open':'')+' id="chk_'+id+'"><summary>⚠ проверки логики: '+plural(issues,'замечание','замечания','замечаний')+' — показать</summary>'+opsChecksHtml(id,r.checks||{})+'</details>':'';
   var sc=partScopeHtml(id,r);
-  var det=$('pan_det_'+id); if(det) det.innerHTML=sc+reb+warn+chk+(prods||'<div class="muted" style="margin-top:var(--s-4)">нет операций — у изделий заказа не задан состав в каталоге</div>');
+  var det=$('pan_det_'+id); if(det) det.innerHTML=sc+dayBarHtml(id)+reb+warn+chk+(prods||'<div class="muted" style="margin-top:var(--s-4)">нет операций — у изделий заказа не задан состав в каталоге</div>');
   OPSR[id]=r; var sum=$('pan_sum_'+id); if(sum) sum.innerHTML=sumHtml(id);
   var dash=r.dash||{}, nG=(dash.groups||[]).length, nO=(dash.ops||[]).length;
   var ol=$('olab_'+id); if(ol&&k) ol.innerHTML=laborLine(k);   // шапка — по свежему расчёту карточки, а не по списку заказов
@@ -1592,7 +1627,7 @@ function mxDoneCell(id,o,flags,rowNeed){
     pb='<span class="pb"><i class="a" style="width:'+a.toFixed(1)+'%"></i>'+(q>0?'<i class="q" style="width:'+q.toFixed(1)+'%"></i>':'')+'</span>'; }
   if(rowNeed!=null&&Math.abs(need-rowNeed)>0.001) tip='нужно на этой операции: '+r1(need)+'\n'+tip;
   return '<td class="'+cls+'" data-op="'+esc(o.id)+'" title="'+esc(tip)+'" onclick="openFact(\''+id+'\',\''+esc(o.id)+'\')"><span class="flf'+(ready>0?'':' z')+'">'+(ready>0?r1(ready):'·')+'</span>'+fl+pb
-    +(pend>0?'<span class="sub q" title="подано, ждёт проверки: '+r1(pend)+'">+'+r1(pend)+'</span>':'')+gapSub(o,o.op)+'</td>';
+    +dayMark(id,o.id,'done')+(pend>0?'<span class="sub q" title="подано, ждёт проверки: '+r1(pend)+'">+'+r1(pend)+'</span>':'')+gapSub(o,o.op)+'</td>';
 }
 /* клетка «ждут операции»: прошли все предыдущие, эту ещё нет (avail). Первая операция цепочки — ещё не начато (серым). */
 /* клетка «на участке»: лежат после операции (прошли её, на следующую не ушли) — те же числа, что в ведомости переучёта и в сводной */
@@ -1600,14 +1635,14 @@ function mxLieCell(id,row,op){
   var o=row.cells[op]; if(!o) return '<td class="no" title="у этой детали такой операции нет"></td>';
   var v=Number(o.fact)||0, done=(Number(o.left)||0)<=0.001;
   var tip=o.detail+' · '+op+'\nлежат после операции: '+r1(v)+'\nсделано '+r1(Number(o.readyEff!=null?o.readyEff:o.ready)||0)+' из '+r1(o.need)+' · осталось '+r1(o.left)+'\nнажми — откуда цифра: наряды, переучёты, что было сегодня';
-  return '<td class="'+(v>0?'lie':(done?'cdone':''))+'" title="'+esc(tip)+'" onclick="openFact(\''+id+'\',\''+esc(o.id)+'\')"><span class="flf'+(v>0?'':' z')+'">'+(v>0?r1(v):(done?'✓':'·'))+'</span>'+gapSub(o,op)+'</td>';
+  return '<td class="'+(v>0?'lie':(done?'cdone':''))+'" title="'+esc(tip)+'" onclick="openFact(\''+id+'\',\''+esc(o.id)+'\')"><span class="flf'+(v>0?'':' z')+'">'+(v>0?r1(v):(done?'✓':'·'))+'</span>'+dayMark(id,o.id,'fact')+gapSub(o,op)+'</td>';
 }
 /* клетка «осталось»: нужно − сделано */
 function mxLeftCell(id,row,op){
   var o=row.cells[op]; if(!o) return '<td class="no" title="у этой детали такой операции нет"></td>';
   var v=Number(o.left)||0, done=v<=0.001;
   var tip=o.detail+' · '+op+'\nосталось сделать: '+r1(v)+' · сделано '+r1(Number(o.readyEff!=null?o.readyEff:o.ready)||0)+' из '+r1(o.need)+'\nнажми — откуда цифра: наряды, переучёты, что было сегодня';
-  return '<td class="'+(done?'cdone':'todo')+'" title="'+esc(tip)+'" onclick="openFact(\''+id+'\',\''+esc(o.id)+'\')"><span class="flf'+(v>0?'':' z')+'">'+(v>0?r1(v):'✓')+'</span>'+gapSub(o,op)+'</td>';
+  return '<td class="'+(done?'cdone':'todo')+'" title="'+esc(tip)+'" onclick="openFact(\''+id+'\',\''+esc(o.id)+'\')"><span class="flf'+(v>0?'':' z')+'">'+(v>0?r1(v):'✓')+'</span>'+dayMark(id,o.id,'left')+gapSub(o,op)+'</td>';
 }
 /* Общая часть детали, которая идёт в несколько цветов с разной отделкой (владелец 29.10.2026): до развилки деталь одна на все цвета —
    её цифры по всем цветам вместе; после развилки — у каждого товара свои. Та же логика, что строки «↳» в «Сводно по заказу». */
@@ -1788,10 +1823,10 @@ function summaryMatrixHtml(id,r){
           if(!done&&x.need>0&&(rd>0||x.pend>0)){ var CAP=90, a=Math.min(CAP,rd/x.need*100), q=Math.min(CAP-a,x.pend/x.need*100);
             pb='<span class="pb"><i class="a" style="width:'+a.toFixed(1)+'%"></i>'+(q>0?'<i class="q" style="width:'+q.toFixed(1)+'%"></i>':'')+'</span>'; }
           return '<td class="'+(done?'cdone':(rd>x.need+0.001&&!isPart(id)?'over':''))+(row.part&&row.part[c]?' part':'')+'" title="'+esc(tip)+'" onclick="openFact(\''+id+'\',\''+x.ids.join(',')+'\')"><span class="flf'+(rd>0?'':' z')+'">'+(rd>0?r1(rd):'·')+'</span>'
-            +(x.pend>0?'<span class="sub q">+'+r1(x.pend)+'</span>':'')+pb+gapSub({lifted:x.lifted,detail:row.name},c)+'</td>';
+            +dayMark(id,x.ids.join(','),'done')+(x.pend>0?'<span class="sub q">+'+r1(x.pend)+'</span>':'')+pb+gapSub({lifted:x.lifted,detail:row.name},c)+'</td>';
         }
         var v=SV==='left'?x.left:x.fact, cls=done?'cdone':(SV==='left'?(v>0?'todo':''):(v>0?'lie':''));
-        return '<td class="'+cls+(row.part&&row.part[c]?' part':'')+'" title="'+esc(tip)+'" onclick="openFact(\''+id+'\',\''+x.ids.join(',')+'\')"><span class="flf'+(v>0?'':' z')+'">'+(v>0?r1(v):(done?'✓':'·'))+'</span>'+gapSub({lifted:x.lifted,detail:row.name},c)+'</td>';
+        return '<td class="'+cls+(row.part&&row.part[c]?' part':'')+'" title="'+esc(tip)+'" onclick="openFact(\''+id+'\',\''+x.ids.join(',')+'\')"><span class="flf'+(v>0?'':' z')+'">'+(v>0?r1(v):(done?'✓':'·'))+'</span>'+dayMark(id,x.ids.join(','),SV==='left'?'left':'fact')+gapSub({lifted:x.lifted,detail:row.name},c)+'</td>';
       })(); }).join('')+(row.prod||row.flat&&row.noRw?'<td class="no"></td><td class="no"></td>':row.noRw?'<td class="spl">↓</td><td class="spl">↓</td>':CM?cntRw(row):rwCells(id,row.name,Object.keys(row.keys)))+'</tr>';
     }).join('');
     var cid='sc_'+id+'_'+bi, isOpen=open[cid]===undefined?true:open[cid];
@@ -1999,7 +2034,7 @@ var OPSR={};
 /* ── заказ на общем складе цеха: детали на участках общие, заказ получает их по очереди ── */
 function shopLineHtml(id){ if(!isShop(id)||PART[id]||cntOn(id)) return ''; var Q=OPSR[id].order.shop, qq=Q.queue||[];
   return '<div class="shopl muted" title="'+esc('Очередь: '+qq.join(' → ')+'. Детали на участках общие для всех заказов: сначала их получает заказ, который в очереди раньше. Переучёт и правка «лежит» ставят место целиком.')+'">📦 Детали — с общего склада цеха'+(Q.pos?' · в очереди заказов '+Q.pos+'-й из '+qq.length:'')+'</div>'; }
-function sumHtml(id){ var r=OPSR[id]; return partScopeHtml(id,r)+shopLineHtml(id)+colsHtml(id)+summaryMatrixHtml(id,r); }
+function sumHtml(id){ var r=OPSR[id]; return partScopeHtml(id,r)+dayBarHtml(id)+shopLineHtml(id)+colsHtml(id)+summaryMatrixHtml(id,r); }
 /* ── цвета деталей заказа (владелец 10.12.2026): деталь в реестре одна, после покраски учёт ведёт её по цветам раскладки.
    Сервер (ordercolours) отдаёт по каждой детали и цвету: нужно / покрашено / лежит готовым — по всем товарам заказа сразу. Блок — вверху «Сводно».
    Покрашенное без названного цвета — отдельной строкой «цвет не указан», разносится по цветам кнопкой (setopcolours; «лежит всего» не меняется). ── */
