@@ -993,7 +993,7 @@
         return '<div class="cb-bagr"><span class="cb-dot'+colorOf(r.group)+'"></span><span class="cb-bagl"><b>'+esc(r.op)+(r.fin?' · '+esc(r.fin):'')+'</b> · '+esc(r.level==='изделие'?(r.model||r.eq):r.detail)+'<i>'+esc(r.order)+(mOn?'':' · '+String(r.rate).replace('.',',')+' ₽/шт')+(r.fin!=null?(r.avail>0?' · на переделке '+qtyS(r.avail):''):r.left>0?' · осталось '+qtyS(r.left):' · сверх заказа')+'</i></span>'
           +'<input class="cb-bagq" data-b="'+n+'" inputmode="decimal" autocomplete="off" aria-label="количество, шт" value="'+String(x.q).replace('.',',')+'"><span class="cb-bagu">шт</span>'
           +'<span class="cb-bagd">'+(num(x.q)>0&&!mOn?'≈ '+durS(dur):'')+'</span><button class="gho sm" data-x="'+n+'" aria-label="убрать">✕</button></div>'; }).join('')
-      +(mOn?'<div class="cb-bagr cb-bagm"><span class="cb-dot" style="visibility:hidden"></span><span class="cb-bagl"><b>⚙ Время на станке</b><i>по времени, '+numS(mRate())+' р/час</i></span>'
+      +(mOn?'<div class="cb-bagr cb-bagm"><span class="cb-dot" style="visibility:hidden"></span><span class="cb-bagl"><b>⚙ Время на станке</b><i>оплата по времени</i></span>'
           +'<input class="cb-bagq" id="cbBagMin" inputmode="numeric" autocomplete="off" aria-label="время на станке, минут" value="'+esc(d.bagMin)+'"><span class="cb-bagu">мин</span><span class="cb-bagd" id="cbBagPay"></span><button class="gho sm" style="visibility:hidden" tabindex="-1" aria-hidden="true">✕</button></div>':'')
       +(list.length===1||mOn?'<div class="cb-f"><label>Примечание</label><textarea id="cbNote" rows="1" placeholder="необязательно: что учесть"></textarea></div>':'')
       +'<div class="dlg-btns"><span class="cb-bagt" id="cbBagT"></span><button id="cbBagGo">Поставить'+(list.length>1&&!mOn?' '+list.length:'')+'</button></div></div>';
@@ -1260,7 +1260,7 @@
             +'<span id="cbMinW" hidden><label for="cbMin">Минут на станке</label><input id="cbMin" inputmode="numeric" autocomplete="off" value="'+(t.machine&&t.done>0?'0':String(t.dur||''))+'"></span>'
             +'<div class="cb-hint" id="cbMachTip"></div></div>'
            :t.pay==='по времени'?'<div class="cb-cut wide"><label for="cbMin">Минут на станке</label><input id="cbMin" inputmode="numeric" autocomplete="off" value="'+(t.done>0?'0':String(t.dur||''))+'">'
-            +'<div class="cb-hint">'+(t.done>0?'минуты уже записаны — впишите только добавленные':'оплата по времени: минуты × '+numS(cfg().hourRate)+' р./час')+'</div></div>':'')
+            +'<div class="cb-hint">'+(t.done>0?'минуты уже записаны — впишите только добавленные':'оплата по времени')+'</div></div>':'')
           +(/^при[её]мка покраски$/i.test(String(t.op||'').trim())?'<div class="cb-cut wide"><label for="cbRws">Вернул на шлифовку</label><input id="cbRws" inputmode="numeric" autocomplete="off" placeholder="0">'
             +'<label for="cbRwp">маляру</label><input id="cbRwp" inputmode="numeric" autocomplete="off" placeholder="0"></div>':'');
     if(canDone){
@@ -1339,7 +1339,7 @@
       S.dlg.machDraw=function(){ var on=!!S.dlg.mach, ids=['cbMach','cbMachP'], i, j, bs;
         for(i=0;i<ids.length;i++){ if(!$(ids[i])) continue; bs=$(ids[i]).getElementsByTagName('button'); for(j=0;j<bs.length;j++) bs[j].className=((bs[j].getAttribute('data-m')==='1')===on)?'on':''; }
         if($('cbMinW')) $('cbMinW').hidden=!on;
-        if($('cbMachTip')) $('cbMachTip').textContent=on?((t.machine&&t.done>0)?'минуты уже записаны — впишите только добавленные (0 — ничего не добавлять)':'оплата по времени: минуты × '+numS(cfg().hourRate)+' р./час; штуки двигают заказ')
+        if($('cbMachTip')) $('cbMachTip').textContent=on?((t.machine&&t.done>0)?'минуты уже записаны — впишите только добавленные (0 — ничего не добавлять)':'оплата по времени; штуки двигают заказ')
           :(t.rate?'сдельно: '+numS(t.rate)+' ₽/шт'+(t.machine&&t.done>0?' · минуты станка по этой работе снимутся':''):'');
         if(S.dlg.accUpd) S.dlg.accUpd(); };
       var mClick=function(e){ var b=e.target; while(b&&b.tagName!=='BUTTON'&&b!==this) b=b.parentNode; if(!b||b.tagName!=='BUTTON') return; e.preventDefault(); dlgErr(''); S.dlg.mach=b.getAttribute('data-m')==='1'; S.dlg.machDraw(); };
@@ -1418,7 +1418,7 @@
     var lbl=acc?'✓ Принять':(any?'✓ Записать':'✓ Выполнено');
     var hand='<button class="gho sm" id="cbHand" title="эти детали сделали не на станке, а руками: оплата станет сдельной, по расценке каждой детали">✋ руками</button>';
     var head='<div class="cb-picked">'+(t.unplanned?'<span class="cb-xpi">вне плана</span>':'')+'<span class="cb-dot'+colorOf(t.group)+'"></span><span><b>⚙ '+esc(t.op)+'</b> · на станке'
-      +'<i>'+esc([nm2(f.p.name),hm(t.start)+'–'+hm(t.start+t.dur),'по времени, '+numS(mRate())+' р/час'].join(' · '))+'</i></span></div>';
+      +'<i>'+esc([nm2(f.p.name),hm(t.start)+'–'+hm(t.start+t.dur),'оплата по времени'].join(' · '))+'</i></span></div>';
     var body;
     if(fact) body='<div class="cb-donebox cb-mbox">'
         +(t.chk>0?'<div class="cb-hint warn wide">рабочий сдал — ждёт приёмки'+(acc?'':' · принимает бригадир')+'</div>':'')

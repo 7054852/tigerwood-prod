@@ -885,7 +885,7 @@ function opsAll(){
 }
 function opLbl(o){
   if(o.area) return o.rate>0?(o.rate+' р.'):'бесплатно';
-  if(isTime(o)) return 'по времени · '+(Number(DATA.devHourRate)||0)+' р./час';
+  if(isTime(o)) return 'по времени';
   if(isPA(o)||isNone(o)) return 'оклад';
   return (isProdMode()||opPaid(o))?(o.rate+' р.'):'0 р. · за лист';
 }
@@ -913,6 +913,8 @@ function fillOps(){
 // «Перетирка торцов …» после ручной перетирки уже засчитана вместе с ней — в списке её нет; отдельно сдаётся только после станка.
 var MACH={}, ENDS={known:false,ends:{}};
 function canMach(o){ return !!o && !o.area && !!o.mach; }
+// час на станке считает сервер (ставка часа × 70 %); рабочему показываем только итог в рублях, без ставки и расчёта (владелец 10.12.2026)
+function machHr(){ return Number(DATA.machHourRate)||Number(DATA.devHourRate)||0; }
 function isAuto(o){ return !!o && !o.area && !!o.auto; }
 function machOn(o){ return canMach(o) && (MACH[o.op]===undefined ? !!o.machDef : !!MACH[o.op]); }
 function machSet(i,on){
@@ -997,7 +999,7 @@ function calc(){
   var q=Number(document.getElementById('qty').value)||0, sel=selOps(), el=document.getElementById('sum');
   colFill(isProdMode()?[]:selCols(sel));
   // станок (владелец 10.12.2026): минуты у детали не спрашиваем — время одно на все детали, вписывается в наряде ниже (machGroups)
-  var tm=sel.filter(isTimeOnly), pa=sel.some(isPA), hr=Number(DATA.devHourRate)||0;
+  var tm=sel.filter(isTimeOnly), pa=sel.some(isPA), hr=machHr();
   document.getElementById('mbox').style.display=tm.length?'':'none'; document.getElementById('pabox').style.display=pa?'':'none';
   var mins=tm.length?(numOrNull('minq')||0):0, rwb=pa?((numOrNull('rwsq')||0)+(numOrNull('rwpq')||0)):0;
   if(!sel.length){ el.textContent=q>0?'Отметьте операции':'—'; return; }
@@ -1006,7 +1008,7 @@ function calc(){
   var tot=0, notes=[];
   sel.forEach(function(o){
     if(machOn(o)){ notes.push('«'+o.op+'» на станке — по времени: минуты впишете один раз на все детали, ниже в наряде'); return; }
-    if(isTime(o)){ tot+=mins*hr/60; notes.push('по времени: '+mins+' мин × '+hr+' р./час'); return; }
+    if(isTime(o)){ tot+=mins*hr/60; notes.push('по времени: '+mins+' мин'); return; }
     if(isPA(o)||isNone(o)){ notes.push('«'+o.op+'» — оклад, наряд для учёта'+(rwb>0?(', вернул '+rwb+' шт'):'')); return; }
     if(o.area==='paint'&&!(o.rate>0)){ notes.push('переделка покраски — бесплатно'); return; }   // масло — 30 % расценки покрытия (30.10.2026)
     if(!o.area && !isProdMode() && !opPaid(o)){ notes.push('«'+o.op+'» оплачен листом'); return; }
@@ -1068,7 +1070,7 @@ function addToCart(){
   if(!worker){ wmsg('<span class="err">Не выбран рабочий</span>'); return; }
   var equip=document.getElementById('equip').value, detail=document.getElementById('detail').value, qty=Number(document.getElementById('qty').value)||0, sel=selOps();
   if(!sel.length){ wmsg('<span class="err">Отметьте операции</span>'); return; }
-  var tm=sel.filter(isTimeOnly), mt=sel.filter(machOn), pa=sel.some(isPA), hr=Number(DATA.devHourRate)||0, mins=tm.length?numOrNull('minq'):0;
+  var tm=sel.filter(isTimeOnly), mt=sel.filter(machOn), pa=sel.some(isPA), hr=machHr(), mins=tm.length?numOrNull('minq'):0;
   var rws=pa?(numOrNull('rwsq')||0):0, rwp=pa?(numOrNull('rwpq')||0):0;
   // станок: «0 штук» допустимо — штуки сдал напарник, а время на станке моё
   var zeroOk=mt.length===sel.length&&String(document.getElementById('qty').value).trim()==='0';
@@ -1118,7 +1120,7 @@ function machGroups(){
   return out;
 }
 function machPut(G,val){
-  var hr=Number(DATA.devHourRate)||0, m=(val===null||val===undefined||String(val).trim()==='')?null:Math.max(0,Math.min(1440,Math.round(Number(String(val).replace(',','.'))||0)));
+  var hr=machHr(), m=(val===null||val===undefined||String(val).trim()==='')?null:Math.max(0,Math.min(1440,Math.round(Number(String(val).replace(',','.'))||0)));
   G.idx.forEach(function(i,k){ var x=CART[i]; x.minutes=m===null?null:(k===0?m:0); x.sum=(k===0&&m)?Math.round(m*hr/60*100)/100:0; });
   G.min=m; return m;
 }
@@ -1127,7 +1129,7 @@ function machTotals(){ var t={}; machGroups().forEach(function(G){ t[G.key]=G.mi
 function machRestore(t){ machGroups().forEach(function(G){ machPut(G,(t&&t[G.key]!==undefined)?t[G.key]:G.min); }); }
 // поле времени группы: перерисовывать наряд нельзя (выкинет из поля) — меняем только сумму рядом и итог
 function machMin(k,val){
-  var G=machGroups()[k]; if(!G) return; var m=machPut(G,val), e=document.getElementById('mgs-'+k), hr=Number(DATA.devHourRate)||0;
+  var G=machGroups()[k]; if(!G) return; var m=machPut(G,val), e=document.getElementById('mgs-'+k), hr=machHr();
   if(e) e.textContent=m===null?'':('→ '+(Math.round(m*hr/60*100)/100)+' р.');
   renderTotals(); saveDraft();
 }
@@ -1155,10 +1157,10 @@ function renderCart(){
       return '<div class="row" style="border-top:1px solid var(--line);padding-top:var(--s-1)"><span>'+esc(x.label||x.detail)+' · '+esc(x.op)+' · '+x.qty+' шт'+(x.timeOp?(' · ⚙ на станке '+devMin(x.minutes||0)):'')+((x.rws||x.rwp)?(' · вернул: шлифовка '+(x.rws||0)+', маляру '+(x.rwp||0)):'')+(x.none?' · оклад':'')+' → '+(x.paid===false?'<span class="muted">0 р. · оплата за лист — подайте во вкладке «🪚 Раскрой» вместе с листом</span>':(x.sum+' р.'))
       +' <span class="muted" style="font:var(--t-tiny)">'+esc(x.batchName||'')+'</span></span><button class="sm sec" onclick="rmCart('+i+')">✕</button></div>'; }).join('')
     // станок: детали группы и одно поле «Время на станке» на все
-    +machGroups().map(function(G,k){ var hr=Number(DATA.devHourRate)||0;
+    +machGroups().map(function(G,k){ var hr=machHr();
       return '<div style="border-top:1px solid var(--line);padding-top:var(--s-1)"><div class="row"><b>⚙ '+esc(G.op)+' — на станке</b><span class="muted" style="font:var(--t-tiny)">'+esc(G.when)+'</span></div>'
         +G.idx.map(function(i){ var x=CART[i]; return '<div class="row" style="flex-wrap:nowrap;align-items:center"><span style="flex:1;min-width:0">'+esc(x.label||x.detail)+' · '+x.qty+' шт <span class="muted" style="font:var(--t-tiny)">'+esc(x.batchName||'')+'</span></span><button class="sm sec" onclick="rmCart('+i+')" aria-label="убрать деталь из наряда">✕</button></div>'; }).join('')
-        +'<div class="row" style="flex-wrap:nowrap;align-items:center;gap:var(--s-2)"><label for="mg-'+k+'" style="flex:1;min-width:0;margin:0"><b>Время на станке, мин</b><br><span class="muted" style="font:var(--t-tiny)">одно на все эти детали · '+hr+' р./час · 0 — время записал напарник</span></label>'
+        +'<div class="row" style="flex-wrap:nowrap;align-items:center;gap:var(--s-2)"><label for="mg-'+k+'" style="flex:1;min-width:0;margin:0"><b>Время на станке, мин</b><br><span class="muted" style="font:var(--t-tiny)">одно на все эти детали · 0 — время записал напарник</span></label>'
         +'<input class="kin" id="mg-'+k+'" type="number" inputmode="numeric" min="0" max="1440" step="1" value="'+(G.min===null?'':G.min)+'" oninput="machMin('+k+',this.value)" placeholder="мин" aria-label="время на станке, минут">'
         +'<span id="mgs-'+k+'" style="min-width:64px;text-align:right">'+(G.min===null?'':('→ '+(Math.round(G.min*hr/60*100)/100)+' р.'))+'</span></div></div>'; }).join('')
     +'</div>';
