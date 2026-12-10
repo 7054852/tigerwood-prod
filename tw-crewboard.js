@@ -223,7 +223,7 @@
     return { ref:r, who:who, first:!r.prev, warn:!!r.prev&&t.qty>0&&t.qty>r.avail+prevQty+0.001, over:t.qty>r.left+0.001 };
   }
   /* путь детали до этой операции (владелец 10–11.12.2026: «нажал на операцию — видишь, что до этого есть, что подано и принято, что не принято»).
-     Число стоит у той операции, которая его сделала: «готово, ждёт следующую» — принято мастером; «+N сдано» — наряд подан, мастер ещё не принял.
+     Число стоит у той операции, которая его сделала; справа — кто на ней по плану сегодня и сколько штук (владелец 11.12: «что значит 37 после Гончара»): «готово, ждёт следующую» — принято мастером; «+N сдано» — наряд подан, мастер ещё не принял.
      (В справочнике это «лежит перед следующей» — avail/pend следующего шага.) */
   function chainHtml(t,h){
     if(!h||!h.ref||h.ref.level==='изделие'||h.ref.fin!=null) return '';
@@ -232,11 +232,11 @@
     var steps=all.filter(function(x){ return x.rank<r.rank; }).sort(function(a,b){ return a.rank-b.rank; }).slice(-6);
     if(!steps.length) return '';
     var rows=steps.map(function(x){
-      var who=[]; people().forEach(function(p){ p.tasks.forEach(function(y){ if(y.id!==t.id&&y.order===r.order&&lc(y.detail)===lc(r.detail)&&lc(y.op)===lc(x.op)) who.push(shortName(p.name)+(y.qty?' '+qtyS(y.qty):'')); }); });
+      var who=[]; people().forEach(function(p){ p.tasks.forEach(function(y){ if(y.id!==t.id&&y.order===r.order&&lc(y.detail)===lc(r.detail)&&lc(y.op)===lc(x.op)) who.push(shortName(p.name)+(y.qty?' — '+qtyS(y.qty)+' шт':'')); }); });
       var nx=at(x.rank+1)||{}, pend=nx.pend||0, ok=Math.max(0,(nx.avail||0)-pend);
       var v=(ok>0?'<b>'+qtyS(ok)+'</b>':'')+(pend>0?(ok>0?' ':'')+'<span class="pd" title="наряд подан, мастер ещё не принял">+'+qtyS(pend)+' не принято</span>':'')+(!ok&&!pend?'<span class="z">нет</span>':'');
       return '<tr><td>'+esc(x.op)+'</td><td class="n">'+v+'</td><td>'+esc(who.join(', '))+'</td></tr>'; }).join('');
-    return '<div class="cb-path"><table><thead><tr><th>Что сделано до «'+esc(r.op)+'» · '+esc(r.order)+'</th><th class="n">готово, ждёт дальше</th><th>сегодня на ней</th></tr></thead><tbody>'+rows+'</tbody></table></div>';
+    return '<div class="cb-path"><table><thead><tr><th>Что сделано до «'+esc(r.op)+'» · '+esc(r.order)+'</th><th class="n">готово, ждёт дальше</th><th title="кто стоит на этой операции на доске сегодня и сколько штук ему запланировано">в плане на сегодня</th></tr></thead><tbody>'+rows+'</tbody></table></div>';
   }
   function hintText(t,h){
     if(!h) return '';
