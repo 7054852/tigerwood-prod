@@ -222,20 +222,21 @@
     // у первой операции детали (упаковка фурнитуры, раскрой) перед ней ничего не «лежит»: ⚠ не ставим, сверх заказа — просто пометка
     return { ref:r, who:who, first:!r.prev, warn:!!r.prev&&t.qty>0&&t.qty>r.avail+prevQty+0.001, over:t.qty>r.left+0.001 };
   }
-  /* путь детали до этой операции (владелец 10.12.2026: «нажал на операцию — видишь, что до этого есть, что подано и принято, что не принято»):
-     по шагу — сколько лежит перед ним (принято; «сдано, ждёт проверки» — отдельно) и кто на нём сегодня */
+  /* путь детали до этой операции (владелец 10–11.12.2026: «нажал на операцию — видишь, что до этого есть, что подано и принято, что не принято»).
+     Число стоит у той операции, которая его сделала: «готово, ждёт следующую» — принято мастером; «+N сдано» — наряд подан, мастер ещё не принял.
+     (В справочнике это «лежит перед следующей» — avail/pend следующего шага.) */
   function chainHtml(t,h){
     if(!h||!h.ref||h.ref.level==='изделие'||h.ref.fin!=null) return '';
-    var r=h.ref, steps=(S.refs||[]).filter(function(x){ return x.order===r.order&&x.level!=='изделие'&&x.fin==null&&lc(x.detail)===lc(r.detail)&&x.rank<=r.rank; })
-      .sort(function(a,b){ return a.rank-b.rank; });
-    if(steps.length<2) return '';
-    steps=steps.slice(-6);
+    var r=h.ref, all=(S.refs||[]).filter(function(x){ return x.order===r.order&&x.level!=='изделие'&&x.fin==null&&lc(x.detail)===lc(r.detail); });
+    var at=function(k){ for(var i=0;i<all.length;i++) if(all[i].rank===k) return all[i]; return null; };
+    var steps=all.filter(function(x){ return x.rank<r.rank; }).sort(function(a,b){ return a.rank-b.rank; }).slice(-6);
+    if(!steps.length) return '';
     var rows=steps.map(function(x){
       var who=[]; people().forEach(function(p){ p.tasks.forEach(function(y){ if(y.id!==t.id&&y.order===r.order&&lc(y.detail)===lc(r.detail)&&lc(y.op)===lc(x.op)) who.push(shortName(p.name)+(y.qty?' '+qtyS(y.qty):'')); }); });
-      var ok=Math.max(0,(x.avail||0)-(x.pend||0)), me=x.rank===r.rank;
-      return '<tr'+(me?' class="me"':'')+'><td>'+esc(x.op)+'</td><td class="n">'+(x.rank===0?'<i>первая</i>':(ok>0?qtyS(ok):(x.pend>0?'':'·')))
-        +(x.pend>0?' <span class="pd" title="сдано нарядом на предыдущей операции, мастер ещё не принял">+'+qtyS(x.pend)+' сдано</span>':'')+'</td><td>'+esc(who.join(', '))+'</td></tr>'; }).join('');
-    return '<div class="cb-path"><table><thead><tr><th>Путь детали · '+esc(r.order)+'</th><th class="n">лежит перед</th><th>сегодня</th></tr></thead><tbody>'+rows+'</tbody></table></div>';
+      var nx=at(x.rank+1)||{}, pend=nx.pend||0, ok=Math.max(0,(nx.avail||0)-pend);
+      var v=(ok>0?'<b>'+qtyS(ok)+'</b>':'')+(pend>0?(ok>0?' ':'')+'<span class="pd" title="наряд подан, мастер ещё не принял">+'+qtyS(pend)+' не принято</span>':'')+(!ok&&!pend?'<span class="z">нет</span>':'');
+      return '<tr><td>'+esc(x.op)+'</td><td class="n">'+v+'</td><td>'+esc(who.join(', '))+'</td></tr>'; }).join('');
+    return '<div class="cb-path"><table><thead><tr><th>Что сделано до «'+esc(r.op)+'» · '+esc(r.order)+'</th><th class="n">готово, ждёт дальше</th><th>сегодня на ней</th></tr></thead><tbody>'+rows+'</tbody></table></div>';
   }
   function hintText(t,h){
     if(!h) return '';
