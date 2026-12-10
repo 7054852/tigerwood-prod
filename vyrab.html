@@ -72,6 +72,11 @@
     border:1px solid var(--line); border-radius:var(--r-ctl); background:var(--card); color:var(--fg); font:var(--t-body); cursor:pointer; }
   label.oprow input{ width:22px; height:22px; flex:none; margin:0; }
   label.oprow.on{ border-color:var(--accent); background:var(--accent-bg); }
+  /* станок — отметка у операции (10.12.2026): переключатель под отмеченной строкой */
+  .opm{ display:flex; align-items:center; gap:var(--s-2); flex-wrap:wrap; margin:calc(-1*var(--s-1)) 0 var(--s-2); padding:0 var(--s-3); }
+  .opm .seg{ display:flex; flex:1 1 220px; }
+  .opm .seg button{ flex:1; }
+  button.mflip{ width:auto; margin:0 0 0 var(--s-1); min-height:0; padding:0 var(--s-2); font:var(--t-small); vertical-align:baseline; }
   label.oprow .r{ margin-left:auto; color:var(--muted); font:var(--t-small); white-space:nowrap; }
   /* коэффициент строки в проверке — поле прямо в строке, сохраняется вместе с нарядом */
   input.kin{ width:64px; display:inline-block; min-height:var(--h-sm); padding:0 var(--s-1); text-align:right; margin-left:var(--s-1); }
@@ -482,6 +487,7 @@ function payNote(l){
   if(l&&l.kind==='подряд') return 'подряд — платим подрядчику по акту, не зарплатой';
   if(l&&l.kind==='лист') return 'оплачено деталями';
   if(l&&l.redo==='свой брак') return 'свой брак — без оплаты';
+  if(l&&l.machine) return 'на станке — оплата по времени, минутами';
   // деталь оплачивается листом, а листа в наряде нет — это ошибка ввода, а не «так и задумано»
   if(l&&!l.sheet) return 'оплата за лист — листа в наряде нет';
   return 'оплачено листом';
@@ -657,7 +663,7 @@ function subDel(id){
   });
 }
 function payFixBtn(master,l,rid,ic){
-  if(!master || !l || l.paid!==false || l.kind==='лист' || !l.detail || l.redo) return '';
+  if(!master || !l || l.paid!==false || l.kind==='лист' || !l.detail || l.redo || l.machine) return '';
   return ' <button class="sm sec" onclick="payByDetail(\''+attr(l.detail)+'\',\''+attr(l.op)+'\',\''+esc(rid)+'\')"'
     +' title="'+(ic?'платить за деталь: ':'')+'эту деталь распускают вручную, а не на ЧПУ — платить по расценке детали">💸'+(ic?'':' платить за деталь')+'</button>';
 }
@@ -793,7 +799,7 @@ function onBatchChange(){
   var bid=document.getElementById('batch').value;
   var note=document.getElementById('freenote');
   if(bid===FREE){                       // вне заказа — весь каталог деталей/операций (расценки те же)
-    COMP=DATA.comp||{}; PROD=DATA.prod||{}; EQUIPS=DATA.equipments||[]; REWK=DATA.rework||{};
+    COMP=DATA.comp||{}; PROD=DATA.prod||{}; EQUIPS=DATA.equipments||[]; REWK=DATA.rework||{}; ENDS={known:true,ends:{}};
     if(note) note.innerHTML='<div class="note info"><div>'
       +'🧰 <b>Работа вне заказа</b><div style="margin-top:var(--s-1)">Задел на будущее, переделка, помощь другому участку. '
       +'Оплата — по обычным расценкам, войдёт в вашу зарплату. На выполнение заказов такая работа не влияет.</div></div></div>';
@@ -803,9 +809,13 @@ function onBatchChange(){
   if(!bid){ COMP={}; PROD={}; EQUIPS=[]; REWK={}; refillEquip(); return; }
   document.getElementById('equip').innerHTML=opt('','загрузка…');
   api({vapi:'ordercomp',batch:bid}).then(function(r){
-    COMP=(r&&r.byEquip)||{}; PROD=(r&&r.byProduct)||{}; EQUIPS=(r&&r.equipments)||[]; REWK=(r&&r.rework)||{};
+    COMP=(r&&r.byEquip)||{}; PROD=(r&&r.byProduct)||{}; EQUIPS=(r&&r.equipments)||[]; REWK=(r&&r.rework)||{}; ENDS=(r&&r.mach)||{known:false,ends:{}};
     refillEquip();
   }).catch(function(){ COMP={}; PROD={}; EQUIPS=[]; REWK={}; refillEquip(); });
+}
+function loadEnds(){
+  var bid=document.getElementById('batch').value; if(!bid||bid===FREE) return;
+  api({vapi:'machavail',batch:bid}).then(function(r){ if(r&&r.ok&&document.getElementById('batch').value===bid){ ENDS={known:!!r.known,ends:r.ends||{}}; endsVis(); } }).catch(function(){});
 }
 function refillEquip(){
   document.getElementById('equip').innerHTML=EQUIPS.map(function(e){return opt(e);}).join('')
@@ -882,19 +892,73 @@ function fillOps(){
   fillVars();
   var box=document.getElementById('ops'); if(!box) return;
   var all=opsAll(), st=curSite();
+  MACH={};
   // переделка и упаковка — всегда: их делает тот, кто нашёл брак / упаковывает, участок у них свой
   OPS=all.filter(function(o){ return !st || isProdMode() || o.area || !o.site || o.site===st; });
-  var hidden=all.length-OPS.length;
+  var hidden=all.length-OPS.length, anyAuto=false;
   box.innerHTML=OPS.length
-    ? OPS.map(function(o,i){ return '<label class="oprow"><input type="checkbox" data-i="'+i+'" onchange="opTgl(this)"><span>'+(o.area?'🔁 ':'')+esc(o.label||o.op)+'</span><span class="r">'+esc(opLbl(o))+'</span></label>'; }).join('')
+    ? OPS.map(function(o,i){
+        var auto=isAuto(o); if(auto) anyAuto=true;
+        return '<label class="oprow" id="orow-'+i+'"'+(auto&&!endsShow(o)?' style="display:none"':'')+'><input type="checkbox" data-i="'+i+'" onchange="opTgl(this)"><span>'+(o.area?'🔁 ':'')+esc(o.label||o.op)+'</span><span class="r" id="or-'+i+'">'+esc(opLbl(o))+'</span></label>'
+          +(canMach(o)?('<div class="opm" id="om-'+i+'" style="display:none"><div class="seg">'
+            +'<button type="button" id="omh-'+i+'" onclick="machSet('+i+',0)">✋ руками</button><button type="button" id="omm-'+i+'" onclick="machSet('+i+',1)">⚙ на станке</button></div></div>'):''); }).join('')
+      +(anyAuto?'<div class="muted" id="endshint" style="font:var(--t-small)"></div>':'')
       +(hidden?'<div class="muted" style="font:var(--t-small)">ещё '+hidden+' оп. на других участках — выберите «все участки»</div>':'')
     : '<div class="muted">'+(all.length?('У этой детали нет операций участка «'+esc(st)+'» — выберите «все участки».'):(isProdMode()?'Нет операций упаковки.':'Нет операций.'))+'</div>';
-  calc();
+  endsVis(); calc();
 }
-function opTgl(cb){ cb.parentNode.className='oprow'+(cb.checked?' on':''); calc(); }
+// ── СТАНОК — ОТМЕТКА У ОПЕРАЦИИ (владелец 10.12.2026) ──
+// Операция одна («Шлифовка финиш», перетирки): руками — сдельно, на станке — штуки двигают заказ, деньги — минуты × ставка часа.
+// «Перетирка торцов …» после ручной перетирки уже засчитана вместе с ней — в списке её нет; отдельно сдаётся только после станка.
+var MACH={}, ENDS={known:false,ends:{}};
+function canMach(o){ return !!o && !o.area && !!o.mach; }
+function isAuto(o){ return !!o && !o.area && !!o.auto; }
+function machOn(o){ return canMach(o) && (MACH[o.op]===undefined ? !!o.machDef : !!MACH[o.op]); }
+function machSet(i,on){
+  var o=OPS[i]; if(!canMach(o)) return;
+  MACH[o.op]=!!on; machDraw(i); endsVis(); calc();
+}
+function machDraw(i){
+  var o=OPS[i], on=machOn(o), h=document.getElementById('omh-'+i), m=document.getElementById('omm-'+i), r=document.getElementById('or-'+i);
+  if(h) h.className=on?'':'on'; if(m) m.className=on?'on':'';
+  if(r) r.textContent=opLbl(o);
+}
+function opChecked(i){ var cs=document.querySelectorAll('#ops input[type=checkbox]'), k; for(k=0;k<cs.length;k++) if(Number(cs[k].getAttribute('data-i'))===i) return cs[k].checked; return false; }
+// сколько лежит после станка перед «Перетиркой торцов …» по выбранному заказу
+function endsN(o){ return Number((ENDS.ends||{})[String(document.getElementById('detail').value+'|'+o.op).toLowerCase()])||0; }
+// перетирка, которая стоит перед этими торцами (ближайшая выше по списку операция «можно на станке»)
+function endsPrev(o){ var all=opsAll(), i, k=-1; for(i=0;i<all.length;i++) if(all[i].op===o.op&&!all[i].area) k=i; for(i=k-1;i>=0;i--) if(canMach(all[i])) return all[i]; return null; }
+function endsShow(o){
+  if(isFree()) return false;
+  // заказ не на новом учёте — проверить нечем, показываем как раньше
+  if(!ENDS.known) return true;
+  if(endsN(o)>0) return true;
+  var p=endsPrev(o); if(!p) return false;
+  // перетирку на станке сдают этим же нарядом: отмечена сейчас или уже добавлена
+  var i=OPS.indexOf(p); if(i>=0&&opChecked(i)&&machOn(p)) return true;
+  var b=document.getElementById('batch').value, d=document.getElementById('detail').value;
+  return CART.some(function(x){ return x.machine&&x.op===p.op&&x.detail===d&&(x.batch||'')===b; });
+}
+function endsVis(){
+  var i, o, row, cb, shown=0, hid=0;
+  for(i=0;i<OPS.length;i++){
+    o=OPS[i]; if(!isAuto(o)) continue;
+    row=document.getElementById('orow-'+i); if(!row) continue;
+    if(endsShow(o)){ row.style.display=''; shown++; var r=document.getElementById('or-'+i), n=endsN(o); if(r) r.textContent=opLbl(o)+(n>0?(' · после станка лежит '+n):''); }
+    else { row.style.display='none'; hid++; cb=row.getElementsByTagName('input')[0]; if(cb&&cb.checked){ cb.checked=false; row.className='oprow'; } }
+  }
+  var h=document.getElementById('endshint');
+  if(h) h.textContent=hid?(isFree()?'«Перетирка торцов» сдаётся только в заказ.':'«Перетирка торцов» уже входит в перетирку руками. Отдельно её сдают после станка — тогда она появится в списке.'):'';
+}
+function opTgl(cb){
+  cb.parentNode.className='oprow'+(cb.checked?' on':'');
+  var i=Number(cb.getAttribute('data-i')), m=document.getElementById('om-'+i);
+  if(m){ m.style.display=cb.checked?'':'none'; machDraw(i); }
+  endsVis(); calc();
+}
 // станок (08.12.2026): операция с оплатой «по времени» — штуки двигают заказ, деньги — минуты × ставка часа
 function payOf(o){ return String((o&&o.pay)||'').toLowerCase(); }
-function isTime(o){ return !!o && !o.area && payOf(o)==='по времени'; }
+function isTime(o){ return !!o && !o.area && (payOf(o)==='по времени' || machOn(o)); }
 function isNone(o){ return !!o && !o.area && payOf(o)==='без оплаты'; }
 // «Приёмка покраски» (08.12.2026): принято N, вернул на шлифовку X и маляру Y; приёмщик на окладе
 function isPA(o){ return !!o && !o.area && /^при[её]мка покраски$/i.test(String(o.op||'').trim()); }
@@ -1002,7 +1066,7 @@ function addToCart(){
     var pd=opPaid(o);
     var it={equip:equip,detail:detail,op:o.op,qty:qty,rate:o.rate,paid:pd,sum:pd?(Math.round(qty*o.rate*100)/100):0,batch:batch,batchName:batchName};
     if(o.fin){ it.fin=o.fin; it.label=detail+' ('+(o.finName||o.fin)+')'; }
-    if(isTime(o)){ it.timeOp=1; it.minutes=mins; it.paid=true; it.sum=Math.round(mins*hr/60*100)/100; }
+    if(isTime(o)){ it.timeOp=1; it.minutes=mins; it.paid=true; it.sum=Math.round(mins*hr/60*100)/100; if(canMach(o)) it.machine=1; }
     if(isPA(o)||isNone(o)){ it.none=1; it.paid=true; it.sum=0; }
     if(isPA(o)){ it.rws=rws; it.rwp=rwp; }
     CART.push(it);
@@ -1024,13 +1088,13 @@ function addDev(){
   document.getElementById('devh').value=''; document.getElementById('devnote').value=''; document.getElementById('devon').checked=false; devTgl();
   wmsg(''); renderCart(); saveDraft();
 }
-function rmCart(i){ CART.splice(i,1); renderCart(); saveDraft(); drawMyShifts(); }
+function rmCart(i){ CART.splice(i,1); renderCart(); saveDraft(); drawMyShifts(); endsVis(); }
 function renderCart(){
   var c=document.getElementById('cart');
   if(!CART.length){ c.innerHTML=''; renderTotals(); return; }
   c.innerHTML='<div class="card"><div class="row"><b>Операции: '+CART.length+'</b><span class="muted">'+esc(shLbl(SHIFT))+'</span></div>'
     +CART.map(function(x,i){ if(x.dev) return '<div class="row" style="border-top:1px solid var(--line);padding-top:var(--s-1)"><span>'+esc(x.label)+' · '+devMin(x.minutes)+' → '+x.sum+' р. <span class="muted" style="font:var(--t-tiny)">без надбавок</span></span><button class="sm sec" onclick="rmCart('+i+')">✕</button></div>';
-      return '<div class="row" style="border-top:1px solid var(--line);padding-top:var(--s-1)"><span>'+esc(x.label||x.detail)+' · '+esc(x.op)+' · '+x.qty+' шт'+(x.timeOp?(' · '+devMin(x.minutes||0)):'')+((x.rws||x.rwp)?(' · вернул: шлифовка '+(x.rws||0)+', маляру '+(x.rwp||0)):'')+(x.none?' · оклад':'')+' → '+(x.paid===false?'<span class="muted">0 р. · оплата за лист — подайте во вкладке «🪚 Раскрой» вместе с листом</span>':(x.sum+' р.'))
+      return '<div class="row" style="border-top:1px solid var(--line);padding-top:var(--s-1)"><span>'+esc(x.label||x.detail)+' · '+esc(x.op)+' · '+x.qty+' шт'+(x.timeOp?(' · ⚙ на станке '+devMin(x.minutes||0)):'')+((x.rws||x.rwp)?(' · вернул: шлифовка '+(x.rws||0)+', маляру '+(x.rwp||0)):'')+(x.none?' · оклад':'')+' → '+(x.paid===false?'<span class="muted">0 р. · оплата за лист — подайте во вкладке «🪚 Раскрой» вместе с листом</span>':(x.sum+' р.'))
       +' <span class="muted" style="font:var(--t-tiny)">'+esc(x.batchName||'')+'</span></span><button class="sm sec" onclick="rmCart('+i+')">✕</button></div>'; }).join('')
     +'</div>';
   renderTotals();
@@ -1165,7 +1229,7 @@ function sendWork(){
   var worker=curWorker();
   if(!worker){ wmsg('<span class="err">Не выбран рабочий</span>'); return; }
   var items=CART.map(function(x){ return x.dev?{dev:1,minutes:x.minutes,note:x.note||''}
-    :{equip:x.equip,detail:x.detail,op:x.op,qty:x.qty,batch:x.batch||'',level:x.level||'',model:x.model||'',fin:x.fin||'',rw:x.rw||0,minutes:x.timeOp?x.minutes:'',rws:x.rws||0,rwp:x.rwp||0}; });
+    :{equip:x.equip,detail:x.detail,op:x.op,qty:x.qty,batch:x.batch||'',level:x.level||'',model:x.model||'',fin:x.fin||'',rw:x.rw||0,minutes:x.timeOp?x.minutes:'',machine:x.machine?1:'',rws:x.rws||0,rwp:x.rwp||0}; });
   var work=items.filter(function(x){ return !x.dev; });   // часы разработки всегда вне заказа — вопрос «точно без заказа?» не про них
   // ⚠ Наряд, целиком ушедший «вне заказа», не двигает выполнение заказа — и это заметили
   // только на проверке, через полдня. Спрашиваем прямо перед отправкой.
@@ -1217,7 +1281,7 @@ function sendWork(){
       var w=(r.warnings&&r.warnings.length)?('<br><span class="muted">'+r.warnings.map(esc).join('<br>')+'</span>'):'';
       wmsg('<span class="ok">✅ '+(r.added?'Добавлено в наряд: ':'Наряд отправлен: ')+parts.join(' + ')+' на <b>'+r.sum+' руб.</b> (на проверке)</span>'+w);
       CART=[]; ADDTO=''; ADDINFO=''; clearDraft(); cutReset();
-      renderAddBanner(); renderCart(); loadMySummary(); loadCutLog(); MYSIG=''; loadMyShifts();
+      renderAddBanner(); renderCart(); loadMySummary(); loadCutLog(); MYSIG=''; loadMyShifts(); loadEnds();
       try{ loadPending(); }catch(e){}
     }
     else wmsg('<span class="err">⚠️ '+esc((r&&r.error)||'ошибка')+'</span>');
@@ -1515,7 +1579,7 @@ function renderPending0(r){
       var rows=rp.lines.map(function(l){
         var koef=kOf(l.koef), x=jCells(l), unpaid=l.paid===false;
         // деталь оплачивается листом, а листа в наряде нет — ошибка ввода, говорим о ней строкой; обычное «оплачено листом» — подсказкой у нуля
-        var noSheet=unpaid&&l.kind!=='подряд'&&l.kind!=='лист'&&l.redo!=='свой брак'&&!l.sheet;
+        var noSheet=unpaid&&l.kind!=='подряд'&&l.kind!=='лист'&&l.redo!=='свой брак'&&!l.sheet&&!l.machine;
         var money=unpaid?'<span title="без оплаты: '+esc(payNote(l))+'">'+jMoney(0)+'</span>'
           :(((!master&&koef!==1)?'<small title="коэффициент мастера к сумме">×'+String(koef).replace('.',',')+'</small> ':'')+jMoney(l.sum));
         var acts='', note=[];
@@ -1546,7 +1610,7 @@ function renderPending0(r){
         return '<div class="'+mcls+'">'
           +(x.wide?'<span class="jd wide">'+x.wide+'</span>':'<span class="jd">'+kindBadge(l)+x.det+dupb+'</span>')
           +'<span class="jq">'+x.qty+'</span><span class="js'+(unpaid?' off':'')+'">'+money+'</span><span class="ja">'+acts+'</span>'
-          +'<span class="jx"><span class="jp">'+(x.wide?'':esc(l.op))+'</span><span class="jo'+sameO+'">'+(l.kind==='премия'?'':ord)+'</span><span class="jm'+sameP+'">'+(x.wide?'':esc(x.prod))+'</span></span>'
+          +'<span class="jx"><span class="jp">'+(x.wide?'':esc(l.op)+((master&&l.canMachine)?machBtn(l):machTag(l)))+'</span><span class="jo'+sameO+'">'+(l.kind==='премия'?'':ord)+'</span><span class="jm'+sameP+'">'+(x.wide?'':esc(x.prod))+'</span></span>'
           +(note.length?'<span class="jn">'+note.join(' ')+'</span>':'')
           +'<div class="jle" id="le-'+esc(l.id)+'"></div></div>';
       }).join('');
@@ -1554,7 +1618,7 @@ function renderPending0(r){
       if(bd.premium>0) ex.push('премия за наряд +'+jMoney(bd.premium));
       if(bd.night>0) ex.push('ночная +'+jMoney(bd.night));
       if(bd.bonus>0) ex.push('премия мастера +'+jMoney(bd.bonus));
-      if(bd.time>0) ex.push('разработка +'+jMoney(bd.time));
+      if(bd.time>0) ex.push('по времени +'+jMoney(bd.time));
       if(!master && rp.shift && rp.shift!=='день') notes.push(shLbl(rp.shift));
       if(ex.length) notes.push('к оплате по наряду <b>'+jMoney(totOf(rp))+' р.</b>: сдельно '+jMoney(bd.base||0)+' · '+ex.join(' · '));
       if(notes.length) rows+='<div class="'+mcls+' jnr"><span class="jn">'+notes.join(' · ')+'</span></div>';
@@ -1937,7 +2001,7 @@ function renderJournal0(){
         var st=it.status==='ждёт ОТК'?' <span class="pill warn" title="принято мастером, ждёт приёмку ОТК — сумма в итог пока не входит">🔎 ждёт ОТК</span>':'';
         // почему строка без оплаты, говорит плашка у детали («с листа», «свой брак», «подряд») и подсказка у нуля;
         // отдельной строкой — только ошибка ввода: деталь оплачивается листом, а листа в наряде нет
-        var unpaid=it.paid===false&&it.status!=='ждёт ОТК', noSheet=unpaid&&it.kind!=='подряд'&&it.kind!=='лист'&&it.redo!=='свой брак'&&!it.sheet;
+        var unpaid=it.paid===false&&it.status!=='ждёт ОТК', noSheet=unpaid&&it.kind!=='подряд'&&it.kind!=='лист'&&it.redo!=='свой брак'&&!it.sheet&&!it.machine;
         if(unpaid) money='<span title="без оплаты: '+esc(payNote(it))+'">'+money+'</span>';
         // след приёмки: кто принял и сколько вернул — видно и рабочему, и мастеру; у неоплаченной строки — причина
         var note=(it.qcBy?('🔎 принял '+esc(it.qcBy)+(it.qcAt?(' · '+esc(it.qcAt)):'')+(it.qcBad>0?(' · <span class="err">на переделку '+it.qcBad+' шт</span>'):'')):'')
@@ -1947,7 +2011,7 @@ function renderJournal0(){
           +(showW?'<span class="jwk">'+(first?esc(g.worker):'')+'</span>':'')
           +(wide?'<span class="jd wide">'+wide+'</span>':'<span class="jd">'+kindBadge(it)+det+'</span>')
           +'<span class="jq">'+qty+'</span><span class="js'+(off?' off':'')+'">'+money+'</span><span class="ja">'+(first?gear:'')+'</span>'
-          +'<span class="jx"><span class="jp">'+(wide?'':esc(it.op)+st)+'</span><span class="jo'+sameO+'">'+ord+'</span><span class="jm'+sameP+'">'+(wide?'':esc(prod))+'</span><span class="jt">'+(first?esc(c.tm):'')+'</span></span>'
+          +'<span class="jx"><span class="jp">'+(wide?'':esc(it.op)+machTag(it)+st)+'</span><span class="jo'+sameO+'">'+ord+'</span><span class="jm'+sameP+'">'+(wide?'':esc(prod))+'</span><span class="jt">'+(first?esc(c.tm):'')+'</span></span>'
           +(note?'<span class="jn">'+note+'</span>':'')+'</div>';
       }).join('');
       var notes=[];
@@ -2852,6 +2916,15 @@ function lineName(it){ var d=String(it.detail||''), m=String(it.model||'').trim(
   return (m && prod && d.indexOf(m)<0) ? p[0]+' — '+m : d; }
 function devIco(it){ return it.note==='станок' ? (esc(it.op)+' · ') : '🧪 '; }
 function lineTxt(it){ return isDev(it) ? (devIco(it)+esc(it.detail)+(it.note&&it.note!=='станок'?(' — '+esc(it.note)):'')+' · '+devMin(Number(it.qty)||0)) : (esc(lineName(it))+' · '+esc(it.op)+' · '+it.qty+' шт'); }
+// станок — отметка строки (10.12.2026): штуки двигают заказ, деньги — минуты соседней строкой
+function machTag(it){ return (it&&it.machine)?' <span class="pill mute" title="сделано на станке: штуки двигают заказ, оплата — по времени, минутами">⚙ станок</span>':''; }
+// в «Проверке» отметка — кнопка: показывает, как записано, нажатие меняет
+function machBtn(l){ return ' <button class="sm sec mflip" onclick="machFlip(\''+esc(l.id)+'\','+(l.machine?0:1)+')" title="'+(l.machine?'записано «на станке»: оплата по времени. Нажмите, если делали руками':'записано «руками»: сдельно. Нажмите, если делали на станке')+'">'+(l.machine?'⚙ на станке':'✋ руками')+'</button>'; }
+// проверяющий меняет отметку: на станке → нужны минуты; руками → минуты этой работы снимаются, строка оплачивается сдельно
+function machFlip(id,on){
+  if(!on){ act({vapi:'setmachine',id:id,machine:0}, null, function(r){ loadPending(); if(r&&r.warn) alert(r.warn); }); return; }
+  askNum('Минут на станке (0 — время записал напарник):', '', function(m){ act({vapi:'setmachine',id:id,machine:1,minutes:Math.round(m)}, null); }, 1);
+}
 function kindBadge(it){
   if(!it||isDev(it)) return '';
   if(it.kind==='подряд') return '<span class="pill warn" title="работу выполнил подрядчик: в зарплату не идёт, платим по акту">🤝 подряд</span> ';
@@ -2862,6 +2935,8 @@ function kindBadge(it){
     :'<span class="pill info" title="раскрой листа на ЧПУ — оплата за лист">📐 лист</span> ')+cut;
   if(it.cutTool==='saw') return '<span class="pill info" title="пила: оплата за годные детали">🔪 пила</span> '+cut;
   if(it.redo==='свой брак') return '<span class="pill mute" title="переделка своего брака — без оплаты">🔁 свой брак</span> '+cut;   // не «с листа» (31.10.2026)
+  // на станке — не «с листа»: причина нуля названа отметкой у операции
+  if(it.machine) return cut;
   if(it.paid===false) return '<span class="pill info" title="деталь вышла с листа: ЗП уже начислена за лист">🪚 с листа</span> '+cut;
   return cut;
 }
@@ -2925,8 +3000,9 @@ function drawMyShifts(){
       var c=taskInCart(t), left=(t.factQty>0)?Math.max(0,t.qty-t.factQty):t.qty;
       var done=(t.factQty>0)?('<span class="ok" style="font:var(--t-small)">сдано '+t.factQty+'</span>'):'';
       return '<div class="row" style="align-items:center;gap:var(--s-2)"><span style="flex:1;min-width:150px">'
-        +tm+esc(t.op)+(t.detail?(' · <b>'+esc(t.detail)+'</b>'):'')+' — '+t.qty+' шт'+(t.title?('<br><i class="muted">✎ '+esc(t.title)+'</i>'):'')+'</span>'
+        +tm+esc(t.op)+(t.mach?' <span class="pill mute">⚙ на станке</span>':'')+(t.detail?(' · <b>'+esc(t.detail)+'</b>'):'')+' — '+t.qty+' шт'+(t.title?('<br><i class="muted">✎ '+esc(t.title)+'</i>'):'')+'</span>'
         +'<span class="tk">'+done+'<input class="kin" id="tq-'+j+'" type="number" inputmode="decimal" min="0" step="any" value="'+(c?c.qty:(left||''))+'" title="сколько сделано" aria-label="сколько сделано, шт">'
+        +(t.mach?('<input class="kin" id="tm-'+j+'" type="number" inputmode="numeric" min="0" max="1440" step="1" value="'+(c?(c.minutes||0):(t.dur||''))+'" title="минут на станке" aria-label="минут на станке"><small class="muted">мин</small>'):'')
         +'<button class="sm'+(c?'':' sec')+'" onclick="takeTask('+j+')">'+(c?'✓ в наряде':'＋ в наряд')+'</button></span></div>';
     }).join('');
     task='<div class="card" style="margin-bottom:var(--s-3);background:var(--accent-bg);border-color:transparent">'
@@ -2950,9 +3026,14 @@ function takeTask(j,quiet){
   if(t.order&&bsel) for(k=0;k<bsel.options.length;k++) if(bsel.options[k].value===t.order) bn=bsel.options[k].text;
   var rate=Number(t.rate)||0, it={equip:eq, detail:t.detail, op:t.op, qty:q, rate:rate, sum:Math.round(q*rate*100)/100,
              batch:t.order||'', batchName:t.order?bn:'🧰 вне заказа', fromTask:1, task:t.id||''};
+  if(t.mach){
+    var mi=document.getElementById('tm-'+j), mn=mi?Math.round(Number(String(mi.value).replace(',','.'))):NaN;
+    if(!(mn>=0&&mn<=1440)){ if(!quiet) wmsg('<span class="err">Укажите минуты на станке (0 — если время записал напарник)</span>'); return; }
+    it.machine=1; it.timeOp=1; it.minutes=mn; it.paid=true; it.sum=Math.round(mn*(Number(DATA.devHourRate)||0)/60*100)/100;
+  }
   // повторное нажатие меняет количество, а не добавляет вторую строку
   var c=taskInCart(t);
-  if(c){ c.qty=q; c.sum=it.sum; } else CART.push(it);
+  if(c){ c.qty=q; c.sum=it.sum; if(t.mach) c.minutes=it.minutes; } else CART.push(it);
   renderCart(); saveDraft(); drawMyShifts();
   wmsg('<span class="ok">'+(c?'В наряде исправлено: ':'Добавлено в наряд: ')+esc(t.op)+' · '+q+' шт</span>');
   if(!eq) wmsg('<span class="err">Проверьте изделие у строки — в задании оно не указано</span>');

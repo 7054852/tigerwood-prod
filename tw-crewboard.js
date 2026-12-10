@@ -260,6 +260,8 @@
   /* ── отрисовка ── */
   // цвет участка — класс палитры темы по порядку участков: в справочнике операций у раскроя и механики цвет один, блоки сливались бы
   function colorOf(g){ var s=(S.d&&S.d.sites)||[]; for(var i=0;i<s.length;i++) if(s[i].name===g) return g==='Прочее'?'':' cb-c'+(i%7); return ''; }
+  // переключатель «руками / на станке» (состояние — S.dlg.mach, рисует S.dlg.machDraw)
+  function machSeg(id){ return '<span class="tabs seg cb-mseg" id="'+id+'"><button type="button" data-m="0">✋ руками</button><button type="button" data-m="1">⚙ на станке</button></span>'; }
   function blkHtml(t,sc){
     var free=!t.op, h=hintOf(t), col=free?'':colorOf(t.group);
     var l=(t.start-sc.from)/sc.span*100, w=t.dur/sc.span*100;
@@ -279,7 +281,7 @@
       +(pct?'<i class="cb-fill'+(st.chk?' chk':'')+'" style="width:'+(pct>=100?'100%':'min('+pct+'%, calc(100% - 9px))')+'"></i>':'')
       +(st.chk&&st.okPct>0?'<i class="cb-fill" style="width:'+st.okPct+'%"></i>':'')
       +(free?('<span class="cb-t cb-t2">'+g+esc(t.title)+(t.rub>0||t.sum>0?' <i class="cb-rub">'+qtyS(t.rub>0?t.rub:t.sum)+' р.</i>':'')+'</span>')
-        :('<span class="cb-t">'+(t.unplanned?'<i class="cb-xpi" title="сдано нарядом, в плане не было">вне плана</i>':'')+'<b>'+g+(S.pr&&S.prCh[t.id]?'<i class="cb-ch k'+S.prCh[t.id].k+'">'+S.prCh[t.id].tag+'</i>':'')+(so!==t.op?'<span class="cb-of">'+esc(t.op)+'</span><span class="cb-os">'+esc(so)+'</span>':esc(t.op))+'</b>'+((t.model||t.detail)?'<i class="cb-sep"> · </i><span class="cb-d">'+esc(t.model||t.detail)+'</span>':'')+'</span>'
+        :('<span class="cb-t">'+(t.unplanned?'<i class="cb-xpi" title="сдано нарядом, в плане не было">вне плана</i>':'')+'<b>'+g+(S.pr&&S.prCh[t.id]?'<i class="cb-ch k'+S.prCh[t.id].k+'">'+S.prCh[t.id].tag+'</i>':'')+(so!==t.op?'<span class="cb-of">'+esc(t.op)+'</span><span class="cb-os">'+esc(so)+'</span>':esc(t.op))+(t.machine&&t.canMachine?' <i class="cb-mch" title="на станке: оплата по времени">⚙</i>':'')+'</b>'+((t.model||t.detail)?'<i class="cb-sep"> · </i><span class="cb-d">'+esc(t.model||t.detail)+'</span>':'')+'</span>'
           // значок примечания — сразу после партии (владелец 22.11.2026: в правом углу блока его плохо видно); строка сжимается, значок — нет
           +'<span class="cb-s"><span class="cb-sx">'+s2+'</span>'+(t.title?'<i class="cb-nb" title="есть примечание">✎</i>':'')+'</span>'
           +(t.title?'<span class="cb-note"><i>✎</i>'+esc(t.title)+'</span>':'')))
@@ -1006,7 +1008,10 @@
     var q=qty!=null?qty:num($('cbQty').value); if(!(q>0)){ dlgErr('Укажите количество'); return; }
     var note=$('cbNote')?line($('cbNote').value):'';
     if(!note&&r.fin) note='отделка: '+r.fin;   // переделка: какую отделку переделывать — видно на блоке и уходит рабочему
-    create(d.name,{ op:r.op, detail:r.detail, order:r.order, eq:r.eq, model:r.model, rate:r.rate, qty:q, start:d.start, title:note });
+    var np={ op:r.op, detail:r.detail, order:r.order, eq:r.eq, model:r.model, rate:r.rate, qty:q, start:d.start, title:note };
+    // станок — отметка работы (владелец 10.12.2026): по умолчанию — как эту деталь делали в прошлый раз; меняется в карточке блока
+    if(r.canMachine) np.machine=r.mach?1:0;
+    create(d.name,np);
   }
   function addText(){ var d=S.dlg, v=$('cbQ').value.trim(); if(!v){ dlgErr('Напишите, что делать, или выберите работу'); return; } create(d.name,{ title:v, start:d.start }); }
   // «когда» (без времени): after/now — сервер ставит по минскому времени; now прерывает текущую: сначала сделанное по ней — в наряд
@@ -1201,12 +1206,17 @@
     // а на телефоне — у любой работы текущего и прошлых дней, в окне только факт (число и одна кнопка); правка задания свёрнута за «Изменить задание»
     var simple=!free&&!!(S.d&&S.d.can)&&S.d.date<=S.d.today&&(acc||narrow());
     var canDone=!!(S.d&&S.d.can)&&S.d.date<=S.d.today, tot=free?0:(nk||(acc?t.done:Math.max(t.qty||0,t.done||0))), doneLbl=acc?'✓ Принять':((!free&&t.done>0)?'✓ Записать':'✓ Выполнено'), doneHtml='';
-    // доп. поля отметки: как резали (раскрой), минуты станка, возвраты приёмки покраски — одни и те же в обычной отметке и в приёмке
+    // станок — отметка работы (владелец 10.12.2026): операция одна, «руками / на станке» видно и меняется при планировании, отметке и приёмке
+    var canM=!free&&!!t.canMachine;
+    // доп. поля отметки: как резали (раскрой), руками или на станке, возвраты приёмки покраски — одни и те же в обычной отметке и в приёмке
     var xF=''
           +(t.cut?'<div class="cb-cut wide"><label for="cbMat">Как резали</label><select id="cbMat"></select>'
             +'<span id="cbShW" hidden><label for="cbSh">Листов</label><input id="cbSh" inputmode="decimal" autocomplete="off"></span><div class="cb-hint" id="cbCutTip"></div></div>':'')
           // станок (08.12.2026): оплата по времени — минуты (по умолчанию длина блока; уже записанные не повторять); приёмка покраски — возвраты
-          +(t.pay==='по времени'?'<div class="cb-cut wide"><label for="cbMin">Минут на станке</label><input id="cbMin" inputmode="numeric" autocomplete="off" value="'+(t.done>0?'0':String(t.dur||''))+'">'
+          +(canM?'<div class="cb-cut wide"><label>'+(t.done>0||t.chk>0?'Как делали':'Как делаем')+'</label>'+machSeg('cbMach')
+            +'<span id="cbMinW" hidden><label for="cbMin">Минут на станке</label><input id="cbMin" inputmode="numeric" autocomplete="off" value="'+(t.machine&&t.done>0?'0':String(t.dur||''))+'"></span>'
+            +'<div class="cb-hint" id="cbMachTip"></div></div>'
+           :t.pay==='по времени'?'<div class="cb-cut wide"><label for="cbMin">Минут на станке</label><input id="cbMin" inputmode="numeric" autocomplete="off" value="'+(t.done>0?'0':String(t.dur||''))+'">'
             +'<div class="cb-hint">'+(t.done>0?'минуты уже записаны — впишите только добавленные':'оплата по времени: минуты × '+numS(cfg().hourRate)+' р./час')+'</div></div>':'')
           +(/^при[её]мка покраски$/i.test(String(t.op||'').trim())?'<div class="cb-cut wide"><label for="cbRws">Вернул на шлифовку</label><input id="cbRws" inputmode="numeric" autocomplete="off" placeholder="0">'
             +'<label for="cbRwp">маляру</label><input id="cbRwp" inputmode="numeric" autocomplete="off" placeholder="0"></div>':'');
@@ -1267,6 +1277,7 @@
       +(free?('<div class="cb-fl wide"><label for="cbTitle">Что делать</label><textarea id="cbTitle" rows="1">'+esc(t.title)+'</textarea></div>'+fTime
           +(!canDone&&!t.dn?'<div class="cb-fl">'+sumF(t,'по часам')+'<span class="cb-hint" id="cbSumTip"></span></div>':'')+fWho+fOv)
         :('<div class="cb-fl"><label for="cbQty">Количество, шт</label><input id="cbQty" inputmode="decimal" value="'+String(t.qty).replace('.',',')+'"></div>'+fTime
+          +(canM&&!canDone?'<div class="cb-fl wide"><label>Как делать</label>'+machSeg('cbMachP')+'</div>':'')
           +'<div class="cb-calc"><span id="cbDur"></span><button class="gho sm" id="cbAuto" title="поставить длину по расчёту из количества и расценки">↺ поставить</button>'
           +(t.title?'':'<button class="gho sm cb-tg" data-open="cbNoteBox">＋ примечание</button>')+'</div>'
           +fWho
@@ -1281,8 +1292,18 @@
     if(simple){ S.dlg.bg.firstChild.className+=' simple';
       $('cbMoreBtn').addEventListener('click',function(){ $('cbMore').hidden=false; $('cbMoreBar').hidden=true; $('cbActs').hidden=true; $('cbSwapGo').hidden=true; S.dlg.bg.firstChild.className+=' more';
         var er=$('cbErr'), sl=$('cbErrSlot'); if(er&&sl){ er.innerHTML=''; sl.parentNode.replaceChild(er,sl); } }); }
+    if(canM){ S.dlg.mach=!!t.machine; S.dlg.mach0=!!t.machine;
+      S.dlg.machDraw=function(){ var on=!!S.dlg.mach, ids=['cbMach','cbMachP'], i, j, bs;
+        for(i=0;i<ids.length;i++){ if(!$(ids[i])) continue; bs=$(ids[i]).getElementsByTagName('button'); for(j=0;j<bs.length;j++) bs[j].className=((bs[j].getAttribute('data-m')==='1')===on)?'on':''; }
+        if($('cbMinW')) $('cbMinW').hidden=!on;
+        if($('cbMachTip')) $('cbMachTip').textContent=on?((t.machine&&t.done>0)?'минуты уже записаны — впишите только добавленные (0 — ничего не добавлять)':'оплата по времени: минуты × '+numS(cfg().hourRate)+' р./час; штуки двигают заказ')
+          :(t.rate?'сдельно: '+numS(t.rate)+' ₽/шт'+(t.machine&&t.done>0?' · минуты станка по этой работе снимутся':''):'');
+        if(S.dlg.accUpd) S.dlg.accUpd(); };
+      var mClick=function(e){ var b=e.target; while(b&&b.tagName!=='BUTTON'&&b!==this) b=b.parentNode; if(!b||b.tagName!=='BUTTON') return; e.preventDefault(); dlgErr(''); S.dlg.mach=b.getAttribute('data-m')==='1'; S.dlg.machDraw(); };
+      if($('cbMach')) $('cbMach').addEventListener('click',mClick); if($('cbMachP')) $('cbMachP').addEventListener('click',mClick);
+      S.dlg.machDraw(); }
     // приёмка: на кнопке — сколько примется; изменили число — видно «сдано → станет» и сумму
-    if(acc&&$('cbAccTip')){ S.dlg.accUpd=function(){ var e=$('cbDone'), b=$('cbDoneBtn'), v=num(e.value), kk=t.koef!=null?t.koef:1, lbl='✓ Принять'+(v>0?' '+qtyS(v)+' шт':''), paid=t.rate>0&&t.pay!=='по времени';
+    if(acc&&$('cbAccTip')){ S.dlg.accUpd=function(){ var e=$('cbDone'), b=$('cbDoneBtn'), v=num(e.value), kk=t.koef!=null?t.koef:1, lbl='✓ Принять'+(v>0?' '+qtyS(v)+' шт':''), paid=t.rate>0&&t.pay!=='по времени'&&!S.dlg.mach;
         b.setAttribute('data-l',lbl); if(!S.dlg.sending) b.textContent=lbl;
         $('cbAccTip').innerHTML=(v>0&&v!==t.done?'<b class="cb-left">сдано '+qtyS(t.done)+' → станет '+qtyS(v)+'</b>'+(paid?' · ':''):'')+(v>0&&paid?money(v*t.rate*kk)+' ₽'+(kk!==1?' (коэф. '+numS(kk)+')':''):''); };
       $('cbDone').addEventListener('input',S.dlg.accUpd); S.dlg.accUpd(); }
@@ -1379,7 +1400,9 @@
     var d=S.dlg, f=d&&taskBy(d.id); if(!f) return closeDlg(); if(d.sending) return;
     acc=acc===true;
     var t=f.t, p={ vapi:acc?'crewaccept':'crewdone', date:S.date, id:t.id }, what;
-    var mn=$('cbMin')?String($('cbMin').value).trim():null;
+    var canM=!!$('cbMach'), mOn=canM?!!d.mach:true;
+    var mn=($('cbMin')&&mOn)?String($('cbMin').value).trim():null;
+    if(canM) p.machine=mOn?'1':'0';
     if(mn!==null&&!/^\d{1,4}$/.test(mn)){ dlgErr('Минуты на станке — целое число (0 — если время записал напарник)'); return; }
     if(mn!==null&&+mn>1440){ dlgErr('Минуты — не больше 1440'); return; }
     if(mn!==null) p.minutes=mn;
@@ -1432,6 +1455,8 @@
     if(d.auto) patch.auto=true; else if(b-a!==t.dur&&(d.touched||(patch.qty==null&&!d.ref)||t.manual)) patch.dur=b-a;
     var to=$('cbWho').value; if(to!==f.p.name){ patch.to=to; if(patch.start==null&&isToday()) patch.at='after'; }   // сегодня — после его текущей работы
     if($('cbOv')&&$('cbOv').checked!==!!t.ov) patch.ov=$('cbOv').checked;
+    // отметка «на станке» — одна на окно: стоит в отметке сделанного, а у будущих дней — в правке задания
+    if(d.mach!==undefined&&!!d.mach!==!!t.machine) patch.machine=d.mach?1:0;
     if(d.sumT&&$('cbSum')&&!$('cbSum').disabled){ var sv=String($('cbSum').value).replace(/\s/g,''); if(sv&&!/^\d+([.,]\d+)?$/.test(sv)){ dlgErr('Сумма — число (пусто — по часам)'); return; } patch.sum=sv?String(num(sv)):''; }
     var id=t.id; closeDlg(); if(!Object.keys(patch).length) return;
     remember();
