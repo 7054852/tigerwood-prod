@@ -225,8 +225,11 @@
   function hintText(t,h){
     if(!h) return '';
     var a=[];
-    if(h.warn) a.push('⚠ перед операцией лежит '+qtyS(h.ref.avail)+' из '+qtyS(t.qty)+' шт');
-    else if(!h.first&&t.qty>h.ref.avail+0.001) a.push('лежит '+qtyS(h.ref.avail)+' шт, остальное даст предыдущая операция');
+    // pend — сдано нарядом на предыдущей операции, мастер ещё не принял: считаем, что лежит (владелец 10.12.2026)
+    var pn=h.ref.pend>0?' (из них '+qtyS(h.ref.pend)+' сдано, ждёт проверки)':'';
+    if(h.warn) a.push('⚠ перед операцией лежит '+qtyS(h.ref.avail)+pn+' из '+qtyS(t.qty)+' шт');
+    else if(!h.first&&t.qty>h.ref.avail+0.001) a.push('лежит '+qtyS(h.ref.avail)+' шт'+pn+', остальное даст предыдущая операция');
+    else if(h.ref.pend>0) a.push('лежит '+qtyS(h.ref.avail)+' шт'+pn);
     if(h.ref.prev) a.push('предыдущая — «'+h.ref.prev+'»: '+(h.who.length?h.who.join(', '):'сегодня ни у кого не стоит'));
     if(h.over) a.push(h.ref.left>0?('по заказу осталось '+qtyS(h.ref.left)+' шт'+(h.first?' — остальное сверх заказа, впрок':'')):('по заказу уже сделано '+qtyS(h.ref.done)+' из '+qtyS(h.ref.need)+' — это сверх заказа'));
     return a.join(' · ');
