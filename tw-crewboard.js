@@ -1221,11 +1221,11 @@
           +'<div class="cb-accl wide">Сдано <b>'+qtyS(t.chk)+' шт</b><span>'+(t.done>t.chk?' · раньше принято '+qtyS(r2(t.done-t.chk)):'')+(t.unplanned?'':' · в плане '+qtyS(t.qty))+'</span></div>'
           +'<span class="cb-step wide"><button class="sec" data-st="-1" aria-label="меньше">−</button>'
           +'<input id="cbDone" aria-label="сколько сделано всего по блоку" inputmode="decimal" autocomplete="off" value="'+(tot?String(tot).replace('.',','):'')+'"><button class="sec" data-st="1" aria-label="больше">＋</button></span>'
-          +xF
+          +(t.done>0?xF.replace('<div class="cb-cut wide"><label for="cbMin"','<div class="cb-cut wide cb-fold" id="cbMinBox"><label for="cbMin"'):xF)
           +'<div class="cb-hint wide" id="cbAccTip"></div>'
           +(ov?'<div class="cb-hint warn wide">⚠ '+esc(ov)+'</div>':'')
           +'<button class="green wide" id="cbDoneBtn" data-l="✓ Принять" onclick="twCrewBoard._accept()">✓ Принять</button>'
-          +'<div class="cb-accx wide"><button class="gho sm cb-tg" data-open="cbKoefBox">коэф. '+numS(kf)+'</button>'+undoB+'</div>'
+          +'<div class="cb-accx wide"><button class="gho sm cb-tg" data-open="cbKoefBox">коэф. '+numS(kf)+'</button>'+(t.pay==='по времени'&&t.done>0?'<button class="gho sm cb-tg" data-open="cbMinBox">＋ минуты станка</button>':'')+undoB+'</div>'
           +'<div class="cb-koef wide cb-fold" id="cbKoefBox"><label for="cbKoef">Коэф. к оплате</label><input id="cbKoef" inputmode="decimal" autocomplete="off" value="'+numS(kf)+'">'
             +'<button class="cb-koefgo" onclick="twCrewBoard._koef()">Применить коэф.</button><span class="cb-hint" id="cbKoefTip">1 — как по расценке; 0,8 — минус 20 %; 0 — не платить</span></div>'
           +(t.nack?'<div class="cb-hint bad wide">рабочий не согласен'+(t.nackNote?': «'+esc(t.nackNote)+'»':'')+'</div>':'')+'</div>'; }
@@ -1257,7 +1257,12 @@
     if(t.unplanned||!t.cnc) fOv='';
     // «вне плана» — заказ из наряда сразу под названием: по нему видно, не ошибся ли сотрудник
     openDlg('edit',head+(t.unplanned?'<div class="cb-uord">Заказ в наряде: <b>'+esc(t.order||'без заказа')+'</b><span>не тот заказ — сотрудник ошибся: поправьте строку наряда в «Выработке»</span></div>':'')+doneHtml+(simple?'<div id="cbErr"></div>':'')
-      +(simple?'<div class="cb-morebar" id="cbMoreBar"><button class="sec" id="cbMoreBtn">✎ Изменить задание</button><button class="sec" onclick="twCrewBoard._close()">Закрыть</button></div>':'')
+      // действия первого уровня (владелец 10.12.2026: «Заменить, Разделить, Копировать — не прятать»): деталь мог перепутать и рабочий, и бригадир
+      +(simple?'<div class="cb-acts" id="cbActs"><button class="sec" id="cbSwapBtn2" title="не та деталь или операция — выбрать другую; сданный наряд перепишется на неё">✎ Заменить</button>'
+          +(people().length>1?'<button class="sec" id="cbSplitBtn2" title="отдать часть работы другому человеку">✂ Разделить</button>':'')
+          +'<button class="sec" onclick="twCrewBoard._copy()" title="скопировать блок, чтобы вставить его другому человеку или на другое время">⧉ Копировать</button></div>'
+        +'<div class="cb-swapgo" id="cbSwapGo" hidden><div class="cb-hint warn" id="cbSwapTip"></div><div class="cb-morebar"><button id="cbSwapOk">✓ Заменить</button><button class="sec" id="cbSwapNo">Отмена</button></div></div>'
+        +'<div class="cb-morebar" id="cbMoreBar"><button class="sec" id="cbMoreBtn">✎ Изменить задание</button><button class="sec" onclick="twCrewBoard._close()">Закрыть</button></div>':'')
       +'<div class="cb-more" id="cbMore"'+(simple?' hidden':'')+'><div class="cb-fs">'
       +(free?('<div class="cb-fl wide"><label for="cbTitle">Что делать</label><textarea id="cbTitle" rows="1">'+esc(t.title)+'</textarea></div>'+fTime
           +(!canDone&&!t.dn?'<div class="cb-fl">'+sumF(t,'по часам')+'<span class="cb-hint" id="cbSumTip"></span></div>':'')+fWho+fOv)
@@ -1274,7 +1279,7 @@
       +(simple?'<div id="cbErrSlot"></div>':'<div id="cbErr"></div>')+'<div class="dlg-btns cb-eb">'+(t.unplanned?'':'<button class="gho sm del" onclick="twCrewBoard._del()">Удалить</button>')+'<button class="gho sm" onclick="twCrewBoard._copy()" title="скопировать блок, чтобы вставить его в другом месте: у другого человека, на другое время или в другом дне">⧉<span class="cb-bx"> Копировать</span></button>'+(people().length>1?'<button class="gho sm" id="cbSplitBtn" title="отдать часть работы другому человеку: выберите, кому и сколько штук">✂<span class="cb-bx"> Разделить</span></button>':'')+'<span class="cb-sp"></span>'
       +'<button class="sec" onclick="twCrewBoard._close()">Отмена</button><button onclick="twCrewBoard._save()">Сохранить</button></div></div>',{ id:id, auto:false, ref:null, list:[], sel:-1 });
     if(simple){ S.dlg.bg.firstChild.className+=' simple';
-      $('cbMoreBtn').addEventListener('click',function(){ $('cbMore').hidden=false; $('cbMoreBar').hidden=true; S.dlg.bg.firstChild.className+=' more';
+      $('cbMoreBtn').addEventListener('click',function(){ $('cbMore').hidden=false; $('cbMoreBar').hidden=true; $('cbActs').hidden=true; $('cbSwapGo').hidden=true; S.dlg.bg.firstChild.className+=' more';
         var er=$('cbErr'), sl=$('cbErrSlot'); if(er&&sl){ er.innerHTML=''; sl.parentNode.replaceChild(er,sl); } }); }
     // приёмка: на кнопке — сколько примется; изменили число — видно «сдано → станет» и сумму
     if(acc&&$('cbAccTip')){ S.dlg.accUpd=function(){ var e=$('cbDone'), b=$('cbDoneBtn'), v=num(e.value), kk=t.koef!=null?t.koef:1, lbl='✓ Принять'+(v>0?' '+qtyS(v)+' шт':''), paid=t.rate>0&&t.pay!=='по времени';
@@ -1294,10 +1299,21 @@
       var q2=$('cbQ2'), swapList=function(keep){ var d=S.dlg; if(!keep){ d.list=matches(q2.value,f.p); d.sel=-1; }
         $('cbList2').innerHTML=!S.refs?'<div class="muted cb-li0">список работ загружается…</div>':(d.list.length?d.list.map(function(r,i){ return refRow(r,i,d.sel); }).join(''):'<div class="muted cb-li0">в открытых заказах такого нет</div>');
         var li=$('cbList2').querySelectorAll('.cb-li'); for(var i=0;i<li.length;i++) li[i].addEventListener('mousedown',function(e){ e.preventDefault(); swapPick(+this.getAttribute('data-i')); }); };
+      var inSimple=function(){ return simple&&$('cbMore').hidden; };
       var swapPick=function(i){ var d=S.dlg, r=d.list[i]; if(!r) return; d.ref=r; $('cbSwap').hidden=true;
+        if(inSimple()){ var db0=S.dlg.bg.querySelector('.cb-donebox'); if(db0) db0.hidden=true; $('cbActs').hidden=true; $('cbMoreBar').hidden=true; $('cbSwapGo').hidden=false;
+          $('cbSwapTip').textContent=(t.done>0||t.chk>0)?'Сданный наряд ('+qtyS(t.done)+' шт) тоже перепишется на эту деталь — по её расценке':''; }
         $('cbHeadDot').className='cb-dot'+colorOf(r.group);
         $('cbHead').innerHTML='<b>'+esc(r.op)+'</b> · '+esc(r.level==='изделие'?(r.model||r.eq):r.detail)+'<i>'+esc([r.order,r.group,String(r.rate).replace('.',',')+' ₽/шт'].join(' · '))+'</i><i class="cb-was">было: '+esc(t.op+(t.model||t.detail?' · '+(t.model||t.detail):''))+'</i>';
-        upd(); qi.focus(); qi.select(); };
+        upd(); if(!inSimple()){ qi.focus(); qi.select(); } };
+      var swapNow=function(){ var r=S.dlg&&S.dlg.ref; if(!r) return; var bid=t.id, was=t.op+(t.model||t.detail?' · '+(t.model||t.detail):''), now=r.op+' · '+(r.level==='изделие'?(r.model||r.eq):r.detail);
+        closeDlg(); remember();
+        send({ vapi:'crewtask', date:S.date, id:bid, worker:f.p.name, patch:JSON.stringify({ op:r.op, detail:r.detail, order:r.order, eq:r.eq, model:r.model, rate:r.rate }) },function(res){
+          merge(res.rows); say('✓ Заменено: '+esc(was)+' → <b>'+esc(now)+'</b>'+(res.relined?' · наряд рабочего переписан на новую деталь':''));
+          if(taskBy(res.id||bid)) openEdit(res.id||bid); }); };
+      if(simple){ $('cbSwapBtn2').addEventListener('click',function(){ $('cbSwapBtn').click(); });
+        $('cbSwapOk').addEventListener('click',swapNow); $('cbSwapNo').addEventListener('click',function(){ openEdit(id); });
+        if($('cbSplitBtn2')) $('cbSplitBtn2').addEventListener('click',function(){ openSplit(id); }); }
       $('cbSwapBtn').addEventListener('click',function(){ var box=$('cbSwap'); box.hidden=!box.hidden; if(!box.hidden){ q2.value=t.op+' '; swapList(); q2.focus(); } });
       q2.addEventListener('input',function(){ swapList(); });
       q2.addEventListener('keydown',function(e){ var d=S.dlg;
@@ -1419,7 +1435,7 @@
     if(d.sumT&&$('cbSum')&&!$('cbSum').disabled){ var sv=String($('cbSum').value).replace(/\s/g,''); if(sv&&!/^\d+([.,]\d+)?$/.test(sv)){ dlgErr('Сумма — число (пусто — по часам)'); return; } patch.sum=sv?String(num(sv)):''; }
     var id=t.id; closeDlg(); if(!Object.keys(patch).length) return;
     remember();
-    send({ vapi:'crewtask', date:S.date, id:id, worker:f.p.name, patch:JSON.stringify(patch) },function(r){ merge(r.rows); });
+    send({ vapi:'crewtask', date:S.date, id:id, worker:f.p.name, patch:JSON.stringify(patch) },function(r){ merge(r.rows); if(r.relined) say('✓ Работа заменена · наряд рабочего переписан на новую деталь'); });
   }
   // кто свободен раньше — выше (сегодня); участок и «свободен с» — второй строкой в списке поиска
   function pickNames(skip){ var now=mskNow(), td=isToday(), fr=function(p){ return Math.max(busyTo(p),td?now:0); };
