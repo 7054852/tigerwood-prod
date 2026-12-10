@@ -316,6 +316,7 @@ function docCard(r){
         +statePill(r)+diff
         +(r.rejected?'<span class="pill mute" title="'+esc(r.rejectReason||'')+'">🚫 не принят</span>':typeGroup(r.type)==='chek'?'<span class="pill ok" title="чек оплачен в момент покупки — долгом перед продавцом не считается">оплачен при покупке</span>':payPill(r.pay))
         +(r.priceUp>0?'<span class="pill bad" title="поставщик поднял цену против прошлой закупки у него же похожим объёмом">⚠ цена +'+qf(r.priceUp)+' %</span>':'')
+        +(r.multiNote?'<span class="pill bad" title="'+esc(r.multiNote)+'">⚠ в файле не один документ</span>':'')
         +(r.recognizing?'<span class="pill mute">🔍 распознаётся…</span>':'')
         +(r.dup?'<span class="pill bad" title="такой контрагент и номер уже есть">✕ возможно дубль</span>':'')
         +(r.exported?'<span class="pill ok" title="выгружен в 1С '+esc(r.exported)+'">1С ✓</span>':'')
@@ -371,7 +372,12 @@ function saveNext(i){
   fr.onload=function(){
     var b64=String(fr.result).split(',')[1]||'';
     apiPost({vapi:'docuploadfile', b64:b64, name:u.name, mime:u.file.type||'', type:u.type||''}).then(function(r){
-      if(r&&r.ok){ u.state='добавлен'; u.fileId=r.fileId; } else { u.state='ошибка'; u.note=(r&&r.error)||'не сохранился'; }
+      if(r&&r.ok){ u.state='добавлен'; u.fileId=r.fileId;
+        // в одном PDF несколько накладных (10.12.2026): сервер завёл каждую своим документом — показываем и распознаём все
+        if(r.parts&&r.parts.length>1){ u.name=r.parts[0].name; u.note='в файле документов: '+r.parts.length+' — каждый заведён отдельно';
+          UPQ.splice.apply(UPQ,[i+1,0].concat(r.parts.slice(1).map(function(p){ return {name:p.name, state:'добавлен', fileId:p.fileId, type:u.type}; })));
+          i+=r.parts.length-1; } }
+      else { u.state='ошибка'; u.note=(r&&r.error)||'не сохранился'; }
       drawUpl(); saveNext(i+1);
     }).catch(function(){ u.state='ошибка'; u.note='связь оборвалась'; drawUpl(); saveNext(i+1); });
   };
@@ -385,7 +391,8 @@ function recNext(i){
   u.state='распознаётся'; drawUpl();
   api({vapi:'docrecognize', file:u.fileId}).then(function(r){
     if(r&&r.ok&&r.movedToInvoice){ u.state='готово'; u.note=r.movedToInvoice==='existed'?'это счёт — такой уже есть в «Счетах на оплату» Снаба':'это счёт — перенесён в «Счета на оплату» Снаба, ждёт одобрения'; }
-    else if(r&&r.ok){ u.state='готово'; u.note='позиций: '+(r.positions||0)+(r.dup?' · ⚠ возможно дубль ('+((r.dupOf||{}).docNo||'')+')':''); }
+    else if(r&&r.ok){ u.state=r.printedDocs>1?'ошибка':'готово'; u.note=(r.printedDocs>1?'⚠ в файле, похоже, '+r.printedDocs+' документа — записан только первый; загрузите остальные отдельными файлами · ':'')
+      +'позиций: '+(r.positions||0)+(r.dup?' · ⚠ возможно дубль ('+((r.dupOf||{}).docNo||'')+')':''); }
     else { u.state='ошибка'; u.note=(r&&r.error)||'не распозналось'; }
     drawUpl(); recNext(i+1);
   }).catch(function(){ u.state='ошибка'; u.note='распознавание не ответило — добьёт фоном'; drawUpl(); recNext(i+1); });
@@ -791,6 +798,7 @@ function linkInv(id){
 }
 function settleHtml(){
   var h=DOC||{}, s=SETL, out='';
+  if(h.multiNote) out+='<div class="note warn" style="margin-top:var(--s-2)"><div><b>⚠ '+esc(h.multiNote)+'</b></div></div>';
   if(h.rejected) out+='<div class="note warn" style="margin-top:var(--s-2)"><div><b>🚫 Документ не принят</b>'+(h.rejectReason?' — '+esc(h.rejectReason):'')+'. В расчётах с поставщиком не участвует. <a href="javascript:void(0)" onclick="rejectDoc(1)">Вернуть в работу</a></div></div>';
   else if(REJ) out+='<div class="settle"><b>Не принимаем документ.</b><input id="rejWhy" placeholder="почему: не заказывали, брак, ошибка в документе…" style="flex:1;min-width:220px"><button class="sm danger" onclick="rejectDoc()">Отметить «не принят»</button><button class="sec sm" onclick="REJ=false;renderDoc()">Отмена</button></div>';
   if(!s||h.rejected) return out;
