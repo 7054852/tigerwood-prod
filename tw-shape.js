@@ -82,17 +82,22 @@
     var cands = src.comps.filter(function (c) { return c && (solid || !c.edge) && bw(c) >= 10 && bh(c) >= 10 && bw(c) * bh(c) >= MIN_SHARE * n; });
     var match = cands.filter(function (c) { var a = bw(c) + pad, b = bh(c) + pad, r = a > b ? a / b : b / a; return r / ratio <= RATIO_TOL && ratio / r <= RATIO_TOL; });
     match.sort(function (a, b) { return bw(b) * bh(b) - bw(a) * bh(a); });
+    // лист: область почти во всю картинку с фигурами внутри. Одна деталь на листе — тоже лист («Стойка арки S», 10.12.2026):
+    // контур, внутри деталь нужных пропорций, а сама область почти пустая — у детали с вырезом вырез отнимает заметную часть
+    var isSheet = function (c) {
+      return bw(c) >= 0.6 * w && bh(c) >= 0.6 * h && (isFrame(c, cands) || (!solid && c.n >= 0.9 * bw(c) * bh(c) && match.some(function (o) { return inside(o, c); })));
+    };
     var drop = {}, picks = [];
     match.forEach(function (c) {
       if (drop[c.id]) return;
       var live = match.filter(function (o) { return !drop[o.id]; });
       // рамка: внутри такие же по пропорциям фигуры; а область почти во всю картинку с любыми фигурами внутри — лист, не деталь
-      if (isFrame(c, live) || (bw(c) >= 0.6 * w && bh(c) >= 0.6 * h && isFrame(c, cands))) { drop[c.id] = 1; return; }
+      if (isFrame(c, live) || isSheet(c)) { drop[c.id] = 1; return; }
       live.forEach(function (o) { if (inside(o, c)) drop[o.id] = 1; });
       picks.push(c);
     });
     // что на картинке есть: самая заметная группа одинаковых фигур (рамка листа не в счёт)
-    var free = cands.filter(function (c) { return !(bw(c) >= 0.6 * w && bh(c) >= 0.6 * h && isFrame(c, cands)); }), bestG = null;
+    var free = cands.filter(function (c) { return !isSheet(c); }), bestG = null;
     free.forEach(function (c) {
       var g = free.filter(function (o) { return Math.abs(bw(o) - bw(c)) <= 0.06 * bw(c) + 1 && Math.abs(bh(o) - bh(c)) <= 0.06 * bh(c) + 1; });
       var score = g.length * bw(c) * bh(c);
@@ -104,10 +109,14 @@
       picks = picks.filter(function (c) { return !bestG.items.some(function (o) { return inside(c, o); }); });
       if (picks.length < 2) picks = [];
     }
-    // детали на раскладке одинаковые: фигура тех же пропорций, но другого размера (промежуток у края листа) — не деталь
-    if (picks.length > 2) {
+    // детали на раскладке одинаковые: фигура тех же пропорций, но другого размера (промежуток у края листа) — не деталь;
+    // и наоборот, фигура того же размера — та же деталь, даже если её пропорции чуть дальше от габаритов карточки
+    // (ручка Пиклера 73 × 84 точки при 250 × 200 мм: находилось 48 из 56, 10.12.2026)
+    if (picks.length) {
       var mL = median(picks.map(function (c) { return Math.max(bw(c), bh(c)); })), mS = median(picks.map(function (c) { return Math.min(bw(c), bh(c)); }));
-      picks = picks.filter(function (c) { return Math.abs(Math.max(bw(c), bh(c)) - mL) <= 0.1 * mL + 1 && Math.abs(Math.min(bw(c), bh(c)) - mS) <= 0.1 * mS + 1; });
+      var same = function (c, k) { return Math.abs(Math.max(bw(c), bh(c)) - mL) <= k * mL + 1 && Math.abs(Math.min(bw(c), bh(c)) - mS) <= k * mS + 1; };
+      if (picks.length > 2) picks = picks.filter(function (c) { return same(c, 0.1); });
+      cands.forEach(function (c) { if (picks.indexOf(c) < 0 && same(c, 0.06) && !isSheet(c) && !picks.some(function (o) { return inside(c, o) || inside(o, c); })) picks.push(c); });
     }
     var res = { ok: picks.length > 0, mode: solid ? 'fill' : 'line', pad: pad };
     if (!picks.length) { res.seen = bestG && { score: bestG.score, count: bestG.count, w: bestG.w, h: bestG.h }; res.why = 'нет фигуры'; return res; }
