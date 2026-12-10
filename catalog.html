@@ -469,14 +469,18 @@ function packAdd(kind){
   }).catch(function(e){ packMsg('ошибка: '+(e.message||e),'var(--red)'); });
 }
 // «Куда входит» (03.11.2026): '' — по умолчанию (коробка и фурнитура — в упаковку, остальное — в первую операцию изделия),
-// 'op:<операция изделия>' или 'node:<деталь-узел>' — узел собирается из своих деталей своей операцией «Сборка …»
+// 'op:<операция изделия>' или 'node:<деталь-узел>' — узел собирается из своих деталей своей операцией «Сборка …»;
+// 'node:<узел>|<операция узла>' — деталь входит на названной сборке узла (кольца горки — «Сборка после покраски», 10.12.2026)
 function intoAuto(det, pOps){ var pi=-1; pOps.forEach(function(o,i){ if(pi<0 && /^упаковка/i.test(o)) pi=i; });
   return pOps.length>1 && pi>0 && /^(коробка|фурнитура)/i.test(det) ? pOps[pi] : (pOps[0]||''); }
-function intoSel(cur, det, pOps, dets, onch){
+function intoSel(cur, det, pOps, dets, onch, opsOf){
   cur=cur||''; var auto=intoAuto(det,pOps), o=['<option value="">по умолчанию'+(auto?' — в «'+esc(auto)+'»':'')+'</option>'];
   pOps.forEach(function(p){ o.push('<option value="op:'+esc(p)+'"'+(cur==='op:'+p?' selected':'')+'>в «'+esc(p)+'»</option>'); });
-  dets.forEach(function(n){ if(n!==det) o.push('<option value="node:'+esc(n)+'"'+(cur==='node:'+n?' selected':'')+'>в узел: '+esc(n)+'</option>'); });
-  if(cur && o.join('').indexOf(' selected')<0) o.push('<option value="'+esc(cur)+'" selected>⚠ '+esc(cur.replace(/^op:/,'в «').replace(/^node:/,'в узел: '))+' — нет в составе</option>');
+  dets.forEach(function(n){ if(n===det) return;
+    var asm=(opsOf?opsOf(n):[]).filter(function(x){ return /^сборка/i.test(x); });
+    o.push('<option value="node:'+esc(n)+'"'+(cur==='node:'+n||(asm[0]&&cur==='node:'+n+'|'+asm[0])?' selected':'')+'>в узел: '+esc(n)+(asm[0]?' — на «'+esc(asm[0])+'»':'')+'</option>');
+    asm.slice(1).forEach(function(a){ var v='node:'+n+'|'+a; o.push('<option value="'+esc(v)+'"'+(cur===v?' selected':'')+'>в узел: '+esc(n)+' — на «'+esc(a)+'»</option>'); }); });
+  if(cur && o.join('').indexOf(' selected')<0) o.push('<option value="'+esc(cur)+'" selected>⚠ '+esc(cur.replace(/^op:/,'в «').replace(/^node:/,'в узел: ').replace('|',' — на «'))+' — нет в составе</option>');
   return '<select title="Куда входит деталь" onchange="'+onch+'" onclick="event.stopPropagation()" style="width:auto;max-width:240px;display:inline-block;font:var(--t-small)">'+o.join('')+'</select>';
 }
 function compInto(det){ for(var i=0;i<COMP.length;i++) if(COMP[i].detail===det && COMP[i].level!=='изделие' && COMP[i].into) return COMP[i].into; return ''; }
@@ -487,7 +491,7 @@ function renderEditor(){
     if(d.level==='изделие') return '';
     var dsum=(Number(d.qty)||0)*d.ops.reduce(function(a,o){ return a+(o.on?o.rate:0); },0);
     var pOps=[]; EM.forEach(function(x){ if(x.level==='изделие') x.ops.forEach(function(o){ if(o.on) pOps.push(o.op); }); });
-    return '<div class="dblk"><div class="dhead">'+esc(d.detail)+' <span class="into">'+intoSel(d.into, d.detail, pOps, EM.filter(function(x){ return x.level!=='изделие'; }).map(function(x){ return x.detail; }), 'EM['+di+'].into=this.value;renderEditor()')+'</span> <span style="float:right"><input type="number" min="0" value="'+esc(d.qty)+'" onchange="EM['+di+'].qty=this.value;renderEditor()" style="width:72px;text-align:right;display:inline-block"> шт · '
+    return '<div class="dblk"><div class="dhead">'+esc(d.detail)+' <span class="into">'+intoSel(d.into, d.detail, pOps, EM.filter(function(x){ return x.level!=='изделие'; }).map(function(x){ return x.detail; }), 'EM['+di+'].into=this.value;renderEditor()', function(n){ var r=[]; EM.forEach(function(x){ if(x.detail===n && x.level!=='изделие') x.ops.forEach(function(o){ if(o.on) r.push(o.op); }); }); return r; })+'</span> <span style="float:right"><input type="number" min="0" value="'+esc(d.qty)+'" onchange="EM['+di+'].qty=this.value;renderEditor()" style="width:72px;text-align:right;display:inline-block"> шт · '
       +'<b class="dcost" style="float:none">'+fmt(dsum)+' р.</b> <button class="sm danger sec" onclick="EM.splice('+di+',1);renderEditor()">✕</button></span></div><div style="margin-top:var(--s-2)">'
       +d.ops.map(function(o,oi){ return '<div class="opline'+(o.on?'':' off')+'"><span class="muted" style="font:var(--t-label);width:16px;text-align:right">'+(oi+1)+'.</span>'
         +'<button class="ic" '+(oi===0?'disabled':'')+' onclick="moveOp('+di+','+oi+',-1)" title="выше по порядку работ">↑</button>'
@@ -565,7 +569,7 @@ function izdRender(){
   COMP.forEach(function(x,i){ if(x.level!=='изделие' && first[x.detail]===undefined){ first[x.detail]=i; dets.push(x.detail); } });
   el('iTb').innerHTML=COMP.map(function(x,i){ var no=!(Number(x.rate)>0);
     return '<tr'+(no?' class="norate"':'')+'><td>'+esc(x.detail)+(x.level==='изделие'?' <span class="pill info">изделие</span>':'')+'</td><td>'+esc(x.op)+'</td>'
-      +'<td>'+(first[x.detail]===i?intoSel(compInto(x.detail), x.detail, pOps, dets, 'compSetInto('+i+',this.value)'):'')+'</td>'
+      +'<td>'+(first[x.detail]===i?intoSel(compInto(x.detail), x.detail, pOps, dets, 'compSetInto('+i+',this.value)', function(n){ return COMP.filter(function(y){ return y.detail===n && y.level!=='изделие'; }).map(function(y){ return y.op; }); }):'')+'</td>'
       +'<td class="n"><input type="number" min="0" value="'+esc(x.qty)+'" onchange="COMP['+i+'].qty=num(this.value);izdRender()"></td>'
       +'<td class="n"><input type="number" min="0" step="0.01" value="'+r2(x.rate)+'" onchange="izdSetRate('+i+',this.value)" title="расценка справочника — меняется везде"></td>'
       +'<td class="n">'+fmt(r2(x.qty*x.rate))+'</td><td><button class="ic" onclick="COMP.splice('+i+',1);izdRender()" title="убрать строку">✕</button></td></tr>'; }).join('');
