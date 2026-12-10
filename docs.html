@@ -157,6 +157,7 @@
       <button class="sec" onclick="moreClose();showFixes()" title="что бухгалтер чаще всего исправляет за распознаванием — по этому списку уточняется промпт">📊 Что чаще правят</button>
     </div></details>
     <input type="file" id="upl1c" accept=".xls,.xlsx" multiple style="display:none" onchange="pick1c(this.files)">
+    <input type="file" id="uplScan" accept=".pdf,.jpg,.jpeg,.png,.webp,.heic" style="display:none" onchange="attachScan(this.files)">
     <input type="file" id="upl" multiple accept=".pdf,.jpg,.jpeg,.png,.webp,.heic,.doc,.docx,.xls,.xlsx" style="display:none" onchange="uploadPicked(this.files)">
 </div>
 </div>
@@ -384,14 +385,37 @@ function saveNext(i){
   fr.onerror=function(){ u.state='ошибка'; u.note='не прочитать файл'; drawUpl(); saveNext(i+1); };
   fr.readAsDataURL(u.file);
 }
+// скан к тому же документу (10.12.2026): документ остаётся тем же, меняется только файл
+var SCAN_BUSY=false;
+function pickScan(){ if(SCAN_BUSY) return; var e=$('uplScan'); e.value=''; e.click(); }
+function attachScan(files){
+  var f=files&&files[0]; if(!f||!DOC||SCAN_BUSY) return;
+  SCAN_BUSY=true; var m=$('dmsg'); if(m){ m.className='msg'; m.textContent='прикладываю скан…'; }
+  var fr=new FileReader();
+  fr.onload=function(){
+    apiPost({vapi:'docattach', file:DOC.fileId, b64:String(fr.result).split(',')[1]||'', name:f.name, mime:f.type||''}).then(function(r){
+      SCAN_BUSY=false;
+      if(r&&r.ok){ DMSG={cls:'ok',html:'✓ скан приложен — сверьте шапку и строки с бумагой'}; load(1); openDoc(r.fileId,false); }
+      else if(m){ m.className='msg bad'; m.textContent=(r&&r.error)||'не приложился'; }
+    }).catch(function(){ SCAN_BUSY=false; if(m){ m.className='msg bad'; m.textContent='связь оборвалась — скан не приложен'; } });
+  };
+  fr.onerror=function(){ SCAN_BUSY=false; if(m){ m.className='msg bad'; m.textContent='не прочитать файл'; } };
+  fr.readAsDataURL(f);
+}
 function recNext(i){
   if(i>=UPQ.length){ load(); return; }
   var u=UPQ[i];
   if(!u.fileId){ recNext(i+1); return; }
   u.state='распознаётся'; drawUpl();
   api({vapi:'docrecognize', file:u.fileId}).then(function(r){
-    if(r&&r.ok&&r.movedToInvoice){ u.state='готово'; u.note=r.movedToInvoice==='existed'?'это счёт — такой уже есть в «Счетах на оплату» Снаба':'это счёт — перенесён в «Счета на оплату» Снаба, ждёт одобрения'; }
-    else if(r&&r.ok){ u.state=r.printedDocs>1?'ошибка':'готово'; u.note=(r.printedDocs>1?'⚠ в файле, похоже, '+r.printedDocs+' документа — записан только первый; загрузите остальные отдельными файлами · ':'')
+    // строка «в файле документов: N» не затирается итогом распознавания
+    var was=u.note&&/^в файле документов/.test(u.note)?u.note+' · ':'';
+    // тот же документ уже заведён — второй не появился (владелец 10.12.2026)
+    if(r&&r.ok&&r.mergedInto){ var mi=r.mergedInto; u.state='готово'; u.fileId=mi.fileId;
+      u.note=was+(mi.scan==='attached'?'такой документ уже был без скана ('+(mi.docNo||'')+' от '+(mi.date||'')+') — скан приложен к нему'
+        :'такой документ уже есть ('+(mi.docNo||'')+' от '+(mi.date||'')+'): номер, дата и сумма совпали — второй раз не заведён'); }
+    else if(r&&r.ok&&r.movedToInvoice){ u.state='готово'; u.note=r.movedToInvoice==='existed'?'это счёт — такой уже есть в «Счетах на оплату» Снаба':'это счёт — перенесён в «Счета на оплату» Снаба, ждёт одобрения'; }
+    else if(r&&r.ok){ u.state=r.printedDocs>1?'ошибка':'готово'; u.note=was+(r.printedDocs>1?'⚠ в файле, похоже, '+r.printedDocs+' документа — записан только первый; загрузите остальные отдельными файлами · ':'')
       +'позиций: '+(r.positions||0)+(r.dup?' · ⚠ возможно дубль ('+((r.dupOf||{}).docNo||'')+')':''); }
     else { u.state='ошибка'; u.note=(r&&r.error)||'не распозналось'; }
     drawUpl(); recNext(i+1);
@@ -681,11 +705,12 @@ function renderDoc(){
       +(act.length?'<div class="dprog"><i><b style="width:'+pct+'%"></b></i>разнесено '+done+' из '+act.length+'</div>':'')+'</div></div>'
     +(h.noFile
       ? '<div class="note info" style="margin-top:var(--s-2)"><div><b>'+(h.fromRecon?'Документ заведён по строке акта сверки, скана нет.':'Документ заведён из выгрузки 1С, скана нет.')+'</b> '+(h.note1c?esc(h.note1c)+'. ':'')
-          +'В расчётах с поставщиком он участвует. Когда загрузите скан этой накладной или акта через «⬆️ Загрузить документы», система сама соединит его с этой записью — второго долга не появится. '
-          +'<a href="javascript:void(0)" onclick="editHead()">✎ изменить шапку</a></div></div>'
+          +'В расчётах с поставщиком он участвует. '
+          +'<button class="sm" onclick="pickScan()">📎 Приложить скан</button> <a href="javascript:void(0)" onclick="editHead()">✎ изменить шапку</a></div></div>'
       : '<div class="muted" style="font:var(--t-small);margin-top:var(--s-1)">Реквизиты пойдут в 1С — если распознались неверно: '
         +'<a href="javascript:void(0)" onclick="editHead()">✎ изменить шапку</a>'
-        +(h.file?' · <a href="'+esc(h.file)+'" target="_blank">открыть файл на Диске</a>':'')+'</div>')
+        +(h.file?' · <a href="'+esc(h.file)+'" target="_blank">открыть файл на Диске</a>':'')
+        +' · <a href="javascript:void(0)" onclick="pickScan()" title="приложить другой файл к этому же документу: шапка, строки и проводки не меняются">📎 заменить скан</a></div>')
     +(h.onec&&(!h.noFile||Math.abs(h.onec.sum-(h.sumGross||0))>=0.01) ? (Math.abs(h.onec.sum-(h.sumGross||0))>=0.01
         ? '<div class="note bad" style="margin-top:var(--s-2)"><div><b>Расходится с 1С:</b> в 1С документ на '+money(h.onec.sum)+', у нас на '+money(h.sumGross)+' '+esc(h.cur||'BYN')+' (выгрузка 1С от '+esc(h.onec.at)+'). Сверьте со сканом: ошибка либо в распознавании, либо в 1С.</div></div>'
         : '<div class="muted" style="font:var(--t-small);margin-top:var(--s-1)">✓ Есть в 1С, сумма совпадает (выгрузка от '+esc(h.onec.at)+'). Обратно в 1С этот документ не выгружается.</div>') : '')
