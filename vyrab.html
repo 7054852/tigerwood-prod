@@ -485,6 +485,7 @@ function actWorkers(){
 function attr(s){ return esc(s).replace(/'/g,'&#39;'); }
 function payNote(l){
   // ⚠ у подряда SUM=0 ВСЕГДА (зарплату не платим) — без своей ветки он читался как ошибка ввода листа
+  if(l&&l.salary) return 'вы на окладе — наряд для учёта работы, зарплата по табелю';
   if(l&&l.kind==='подряд') return 'подряд — платим подрядчику по акту, не зарплатой';
   if(l&&l.kind==='лист') return 'оплачено деталями';
   if(l&&l.redo==='свой брак') return 'свой брак — без оплаты';
@@ -1459,6 +1460,12 @@ function renderMySummary(r){
   var box=document.getElementById('mysum'); if(!box) return;
   (function(){
     var items=(r&&r.items)||[], pr=(r&&r.payroll)||[], zp=pr.length?pr[0].sum:0;
+    if(r&&r.salary){
+      var rec=items.slice(0,5).map(function(it){ return '<div class="row"><span class="muted">'+esc(it.date)+' · '+esc(it.op)+(it.note?(' · '+esc(it.note)):'')+'</span><span class="muted">'+esc(it.status)+'</span></div>'; }).join('');
+      box.innerHTML='<div class="card"><div class="row"><b>💼 Вы на окладе</b></div><div class="muted" style="font:var(--t-small)">Наряды — учёт работы, на зарплату не влияют. Зарплата считается по табелю: дни, когда вы вышли на работу.</div>'
+        +(rec?'<div class="muted" style="margin-top:var(--s-2)">Последние отчёты:</div>'+rec:'')+'</div>';
+      return;
+    }
     // ещё не принятое за месяц — по статусу строки (sum есть у всех строк журнала); подряд — не зарплата
     var pend=0, qcs=0;
     items.forEach(function(it){ if(it.kind==='подряд') return;
@@ -2023,6 +2030,7 @@ function renderJournal0(){
     if(it.kind==='подряд') return;   // подрядчик — не работник: его деньги идут расходом в Фин.гений
     if(!pw[it.worker]){ pw[it.worker]=1; pn++; } ptot+=it.sum||0; });
   pay.innerHTML='';
+  if(r&&r.salary){ pay.innerHTML='<span class="muted">Вы на окладе: наряды — учёт работы, зарплата считается по табелю.</span>'; pn=0; }
   if(pn){
     // часы по табелю — только без фильтра: при фильтре по заказу или операции «р/ч» делил бы часть денег на все часы
     var hall=0, hk=(r&&r.hours)||{};
@@ -2072,8 +2080,9 @@ function renderJournal0(){
         var st=it.status==='ждёт ОТК'?' <span class="pill warn" title="принято мастером, ждёт приёмку ОТК — сумма в итог пока не входит">🔎 ждёт ОТК</span>':'';
         // почему строка без оплаты, говорит плашка у детали («с листа», «свой брак», «подряд») и подсказка у нуля;
         // отдельной строкой — только ошибка ввода: деталь оплачивается листом, а листа в наряде нет
-        var unpaid=it.paid===false&&it.status!=='ждёт ОТК', noSheet=unpaid&&it.kind!=='подряд'&&it.kind!=='лист'&&it.redo!=='свой брак'&&!it.sheet&&!it.machine;
-        if(unpaid) money='<span title="без оплаты: '+esc(payNote(it))+'">'+money+'</span>';
+        var unpaid=it.paid===false&&it.status!=='ждёт ОТК', noSheet=unpaid&&!it.salary&&it.kind!=='подряд'&&it.kind!=='лист'&&it.redo!=='свой брак'&&!it.sheet&&!it.machine;
+        if(it.salary) money='<span class="muted" title="'+esc(payNote(it))+'">оклад</span>';
+        else if(unpaid) money='<span title="без оплаты: '+esc(payNote(it))+'">'+money+'</span>';
         // след приёмки: кто принял и сколько вернул — видно и рабочему, и мастеру; у неоплаченной строки — причина
         var note=(it.qcBy?('🔎 принял '+esc(it.qcBy)+(it.qcAt?(' · '+esc(it.qcAt)):'')+(it.qcBad>0?(' · <span class="err">на переделку '+it.qcBad+' шт</span>'):'')):'')
           +(noSheet?((it.qcBy?' · ':'')+'<span class="warn">⚠ '+payNote(it)+'</span>'):'');
