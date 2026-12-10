@@ -196,6 +196,8 @@
 </div>
 
 <div class="scrim ov" id="ov"><div class="modal dlg lg" id="modal"></div></div>
+<!-- окно поверх карточки документа: «＋ новая статья» -->
+<div class="scrim ov" id="ov2"><div class="modal dlg md" id="modal2"></div></div>
 
 <script>
 var BASE=(window.TW_CFG&&TW_CFG.hub)||'https://script.google.com/macros/s/AKfycbxbCSBcKbG-az-3-_JPJpMLtlQHenJJftHwXM_N-7PvBMfHWVD6xqxDD36nrmtBIz8W/exec';   // адрес задаёт tw-config.js; запасной — живой GAS
@@ -612,7 +614,7 @@ function post1c(t, posted, tries){
 }
 
 // ─────────── карточка документа (11.11.2026: файл слева, строки справа; материал, листы и цену считает сервер) ───────────
-var DOC=null, POS=[], MATS=[], EDIT={}, NEWM={}, FIND={}, ALERT=5, DMSG=null, SETL=null, REJ=false, RETS=[], RET=null;
+var NEWCAT=null, DOC=null, POS=[], MATS=[], EDIT={}, NEWM={}, FIND={}, ALERT=5, DMSG=null, SETL=null, REJ=false, RETS=[], RET=null;
 var ORIGIN=(function(){ try{ return new URL(BASE).origin; }catch(e){ return ''; } })();
 var WHY={ colour:'код цвета совпал', article:'по артикулу этого поставщика', alias_sup:'так называл этот поставщик', alias:'так называл другой поставщик', sup_name:'название у поставщика', size:'тот же габарит', similar:'похоже по названию' };
 function closeOv(){ BACK=[]; $('ov').className='scrim ov'; $('modal').className='modal dlg lg'; $('modal').innerHTML=''; }
@@ -633,7 +635,7 @@ function openDoc(fileId, keep, fromLed){
     $('modal').innerHTML='<div class="fview" id="fview"></div><div class="fbody" id="dbody"><div class="center muted">Загрузка документа…</div></div>'; keep=false; }
   api({vapi:'docpositions', file:fileId}).then(function(r){
     if(!r||!r.ok){ $('dbody').innerHTML='<button class="x ic" onclick="closeOv()">✕</button><div class="err">'+esc((r&&r.error)||'ошибка')+'</div>'; return; }
-    DOC=r.header||{fileId:fileId}; DOC.fileId=fileId; SETL=r.settlement||null; INVL=r.invoice||null; RECON=r.recon||null; RETS=r.returns||[]; POS=r.positions||[]; MATS=r.mats||[]; EDIT={}; NEWM={}; FIND={}; SPLIT={}; HIST={}; ALERT=r.alertPct||ALERT;
+    DOC=r.header||{fileId:fileId}; DOC.fileId=fileId; NEWCAT=r.newCat||null; SETL=r.settlement||null; INVL=r.invoice||null; RECON=r.recon||null; RETS=r.returns||[]; POS=r.positions||[]; MATS=r.mats||[]; EDIT={}; NEWM={}; FIND={}; SPLIT={}; HIST={}; ALERT=r.alertPct||ALERT;
     CLASSES=r.classes||CLASSES; CLASSMAP=r.classMap||CLASSMAP;
     SERVICES=r.services||SERVICES; TYPES=r.types||TYPES; CATS=r.cats||CATS; MATST=r.matStatya||MATST;
     REJ=false; if(!keep) renderView();
@@ -963,6 +965,7 @@ function posCard(p,i){
   var form='<div class="ln-form">'
     +(p.manual?'<div class="note warn" style="margin:var(--s-2) 0 0"><div><b>Эта закупка уже внесена вручную:</b> '+esc(p.manual.mat)+' — '+qf(p.manual.qty)+' от '+esc(p.manual.date)+' на ту же сумму. При проведении строки ручная запись будет заменена, второй закупки не появится.</div></div>':'')
     +pcRow('Статья расхода','<select id="ps'+i+'" style="min-width:220px;flex:1;max-width:420px" onchange="setStat('+i+')">'+statOpts(p.statya)+'</select>'
+      +(NEWCAT?'<a href="javascript:void(0)" title="нужной статьи нет в списке — добавить в справочник «Финансов» и сразу выбрать здесь" onclick="newCatOpen('+i+')">＋ новая статья</a>':'')
       +'<span class="plbl" title="счёт бухучёта: подставляется из справочника статей (Финансы → Справочники)">счёт</span><input class="xs" id="pa'+i+'" value="'+esc(p.acct||'')+'" placeholder="—" title="счёт бухучёта: подставляется из справочника статей; для этой строки можно вписать другой" onchange="savePos('+i+',{acct:this.value})">'
       +(p.statya&&!isMat?'<a href="javascript:void(0)" class="muted" title="в акте обычно все строки — про одно: поставить эту статью всем неразнесённым строкам без материала" onclick="statToAll('+i+')">→ ко всем строкам</a>':'')
       +(!p.statya?'<div class="pnote warn">выберите статью расхода — без неё строка не проведётся'+(MATST?'. Материал из нашего реестра выбирается у статьи «'+esc(MATST)+'»':'')+'</div>'
@@ -1005,6 +1008,33 @@ function statOpts(cur){
   CATS.forEach(function(c){ var g=c.group||'Прочее'; if(!by[g]){ by[g]=[]; groups.push(g); } by[g].push(c); if(c.name===cur) has=true; });
   return '<option value="">— выберите статью —</option>'+(cur&&!has?'<option value="'+esc(cur)+'" selected>'+esc(cur)+' — нет в справочнике</option>':'')
     +groups.map(function(g){ return '<optgroup label="'+esc(g)+'">'+by[g].map(function(c){ return '<option value="'+esc(c.name)+'"'+(c.name===cur?' selected':'')+'>'+esc(c.name)+(c.acct?' · '+esc(c.acct):'')+'</option>'; }).join('')+'</optgroup>'; }).join('');
+}
+// ─────────── «＋ новая статья» (владелец 10.12.2026): те же поля и та же запись, что в справочнике «Финансов» (fincatadd) — статья добавляется и сразу выбирается в строке ───────────
+var NC_I=-1;
+function newCatOpen(i){
+  NC_I=i; var opt=function(list,sel){ return '<option value="">—</option>'+list.map(function(x){ return '<option'+(x===sel?' selected':'')+'>'+esc(x)+'</option>'; }).join(''); };
+  var row=function(k,v){ return '<div class="prow"><span class="plbl" style="min-width:150px">'+k+'</span>'+v+'</div>'; };
+  $('ov2').className='scrim ov on';
+  $('modal2').innerHTML='<button class="x ic" onclick="newCatClose()">✕</button><h3>Новая статья расхода</h3>'
+    +row('Название','<input id="ncName" style="flex:1;min-width:180px">')
+    +row('Направление','<select id="ncGroup" style="flex:1;min-width:180px">'+opt(NEWCAT.groups,'')+'</select>')
+    +row('Вид деятельности','<select id="ncAct" style="flex:1;min-width:180px">'+opt(NEWCAT.activities,'Операционная')+'</select>')
+    +row('Счёт бухучёта','<input id="ncAcct" placeholder="10.01, 26, 44" style="width:160px">')
+    +row('Закрывающий документ','<select id="ncDoc"><option value="1">требуется</option><option value="0">не требуется</option></select>')
+    +'<div class="muted" style="font:var(--t-small)">Статья появится в справочнике «Финансы → Справочники» и сразу встанет в строку '+(i+1)+'. Счёт бухучёта получат строки документов с этой статьёй.</div>'
+    +'<div class="dfoot"><button id="ncBtn" onclick="newCatSave()">Сохранить и выбрать</button><button class="sec" onclick="newCatClose()">Отмена</button><span class="msg" id="ncMsg"></span></div>';
+  setTimeout(function(){ var e=$('ncName'); if(e) e.focus(); },50);
+}
+function newCatClose(){ $('ov2').className='scrim ov'; $('modal2').innerHTML=''; }
+function newCatSave(){
+  var b=$('ncBtn'), m=$('ncMsg'), d={ name:$('ncName').value.trim(), group:$('ncGroup').value, activity:$('ncAct').value, acct:$('ncAcct').value.trim(), doc:$('ncDoc').value==='1', kind:'expense' };
+  if(!d.name||!d.group||!d.activity){ m.className='msg err'; m.textContent='впишите название и выберите направление и вид деятельности'; return; }
+  b.disabled=true; m.className='msg'; m.textContent='Сохраняю статью…';
+  apiPost({vapi:'fincatadd', data:JSON.stringify(d)}).then(function(r){
+    b.disabled=false; if(!r||!r.ok){ m.className='msg err'; m.textContent=(r&&r.error)||'статья не сохранилась'; return; }
+    // в список выбора — сразу, без перезагрузки карточки; счёт строке ставит сервер по статье
+    CATS.push({ name:d.name, group:d.group, acct:d.acct }); newCatClose(); if(NC_I>=0&&POS[NC_I]) savePos(NC_I,{statya:d.name});
+  }).catch(function(){ b.disabled=false; m.className='msg err'; m.textContent='связь оборвалась — проверьте справочник, прежде чем сохранять ещё раз'; });
 }
 function pcRow(k,v){ return '<div class="pc-row"><div class="k">'+k+'</div><div class="v">'+v+'</div></div>'; }
 // ─────────── разбить строку на несколько материалов (владелец 14.11.2026) ───────────
