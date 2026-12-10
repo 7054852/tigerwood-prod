@@ -222,6 +222,21 @@
     // у первой операции детали (упаковка фурнитуры, раскрой) перед ней ничего не «лежит»: ⚠ не ставим, сверх заказа — просто пометка
     return { ref:r, who:who, first:!r.prev, warn:!!r.prev&&t.qty>0&&t.qty>r.avail+prevQty+0.001, over:t.qty>r.left+0.001 };
   }
+  /* путь детали до этой операции (владелец 10.12.2026: «нажал на операцию — видишь, что до этого есть, что подано и принято, что не принято»):
+     по шагу — сколько лежит перед ним (принято; «сдано, ждёт проверки» — отдельно) и кто на нём сегодня */
+  function chainHtml(t,h){
+    if(!h||!h.ref||h.ref.level==='изделие'||h.ref.fin!=null) return '';
+    var r=h.ref, steps=(S.refs||[]).filter(function(x){ return x.order===r.order&&x.level!=='изделие'&&x.fin==null&&lc(x.detail)===lc(r.detail)&&x.rank<=r.rank; })
+      .sort(function(a,b){ return a.rank-b.rank; });
+    if(steps.length<2) return '';
+    steps=steps.slice(-6);
+    var rows=steps.map(function(x){
+      var who=[]; people().forEach(function(p){ p.tasks.forEach(function(y){ if(y.id!==t.id&&y.order===r.order&&lc(y.detail)===lc(r.detail)&&lc(y.op)===lc(x.op)) who.push(shortName(p.name)+(y.qty?' '+qtyS(y.qty):'')); }); });
+      var ok=Math.max(0,(x.avail||0)-(x.pend||0)), me=x.rank===r.rank;
+      return '<tr'+(me?' class="me"':'')+'><td>'+esc(x.op)+'</td><td class="n">'+(x.rank===0?'<i>первая</i>':(ok>0?qtyS(ok):(x.pend>0?'':'·')))
+        +(x.pend>0?' <span class="pd" title="сдано нарядом на предыдущей операции, мастер ещё не принял">+'+qtyS(x.pend)+' сдано</span>':'')+'</td><td>'+esc(who.join(', '))+'</td></tr>'; }).join('');
+    return '<div class="cb-path"><table><thead><tr><th>Путь детали · '+esc(r.order)+'</th><th class="n">лежит перед</th><th>сегодня</th></tr></thead><tbody>'+rows+'</tbody></table></div>';
+  }
   function hintText(t,h){
     if(!h) return '';
     var a=[];
@@ -1330,7 +1345,7 @@
           +'<div class="cb-fl wide'+(t.title?'':' cb-fold')+'" id="cbNoteBox"><label for="cbNote">Примечание</label><textarea id="cbNote" rows="1" placeholder="необязательно: что учесть">'+esc(t.title||'')+'</textarea></div>'+fOv))
       +'</div>'
       +(t.unplanned?'<div class="cb-hint">Вне плана: сдано нарядом, а в плане человека этой работы не было. Правится как любой блок; в план дня не входит. Поставите ему эту работу в план — блок сольётся с ней. Убрать блок — уберите строку наряда в «Выработке».</div>':'')
-      +(h?'<div class="cb-hint'+(h.warn?' warn':'')+'">'+esc(hintText(t,h))+'</div>':'')+(t.done>0&&!canDone?'<div class="cb-hint ok">сдано нарядами: '+qtyS(t.done)+' из '+qtyS(t.qty)+' шт'+(t.rate?' · '+money(t.done*t.rate)+' ₽':'')+'</div>':'')
+      +(h?'<div class="cb-hint'+(h.warn?' warn':'')+'">'+esc(hintText(t,h))+'</div>'+chainHtml(t,h):'')+(t.done>0&&!canDone?'<div class="cb-hint ok">сдано нарядами: '+qtyS(t.done)+' из '+qtyS(t.qty)+' шт'+(t.rate?' · '+money(t.done*t.rate)+' ₽':'')+'</div>':'')
       // вставить работу рядом с этой (владелец 01.12.2026): блоки стоят вплотную — на шкале между ними не нажать
       +(t.unplanned||t.ov?'':'<div class="cb-insb"><button class="sec sm" id="cbInsB">＋ работу перед</button><button class="sec sm" id="cbInsA">＋ работу после</button></div>')
       +(simple?'<div id="cbErrSlot"></div>':'<div id="cbErr"></div>')+'<div class="dlg-btns cb-eb">'+(t.unplanned?'':'<button class="gho sm del" onclick="twCrewBoard._del()">Удалить</button>')+'<button class="gho sm" onclick="twCrewBoard._copy()" title="скопировать блок, чтобы вставить его в другом месте: у другого человека, на другое время или в другом дне">⧉<span class="cb-bx"> Копировать</span></button>'+(people().length>1?'<button class="gho sm" id="cbSplitBtn" title="отдать часть работы другому человеку: выберите, кому и сколько штук">✂<span class="cb-bx"> Разделить</span></button>':'')+'<span class="cb-sp"></span>'
