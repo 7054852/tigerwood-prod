@@ -271,7 +271,7 @@ function CARD(e){ return '<div style="padding:var(--s-4);line-height:1.5">'
   <label>Операции — отметьте всё, что сделали с этими деталями</label><div id="ops" class="oplist"></div>
   <label>Количество деталей</label><input id="qty" type="number" min="0" inputmode="numeric" oninput="calc()" placeholder="сколько деталей прошли эти операции">
   <div id="mbox" style="display:none"><label>Минут на станке <span class="muted" style="font:var(--t-small)">— оплата по времени; 0, если время записал напарник</span></label><input id="minq" type="number" min="0" max="1440" step="1" inputmode="numeric" oninput="calc()" placeholder="например 90"></div>
-  <div id="colbox" style="display:none"><label>Цвет детали<select id="colq" onchange="calc()"></select></label></div>
+  <div id="colbox" style="display:none"><label>Цвет детали</label><div id="colq" style="display:flex;flex-wrap:wrap;gap:var(--s-2)"></div></div>
   <div id="pabox" style="display:none" class="row"><label style="flex:1">Вернул на шлифовку, шт<input id="rwsq" type="number" min="0" inputmode="numeric" oninput="calc()" placeholder="0"></label><label style="flex:1">маляру, шт<input id="rwpq" type="number" min="0" inputmode="numeric" oninput="calc()" placeholder="0"></label></div>
   <div class="sum" id="sum">—</div>
   <button class="sec" onclick="addToCart()">＋ Добавить в наряд</button>
@@ -974,16 +974,22 @@ function selOps(){
 // поданная обычной формой, она даёт ноль — так и получился наряд Гончара 11.09 на 0 р.
 function opPaid(o){ var p=payOf(o); return !o || (p!=='только чпу' && p!=='за лист' && p!=='по времени' && p!=='без оплаты'); }
 // цвет детали (10.12.2026): у операции «в цвет» и следующих за ней сервер отдаёт цвета раскладки (o.cols) — форма спрашивает один
-var COLSIG='';
+// выбор — кнопками с кружком цвета (10.12.2026): в списке <select> кружок не нарисовать, а кнопку видно и в перчатках
+var COLSIG='', COLSEL='', COLLIST=[];
+// кружок цвета: цвет приходит с сервера (примерный, по коду краски); нет — только название
+function cdot(h){ return /^#[0-9a-fA-F]{6}$/.test(h||'')?'<span style="display:inline-block;width:1.1em;height:1.1em;border-radius:50%;border:1px solid var(--line);vertical-align:-.2em;margin-right:.35em;background:'+h+'"></span>':''; }
+function colDraw(){ var s=document.getElementById('colq'); if(!s) return;
+  s.innerHTML=COLLIST.concat([{id:'-',name:'другой цвет (не из списка)',hex:''}]).map(function(c){
+    return '<button type="button" class="sm'+(COLSEL===c.id?'':' sec')+'" style="width:auto" onclick="colPick(\''+esc(c.id)+'\')">'+cdot(c.hex)+esc(c.name)+'</button>'; }).join(''); }
+function colPick(id){ COLSEL=id; colDraw(); }
 function selCols(sel){ var out=[], seen={}; sel.forEach(function(o){ (o.cols||[]).forEach(function(c){ if(!seen[c.id]){ seen[c.id]=1; out.push(c); } }); }); return out; }
 function colFill(cols){
   var b=document.getElementById('colbox'), s=document.getElementById('colq'); if(!b||!s) return;
   b.style.display=cols.length?'':'none';
   var sig=cols.map(function(c){ return c.id; }).join(',');
   // список меняем только когда изменился набор цветов — иначе выбор слетал бы на каждой цифре количества
-  if(sig===COLSIG) return; COLSIG=sig;
   // «другой цвет» — деталь красят не в цвет раскладки (белый товар, лак): наряд идёт без цвета
-  s.innerHTML='<option value="">— выберите цвет —</option>'+cols.map(function(c){ return '<option value="'+esc(c.id)+'">'+esc(c.name)+'</option>'; }).join('')+'<option value="-">другой цвет (не из списка)</option>';
+  if(sig===COLSIG) return; COLSIG=sig; COLSEL=''; COLLIST=cols; colDraw();
 }
 function calc(){
   var q=Number(document.getElementById('qty').value)||0, sel=selOps(), el=document.getElementById('sum');
@@ -1060,7 +1066,7 @@ function addToCart(){
   if(!sel.length){ wmsg('<span class="err">Отметьте операции</span>'); return; }
   var tm=sel.filter(isTime), pa=sel.some(isPA), hr=Number(DATA.devHourRate)||0, mins=tm.length?numOrNull('minq'):0;
   var rws=pa?(numOrNull('rwsq')||0):0, rwp=pa?(numOrNull('rwpq')||0):0;
-  var cols=isProdMode()?[]:selCols(sel), cs=document.getElementById('colq'), col=cols.length&&cs?cs.value:'', colName='';
+  var cols=isProdMode()?[]:selCols(sel), col=cols.length?COLSEL:'', colName='';
   cols.forEach(function(c){ if(c.id===col) colName=c.name; });
   if(cols.length&&!colName&&col!=='-'){ wmsg('<span class="err">Выберите цвет детали</span>'); return; }
   if(tm.length>1){ wmsg('<span class="err">Станок: отметьте одну операцию — минуты пишутся на каждую отдельно</span>'); return; }
@@ -1089,7 +1095,7 @@ function addToCart(){
     if(isPA(o)){ it.rws=rws; it.rwp=rwp; }
     CART.push(it);
   });
-  ['qty','minq','rwsq','rwpq'].forEach(function(id){ var e=document.getElementById(id); if(e) e.value=''; }); fillOps(); wmsg(''); renderCart(); saveDraft();
+  ['qty','minq','rwsq','rwpq'].forEach(function(id){ var e=document.getElementById(id); if(e) e.value=''; }); COLSEL=''; colDraw(); fillOps(); wmsg(''); renderCart(); saveDraft();
 }
 // ── РАЗРАБОТКА НОВОГО ПРОДУКТА (владелец 09.10.2026): МИНУТЫ × ставка часа / 60 («Компания и настройки»), на проверку мастеру,
 // без премии и ночной. Строка вне заказа и без детали — готовность заказов не двигает.
@@ -2935,7 +2941,7 @@ function lineName(it){ var d=String(it.detail||''), m=String(it.model||'').trim(
 function devIco(it){ return it.note==='станок' ? (esc(it.op)+' · ') : '🧪 '; }
 function lineTxt(it){ return isDev(it) ? (devIco(it)+esc(it.detail)+(it.note&&it.note!=='станок'?(' — '+esc(it.note)):'')+' · '+devMin(Number(it.qty)||0)) : (esc(lineName(it))+' · '+esc(it.op)+' · '+it.qty+' шт'); }
 // станок — отметка строки (10.12.2026): штуки двигают заказ, деньги — минуты соседней строкой
-function colTag(it){ return (it&&it.colour)?' <span class="pill mute" title="цвет детали">'+esc(it.colour)+'</span>':''; }
+function colTag(it){ return (it&&it.colour)?' <span class="pill mute" title="цвет детали">'+cdot(it.colourHex)+esc(it.colour)+'</span>':''; }
 function machTag(it){ return (it&&it.machine)?' <span class="pill mute" title="сделано на станке: штуки двигают заказ, оплата — по времени, минутами">⚙ станок</span>':''; }
 // в «Проверке» отметка — кнопка: показывает, как записано, нажатие меняет
 function machBtn(l){ return ' <button class="sm sec mflip" onclick="machFlip(\''+esc(l.id)+'\','+(l.machine?0:1)+')" title="'+(l.machine?'записано «на станке»: оплата по времени. Нажмите, если делали руками':'записано «руками»: сдельно. Нажмите, если делали на станке')+'">'+(l.machine?'⚙ на станке':'✋ руками')+'</button>'; }
