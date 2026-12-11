@@ -127,7 +127,7 @@
     if(!keepMsg) S.msg='';
     return S.o.api({ vapi:'crewboard', date:S.date }).then(function(r){
       if(!r||!r.ok){ S.d=null; S.el.innerHTML='<div class="center err">'+esc((r&&r.error)||'Не загрузилось')+'</div>'; return; }
-      S.d=r; draw(); carryCount(); if(!S.refs||Date.now()-S.refsAt>90000) loadRefs();
+      S.d=r; draw(); carryCount(); packLoad(); if(!S.refs||Date.now()-S.refsAt>90000) loadRefs();
     }).catch(function(){ S.el.innerHTML='<div class="center err">Связь оборвалась. <a href="javascript:void(0)" onclick="twCrewBoard.reload()">Повторить</a></div>'; });
   }
   // счётчик на кнопке «Недоделанное» (владелец 29.11.2026): сколько работ ждёт переноса на этот день; в прошедших днях переносить некуда.
@@ -143,14 +143,38 @@
       S.carryN=r.count>0?r.count:0; S.carryFrom=r.from||''; drawActions();
     }).catch(function(){}); },300);
   }
+  /* ── упаковка: хватит ли готовых деталей всем, кто стоит в плане (владелец 11.12.2026: «поставили упаковать один — другой уже нельзя, план должен сказать») ──
+     Считает сервер (crewpack): упаковка плана берёт детали по порядку — день, потом время. Спрашиваем там же, где счётчик «Недоделанное»: день открыт или изменён. */
+  var packT=0;
+  function packLoad(){
+    var date=S.date; clearTimeout(packT);
+    if(S.pack&&S.pack.date!==date) S.pack=null;
+    if(!S.d||S.d.date<S.d.today) return;
+    packT=setTimeout(function(){ var rev=S.rev; S.o.api({ vapi:'crewpack', date:date }).then(function(r){
+      if(!r||!r.ok||date!==S.date) return; if(rev!==S.rev){ packLoad(); return; }
+      var was=JSON.stringify(S.pack); S.pack=r; packApply(); if(JSON.stringify(r)===was) return;
+      if(S.dlg&&S.dlg.kind==='add') dlgList(true); packDraw(); }).catch(function(){}); },300);
+  }
+  function packDraw(){ if(idle()) draw(); else if(S.d) packT=setTimeout(packDraw,1000); }
+  // «можно» у упаковки товара — сколько комплектов осталось после всего, что уже стоит в плане
+  function packApply(){ var R=S.pack&&S.pack.rest; if(!R||!S.refs) return; S.refs.forEach(function(r){ var x=r.level==='изделие'&&/^упаковка/i.test(r.op)?R[r.order+'|'+lc(r.eq)+'|'+lc(r.model)]:null; if(x){ r.avail=x.can; r.pend=0; r.pk=x; } }); }
+  function packNeed(t,qty){ var q=qty==null?t.qty:qty; return Math.max(0,Math.max(q,t.done||0)-((t.done||0)-(t.chk||0))); }
+  function packNames(a){ return a.map(function(x){ return '«'+x+'»'; }).join(', '); }
+  function packHtml(t,pk,qty){
+    var n=packNeed(t,qty), bad=n>pk.can+0.001, took=pk.by.length&&pk.alone>pk.can;
+    if(!bad) return '<div class="cb-enough ok"><div><b>Хватит</b> · готовых комплектов '+qtyS(pk.can)+'</div></div>';
+    if(!pk.hold) return '<div class="cb-enough over"><div><b>По заказу осталось '+qtyS(pk.can)+'</b> из '+qtyS(n)+'</div></div>';
+    return '<div class="cb-enough warn"><div><b>Комплектов хватит на '+qtyS(pk.can)+'</b> из '+qtyS(n)+'</div><div class="f">не хватает: '+esc(pk.hold)+'</div>'
+      +(took?'<div class="t">Детали забирает упаковка '+esc(packNames(pk.by))+' — она стоит в плане раньше. Без неё было бы '+qtyS(pk.alone)+'</div>':'')+'</div>';
+  }
   function loadRefs(){
-    return S.o.api({ vapi:'crewrefs' }).then(function(r){ if(r&&r.ok){ S.refs=r.rows||[]; S.freq=r.freq||{}; S.refsAt=Date.now(); draw(); if(S.dlg&&S.dlg.kind==='add') dlgList(); } }).catch(function(){});
+    return S.o.api({ vapi:'crewrefs' }).then(function(r){ if(r&&r.ok){ S.refs=r.rows||[]; S.freq=r.freq||{}; S.refsAt=Date.now(); packApply(); draw(); if(S.dlg&&S.dlg.kind==='add') dlgList(); } }).catch(function(){});
   }
   // ответ записи несёт строки затронутых людей — подменяем их на месте, без перезагрузки дня
   function merge(rows){
     (rows||[]).forEach(function(nr){ var p=person(nr.name); if(p){ p.tasks=nr.tasks; p.sent=nr.sent; p.status=nr.status; p.shift=nr.shift; } });
     draw();
-    carryCount();
+    carryCount(); packLoad();
   }
   /* ── чужие правки: день перечитывается раз в 3 с и перерисовывается, только если на сервере он уже другой ── */
   var POLL_MS=3000;
@@ -166,7 +190,7 @@
       S.polling=0;
       // пока шёл запрос, здесь что-то сделали сами — ответ мог быть снят до нашей записи; возьмём следующий
       if(!r||!r.ok||rev!==S.rev||date!==S.date||!idle()||dayKey(r)===dayKey(S.d)) return;
-      S.undo=rebase(S.undo,S.date,people(),r.people||[]); S.d=r; draw();
+      S.undo=rebase(S.undo,S.date,people(),r.people||[]); S.d=r; draw(); packLoad();
     }).catch(function(){ S.polling=0; });
   }
   // «↶» приводит день к снимку. Чужую правку вносим и в снимки, иначе отмена своего действия откатила бы работу второго человека.
@@ -216,6 +240,8 @@
   }
   function hintOf(t){
     var r=refOf(t); if(!r) return null;
+    var pk=r.level==='изделие'&&S.pack&&S.pack.tasks[t.id];
+    if(pk) return { ref:r, who:[], pk:pk, first:false, warn:!!pk.hold&&packNeed(t)>pk.can+0.001, over:t.qty>r.left+0.001 };
     var prevQty=0, who=[];
     if(r.prev) people().forEach(function(p){ p.tasks.forEach(function(x){
       if(x.id!==t.id&&x.order===t.order&&lc(x.detail)===lc(t.detail)&&lc(x.op)===lc(r.prev)){ prevQty+=x.qty; who.push(shortName(p.name)+' с '+hm(x.start)+(x.qty?' ('+qtyS(x.qty)+' шт)':'')); } }); });
@@ -243,6 +269,7 @@
     return { r:r, rows:rows, come:come, others:planOf(r.op) };
   }
   function supplyHtml(t,h,qty){
+    if(h&&h.pk) return packHtml(t,h.pk,qty);
     var P=pathOf(t,h); if(!P) return '';
     var r=P.r, mine0=Math.max(0,qty-(t.done||0));
     // сверх заказа (владелец 11.12.2026: «не понял, что значит "по заказу уже всё сделано"»): считаем «хватит ли» только на то, что заказу ещё нужно;
@@ -396,6 +423,9 @@
     ps.forEach(function(p){ p.tasks.forEach(function(t){ if(!t.nack) return;
       h+='<button class="cb-nack" onclick="twCrewBoard._edit(\''+esc(t.id)+'\')" title="открыть блок: впишите верное количество в «Сделано всего» — запись исправится">⚠ <b>'+esc(p.name)+'</b> не согласен: '
         +esc(t.op?(t.op+((t.model||t.detail)?' · '+(t.model||t.detail):'')+' — записано '+qtyS(t.done)+' шт'):t.title)+(t.nackNote?', он пишет: «'+esc(t.nackNote)+'»':'')+'</button>'; }); });
+    // упаковке не хватит деталей из-за другой упаковки, стоящей раньше
+    ps.forEach(function(p){ p.tasks.forEach(function(t){ var k=S.pack&&S.pack.tasks[t.id], n=packNeed(t); if(S.pr||!k||!k.hold||!k.by.length||!(k.alone>k.can)||!(n>k.can+0.001)) return;
+      h+='<button class="cb-nack" onclick="twCrewBoard._edit(\''+esc(t.id)+'\')">⚠ <b>'+esc(p.name)+'</b>: упаковать «'+esc(t.model)+'» получится '+(qtyS(k.can)||'0')+' из '+qtyS(n)+' — детали забирает упаковка '+esc(packNames(k.by))+' ('+esc(k.hold)+')</button>'; }); });
     return h?'<div class="cb-nacks">'+h+'</div>':'';
   }
   // сколько денег человеку планировали и сколько он сделал (владелец 30.11.2026: «чётко видно, не выполнено или перевыполнено, без нагромождения»).
@@ -1015,7 +1045,7 @@
     return '<div class="cb-li'+(i===sel?' sel':'')+(inBag(r)?' on':'')+'" data-i="'+i+'"><span class="cb-ck2" aria-hidden="true">'+(inBag(r)?'✓':'')+'</span><span class="cb-dot'+colorOf(r.group)+'"></span>'
           +'<span class="cb-lt"><b>'+esc(r.op)+(r.fin?' · '+esc(r.fin):'')+'</b> · '+esc(r.level==='изделие'?(r.model||r.eq):r.detail)+'<i>'+esc(r.order)+(r.name?' · '+esc(r.name):'')+'</i></span>'
           // переделка (30.11.2026): сколько лежит на переделке; расценка — та же доля, что при подаче наряда
-          +'<span class="cb-ln">'+(r.fin!=null?(r.avail>0?'на переделке '+qtyS(r.avail):'на переделке нет')+'<i>'+String(r.rate).replace('.',',')+' ₽/шт</i>':!(r.left>0)?('сделано<i>'+qtyS(r.done)+' из '+qtyS(r.need)+'</i>'):r.prev?('можно '+qtyS(r.avail)+'<i>осталось '+qtyS(r.left)+'</i>'):('по заказу '+qtyS(r.left)+'<i>первая операция</i>'))+'</span></div>';
+          +'<span class="cb-ln">'+(r.fin!=null?(r.avail>0?'на переделке '+qtyS(r.avail):'на переделке нет')+'<i>'+String(r.rate).replace('.',',')+' ₽/шт</i>':!(r.left>0)?('сделано<i>'+qtyS(r.done)+' из '+qtyS(r.need)+'</i>'):r.prev||r.pk?('можно '+qtyS(r.avail)+(r.pk&&r.pk.by.length&&r.pk.alone>r.pk.can?'<i>детали в плане: '+esc(r.pk.by.join(', '))+'</i>':'<i>осталось '+qtyS(r.left)+'</i>')):('по заказу '+qtyS(r.left)+'<i>первая операция</i>'))+'</span></div>';
   }
   function dlgList(keep){
     var d=S.dlg; if(!d||d.kind!=='add'||d.pick) return;
@@ -1389,7 +1419,7 @@
     // «вне плана» — уже сданная работа: параллельность ей ни к чему; остальным работам она не положена — только раскрою на ЧПУ (владелец 01.12.2026)
     if(t.unplanned||!t.cnc) fOv='';
     // «вне плана» — заказ из наряда сразу под названием: по нему видно, не ошибся ли сотрудник
-    openDlg('edit',head+(t.unplanned?'<div class="cb-uord">Заказ в наряде: <b>'+esc(t.order||'без заказа')+'</b><span>не тот заказ — сотрудник ошибся: поправьте строку наряда в «Выработке»</span></div>':'')+doneHtml+(h?(pathOf(t,h)?'<div id="cbSupply">'+supplyHtml(t,h,t.qty)+'</div>':'<div class="cb-hint'+(h.warn?' warn':'')+'">'+esc(hintText(t,h))+'</div>'):'')+(simple?'<div id="cbErr"></div>':'')
+    openDlg('edit',head+(t.unplanned?'<div class="cb-uord">Заказ в наряде: <b>'+esc(t.order||'без заказа')+'</b><span>не тот заказ — сотрудник ошибся: поправьте строку наряда в «Выработке»</span></div>':'')+doneHtml+(h?(h.pk||pathOf(t,h)?'<div id="cbSupply">'+supplyHtml(t,h,t.qty)+'</div>':'<div class="cb-hint'+(h.warn?' warn':'')+'">'+esc(hintText(t,h))+'</div>'):'')+(simple?'<div id="cbErr"></div>':'')
       // действия первого уровня (владелец 10.12.2026: «Заменить, Разделить, Копировать — не прятать»): деталь мог перепутать и рабочий, и бригадир
       +(simple?'<div class="cb-acts" id="cbActs"><button class="sec" id="cbSwapBtn2" title="не та деталь или операция — выбрать другую; сданный наряд перепишется на неё">✎ Заменить</button>'
           +(people().length>1?'<button class="sec" id="cbSplitBtn2" title="отдать часть работы другому человеку">✂ Разделить</button>':'')
