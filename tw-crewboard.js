@@ -229,7 +229,7 @@
     if(!h||!h.ref||h.ref.level==='изделие'||h.ref.fin!=null) return '';
     var r=h.ref, all=(S.refs||[]).filter(function(x){ return x.order===r.order&&x.level!=='изделие'&&x.fin==null&&lc(x.detail)===lc(r.detail); });
     var at=function(k){ for(var i=0;i<all.length;i++) if(all[i].rank===k) return all[i]; return null; };
-    var steps=all.filter(function(x){ return x.rank<r.rank; }).sort(function(a,b){ return a.rank-b.rank; }).slice(-6);
+    var steps=all.filter(function(x){ return x.rank<r.rank; }).sort(function(a,b){ return a.rank-b.rank; }).slice(-6).reverse();   /* ближайшая к этой операции — сверху (владелец 11.12.2026) */
     if(!steps.length) return '';
     var rows=steps.map(function(x){
       var who=[]; people().forEach(function(p){ p.tasks.forEach(function(y){ if(y.id!==t.id&&y.order===r.order&&lc(y.detail)===lc(r.detail)&&lc(y.op)===lc(x.op)) who.push(shortName(p.name)+(y.qty?' — '+qtyS(y.qty)+' шт':'')); }); });
