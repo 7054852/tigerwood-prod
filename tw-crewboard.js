@@ -143,7 +143,7 @@
       S.carryN=r.count>0?r.count:0; S.carryFrom=r.from||''; drawActions();
     }).catch(function(){}); },300);
   }
-  /* ── упаковка: хватит ли готовых деталей всем, кто стоит в плане (владелец 11.12.2026: «поставили упаковать один — другой уже нельзя, план должен сказать») ──
+  /* ── упаковка: хватит ли деталей всем, кто стоит в плане (владелец 11.12.2026: «поставили упаковать один — другой уже нельзя, план должен сказать») ──
      Считает сервер (crewpack): упаковка плана берёт детали по порядку — день, потом время. Спрашиваем там же, где счётчик «Недоделанное»: день открыт или изменён. */
   var packT=0;
   function packLoad(){
@@ -162,9 +162,11 @@
   function packNames(a){ return a.map(function(x){ return '«'+x+'»'; }).join(', '); }
   function packHtml(t,pk,qty){
     var n=packNeed(t,qty), bad=n>pk.can+0.001, took=pk.by.length&&pk.alone>pk.can;
-    if(!bad) return '<div class="cb-enough ok"><div><b>Хватит</b> · готовых комплектов '+qtyS(pk.can)+'</div></div>';
+    // «доделают» — детали, которые к концу этого дня закончат по плану доски (владелец 11.12.2026)
+    var more=pk.now!=null?Math.max(0,pk.can-pk.now):0, src=more>0?'<div class="f">готово сейчас '+qtyS(pk.now)+' · ещё '+qtyS(more)+' доделают по плану</div>':'';
+    if(!bad) return '<div class="cb-enough ok"><div><b>Хватит</b> · комплектов '+qtyS(pk.can)+'</div>'+src+'</div>';
     if(!pk.hold) return '<div class="cb-enough over"><div><b>По заказу осталось '+qtyS(pk.can)+'</b> из '+qtyS(n)+'</div></div>';
-    return '<div class="cb-enough warn"><div><b>Комплектов хватит на '+qtyS(pk.can)+'</b> из '+qtyS(n)+'</div><div class="f">не хватает: '+esc(pk.hold)+'</div>'
+    return '<div class="cb-enough warn"><div><b>Комплектов хватит на '+qtyS(pk.can)+'</b> из '+qtyS(n)+'</div>'+src+'<div class="f">не хватает: '+esc(pk.hold)+'</div>'
       +(took?'<div class="t">Детали забирает упаковка '+esc(packNames(pk.by))+' — она стоит в плане раньше. Без неё было бы '+qtyS(pk.alone)+'</div>':'')+'</div>';
   }
   function loadRefs(){
