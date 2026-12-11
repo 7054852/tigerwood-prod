@@ -1653,6 +1653,8 @@
   function setEnd(dur){ var a=tm($('cbFrom').value); if(a!=null) $('cbTo').value=hm2(a+dur); }
   function saveEdit(){
     var d=S.dlg, f=d&&taskBy(d.id); if(!f) return closeDlg(); var t=f.t, patch={}, a=tm($('cbFrom').value), b=tm($('cbTo').value);
+    // лист ЧПУ и число листов — поля отметки «✓ Выполнено», «Сохранить» их не пишет (бригадир 11.12.2026: «ставлю 15 мм и листы, жму сохранить — не сохраняет»)
+    if($('cbSh')&&!$('cbShW').hidden&&num($('cbSh').value)>0){ dlgErr('Лист и число листов записываются кнопкой «✓ Выполнено» — когда раскрой сделан. «Сохранить» меняет только план: количество деталей и время. Уберите число листов, чтобы сохранить план, или нажмите «✓ Выполнено».'); return; }
     if(a==null||b==null){ dlgErr('Укажите время начала и конца'); return; }
     if(b<=a) b+=1440;   // конец после полуночи
     if($('cbTitle')){ var v=line($('cbTitle').value); if(!v){ dlgErr('Напишите, что делать'); return; } if(v!==t.title) patch.title=v; }
