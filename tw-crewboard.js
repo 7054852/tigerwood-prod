@@ -244,27 +244,33 @@
   }
   function supplyHtml(t,h,qty){
     var P=pathOf(t,h); if(!P) return '';
-    var r=P.r, mine=Math.max(0,qty-(t.done||0)), need=mine+P.others.q, have=r.avail+P.come, gap=Math.round((need-have)*1000)/1000;
+    var r=P.r, mine0=Math.max(0,qty-(t.done||0));
+    // сверх заказа (владелец 11.12.2026: «не понял, что значит "по заказу уже всё сделано"»): считаем «хватит ли» только на то, что заказу ещё нужно;
+    // лишнее — отдельной строкой «впрок», без совета резать больше
+    var forOrder=r.left>=0?Math.min(mine0,Math.max(0,r.left)):mine0, extra=Math.round((mine0-forOrder)*1000)/1000;
+    var mine=forOrder, need=mine+P.others.q, have=r.avail+P.come, gap=Math.round((need-have)*1000)/1000;
     var line, cls;
-    if(!(need>0)){ cls='ok'; line='<b>Всё сдано</b>'; }
+    if(!(mine0>0)){ cls='ok'; line='<b>Всё сдано</b>'; }
+    else if(!(forOrder>0)){ cls='over'; line='<b>Это работа впрок</b> — заказу '+esc(r.order)+' она не нужна: «'+esc(r.op)+'» у этой детали уже пройдена на все '+qtyS(r.need)+' шт заказа'; }
     else if(gap>0.0005){ cls='warn'; line='<b>Не хватит '+qtyS(gap)+' шт</b> — будет '+qtyS(have)+' из '+qtyS(need); }
     else { cls='ok'; line='<b>Хватит</b>'+(have-need>0.0005?' · запас '+qtyS(have-need)+' шт':''); }
-    var f=['нужно '+qtyS(need)+(P.others.q?' (этот блок '+qtyS(mine)+' + '+esc(P.others.who.join(', '))+')':''),
+    var f=!(forOrder>0)?[]:['нужно '+qtyS(need)+(P.others.q?' (этот блок '+qtyS(mine)+' + '+esc(P.others.who.join(', '))+')':''),
       'лежит '+qtyS(r.avail)+(r.pend>0?' (из них '+qtyS(r.pend)+' не принято)':''),
       'дойдёт сегодня '+qtyS(P.come)];
     var tip='';
-    if(gap>0.0005){
+    if(forOrder>0&&gap>0.0005){
       // где добавить: ближайшая операция, перед которой лежит лишнее; добавлять на ней и на всех после неё
       var chain=[];
       for(var k=P.rows.length-1;k>=0;k--){ var x=P.rows[k]; chain.unshift(x.op); if(x.inp-x.thr>=gap-0.0005){ tip='Чтобы хватило: поставьте ещё '+qtyS(gap)+' шт на '+chain.map(function(o){ return '«'+esc(o)+'»'; }).join(' → '); break; } }
       if(!tip) tip='Сегодня столько не дойдёт: детали ещё на более ранних операциях';
     }
-    if(r.left>=0&&qty>r.left+0.001) tip+=(tip?'<br>':'')+(r.left>0?'По заказу осталось '+qtyS(r.left)+' шт — '+qtyS(qty-r.left)+' сверх заказа':'По заказу уже всё сделано — это сверх заказа');
+    if(!(forOrder>0)&&mine0>0) tip='Если эти детали нужны на будущее — оставьте блок. Если нет — поставьте человека на другую работу.';
+    else if(extra>0) tip+=(tip?'<br>':'')+'Заказу осталось '+qtyS(r.left)+' шт, ещё '+qtyS(extra)+' шт в этом блоке — впрок, сверх заказа';
     var rows=P.rows.slice().reverse().map(function(x){
       var v=(x.ok>0?'<b>'+qtyS(x.ok)+'</b>':'')+(x.pend>0?'<span class="pd" title="наряд подан, мастер ещё не принял">'+(x.ok>0?' +':'')+qtyS(x.pend)+' не принято</span>':'')+(!x.ok&&!x.pend?'<span class="z">—</span>':'');
       var d=x.plan>0?('<b>'+qtyS(x.thr)+'</b>'+(x.thr<x.plan-0.0005?'<span class="pd" title="перед операцией лежит меньше, чем в плане"> из '+qtyS(x.plan)+'</span>':'')+'<i>'+esc(x.who.join(', '))+'</i>'):'<span class="z">никого</span>';
       return '<tr><td>'+esc(x.op)+'</td><td class="n">'+v+'</td><td class="n">'+d+'</td></tr>'; }).join('');
-    return '<div class="cb-enough '+cls+'"><div>'+line+'</div><div class="f">'+f.join(' · ')+'</div>'+(tip?'<div class="t">'+tip+'</div>':'')+'</div>'
+    return '<div class="cb-enough '+cls+'"><div>'+line+'</div>'+(f.length?'<div class="f">'+f.join(' · ')+'</div>':'')+(tip?'<div class="t">'+tip+'</div>':'')+'</div>'
       +'<div class="cb-path"><table><thead><tr><th>До «'+esc(r.op)+'» · '+esc(r.order)+'</th><th class="n" title="лежит после операции и ждёт следующую">Готово</th><th class="n" title="сколько операция сделает сегодня по плану доски: не больше, чем перед ней лежит и дойдёт">Дойдёт сегодня</th></tr></thead><tbody>'+rows+'</tbody></table></div>';
   }
   function hintText(t,h){
