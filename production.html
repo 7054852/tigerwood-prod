@@ -902,7 +902,7 @@ function renderShop(){
   if(VIEW!=='shop'||!SHOP) return; var r=SHOP, id=SHOPID, v=mxView();
   OPSR[id]=r; FLOORLOG[id]={};
   var RW=RWPOOL[id]={};
-  (r.products||[]).forEach(function(p){ (p.ops||[]).forEach(function(o){ if(!o.rework) return; var k=(p.eq+'|'+p.model+'|'+o.detail).toLowerCase(); var x=RW[k]=RW[k]||{sand:0,paint:0}; x.sand+=o.rework.sand||0; x.paint+=o.rework.paint||0; }); });
+  (r.products||[]).forEach(function(p){ (p.ops||[]).forEach(function(o){ if(!o.rework) return; var k=(p.eq+'|'+p.model+'|'+o.detail).toLowerCase(); var x=RW[k]=RW[k]||{sand:0,paint:0,ss:0}; x.sand+=o.rework.sand||0; x.paint+=o.rework.paint||0; if(isSSOp(o.op)) x.ss=(x.ss||0)+(o.rework.sand||0); }); });
   var sw='<div class="mxsw">'+[['done','Сделано'],['lie','На участке'],['left','Осталось']].map(function(t){ return '<span class="'+(v===t[0]?'on':'')+'" onclick="shopView(\''+t[0]+'\')">'+t[1]+'</span>'; }).join('')+'</div>';
   var q=(r.queue||[]).map(function(o){ return '<b>'+esc(o.num)+'</b>'+(o.paused?' <span class="muted">(на паузе)</span>':''); }).join(' → ');
   app.innerHTML='<div class="toolbar"><button class="sec" onclick="VIEW=\'list\';render()">← заказы</button> <b>📦 Склад цеха</b><div class="end">'+sw+'</div></div>'
@@ -1518,7 +1518,7 @@ function renderOps(id,r){
   var flags=(r.checks&&r.checks.opFlags)||{};
   // на переделке (вернули с покраски): у варианта — целыми штуками на последней отделочной операции (o.rework), в сводной — сумма по цветам
   var RW=RWPOOL[id]={};
-  (r.products||[]).forEach(function(p){ (p.ops||[]).forEach(function(o){ if(!o.rework) return; var k=(p.eq+'|'+p.model+'|'+o.detail).toLowerCase(); var x=RW[k]=RW[k]||{sand:0,paint:0}; x.sand+=o.rework.sand||0; x.paint+=o.rework.paint||0; }); });
+  (r.products||[]).forEach(function(p){ (p.ops||[]).forEach(function(o){ if(!o.rework) return; var k=(p.eq+'|'+p.model+'|'+o.detail).toLowerCase(); var x=RW[k]=RW[k]||{sand:0,paint:0,ss:0}; x.sand+=o.rework.sand||0; x.paint+=o.rework.paint||0; if(isSSOp(o.op)) x.ss=(x.ss||0)+(o.rework.sand||0); }); });
   var prods=(r.products||[]).map(function(p,pi){ return prodMatrixCard(id,p,pi,flags); }).join('');
   var nP=(r.products||[]).length, issues=((r.checks||{}).issues||[]).length;
   var chk=issues?'<details class="chkd"'+(open['chk_'+id]?' open':'')+' id="chk_'+id+'"><summary>⚠ проверки логики: '+plural(issues,'замечание','замечания','замечаний')+' — показать</summary>'+opsChecksHtml(id,r.checks||{})+'</details>':'';
@@ -1548,7 +1548,7 @@ function jumpOver(id){
 var RWPOOL={};
 /* две клетки «↺ шлифовка / ↺ малярка»: keys — варианты (eq|model|detail) строки; в сводной — все цвета детали */
 function rwCells(id,detail,keys){
-  var RW=RWPOOL[id]||{}, sand=0, paint=0; keys.forEach(function(k){ var x=RW[String(k).toLowerCase()]; if(x){ sand+=x.sand; paint+=x.paint; } });
+  var RW=RWPOOL[id]||{}, sand=0, paint=0; keys.forEach(function(k){ var x=RW[String(k).toLowerCase()]; if(x){ sand+=x.sand-(x.ss||0); paint+=x.paint; } });
   var one=function(v,what){ return v>0?'<td class="lie" title="'+esc(detail+': вернули с покраски на '+what+' и ещё не переделали — на операциях не лежат: '+r1(v))+'"><span class="flf">'+r1(v)+'</span></td>':'<td class="num"><span class="flf z">·</span></td>'; };
   return one(sand,'шлифовку')+one(paint,'малярку');
 }
@@ -1584,6 +1584,8 @@ function mxHead(cols,fin,grp,qc){
   var anyQc=!!(qc&&cols.some(function(c){ return qc[c]; })), sub='';
   // операцию принимает ОТК — общее имя над ДВУМЯ подколонками «ждёт ОТК | принято ✓», как в ведомости переучёта (владелец 29.10.2026)
   var head=cols.map(function(c,i){ var gs=grp&&i>0&&(grp[c]||{}).group!==(grp[cols[i-1]]||{}).group, tw=!!(qc&&qc[c]);
+      if(tw&&qc[c]==='ss'){ sub+='<th class="qs w'+(gs?' gs':'')+'" title="'+esc(c+': отложено контролёром или вернули с покраски — ждёт «Доработки после станка»')+'">доработка</th><th class="qs a" title="'+esc(c+': принято контролёром, можно грунтовать')+'">принята</th>';
+        return '<th class="op qcg'+(gs?' gs':'')+'" colspan="2" title="'+esc(c+': доработка → принята')+'"><span>'+esc(c)+'</span></th>'; }
       if(tw){ sub+='<th class="qs w'+(gs?' gs':'')+'" title="'+esc(c+': сделано и подано нарядом, контролёр ещё не принял')+'">ждёт ОТК</th><th class="qs a" title="'+esc(c+': принято ОТК')+'">принято ✓</th>';
         return '<th class="op qcg'+(gs?' gs':'')+'" colspan="2" title="'+esc(c+': сделано → приёмка ОТК')+'"><span>'+esc(c)+'</span></th>'; }
       return '<th class="op'+(gs?' gs':'')+'"'+(anyQc?' rowspan="2"':'')+' title="'+esc(c)+'"><span>'+esc(c)+'</span></th>'; }).join('');
@@ -1613,12 +1615,16 @@ function perBadge(row){ var v=Object.keys(row.per||{}).map(Number).sort(function
   var t=v.length>1?v[0]+'–'+v[v.length-1]:String(v[0]); return ' <span class="pill mute sh pu" title="'+esc('на одно изделие: '+t+' шт'+(v.length>1?' (в разных товарах по-разному)':''))+'">×'+esc(t)+'</span>'; }
 function mxName(row,noShared){ return '<td class="dn'+(row.done?' done':'')+'" title="'+esc(row.name)+(row.done?' — все операции закрыты':'')+'"><span class="dnx">'+(row.done?'✓ ':'')+esc(row.name)+perBadge(row)+(row.prod?' <span class="pill mute sh">изделие</span>':'')+(row.shared&&!noShared?' <span class="pill mute sh" title="до покраски деталь одинакова во всех цветах">общая</span>':'')+'</span></td>'; }
 /* контрольные операции блока (принимает ОТК) → перед ними колонка «ждёт ОТК» */
-function opQc(ops){ var q={}; (ops||[]).forEach(function(o){ if(o.qcReq) q[o.op]=1; }); return q; }
+function opQc(ops){ var q={}; (ops||[]).forEach(function(o){ if(o.qcReq) q[o.op]=1; else if(isSSOp(o.op)) q[o.op]='ss'; }); return q; }
+/* «Склад шлифовки» (11.12.2026): клетки «доработка | принята» */
+function isSSOp(op){ return /^склад шлифовки$/i.test(String(op||'').trim()); }
+function ssRw(x){ return x?(x.rws!=null?Number(x.rws)||0:Number(x.rework&&x.rework.sand)||0):0; }
 /* клетка «ждёт ОТК»: подано нарядом, контролёр ещё не принял — одна и та же цифра во всех видах (сделано / на участке / осталось) */
 function qcTd(qc,c,x,row){
   if(!qc||!qc[c]) return '';
   if(mxArrow(row,c)) return '<td class="spl qcw"></td>';
   if(!x) return '<td class="no"></td>';
+  if(qc[c]==='ss'){ var w=ssRw(x); return '<td class="qcw'+(w>0?' has':'')+'" title="'+esc((x.detail||row.name)+' · доработка: '+r1(w)+'\nпосле «Доработки после станка» вернутся в шлифованные')+'"><span class="flf'+(w>0?'':' z')+'">'+(w>0?r1(w):'·')+'</span></td>'; }
   var v=Number(x.qc)||0;
   return '<td class="qcw'+(v>0?' has':'')+'" title="'+esc((x.detail||row.name)+' · '+c+'\nждёт ОТК: сделано и подано нарядом, контролёр ещё не принял — '+r1(v)+'\nпосле приёмки перейдут в «'+c+'»')+'"><span class="flf'+(v>0?'':' z')+'">'+(v>0?r1(v):'·')+'</span></td>';
 }
@@ -1911,7 +1917,7 @@ function cntCell(row,c,x){
   return cntInput(ks, Number(x.fact)||0, row, c);
 }
 function cntQc(qc,c,x,row){
-  if(!qc||!qc[c]) return ''; if(!x) return '<td class="no"></td>';
+  if(!qc||!qc[c]) return ''; if(!x||qc[c]==='ss') return '<td class="no"></td>';   // доработку склада шлифовки переучитывают в «↺ доработка» справа
   var ks=cntKeys(CNT.K.qc||{},x.ids); return ks.length?cntInput(ks,Number(x.qc)||0,row,c+' · ждёт ОТК'):'<td class="no"></td>';
 }
 function cntRw(row){
@@ -2049,11 +2055,11 @@ function shortModels(list,all){
   while(w.every(function(x){ return x[n]!==undefined&&x[n]===w[0][n]; })) n++;
   return list.map(function(m){ var x=String(m).split(/\s+/).slice(n); if(x.length>1&&/^fold(able)?$/i.test(x[0])) x=x.slice(1); return x.join(' ')||m; }).join(', ');
 }
-function sumCell(){ return { need:0, ready:0, fact:0, left:0, avail:0, pend:0, qc:0, lifted:0, ids:[], pk:{} }; }
-function sumAdd(c,o){ c.need+=Number(o.need)||0; c.ready+=Number(o.readyEff!=null?o.readyEff:o.ready)||0; c.fact+=Number(o.fact)||0; c.left+=Number(o.left)||0; c.avail+=Number(o.avail)||0; c.pend+=(Number(o.pend)||0)+(Number(o.qc)||0); c.qc+=Number(o.qc)||0; c.lifted+=Number(o.lifted)||0; c.ids.push(o.id);
+function sumCell(){ return { need:0, ready:0, fact:0, left:0, avail:0, pend:0, qc:0, lifted:0, rws:0, ids:[], pk:{} }; }
+function sumAdd(c,o){ c.need+=Number(o.need)||0; c.ready+=Number(o.readyEff!=null?o.readyEff:o.ready)||0; c.fact+=Number(o.fact)||0; c.left+=Number(o.left)||0; c.avail+=Number(o.avail)||0; c.pend+=(Number(o.pend)||0)+(Number(o.qc)||0); c.qc+=Number(o.qc)||0; c.lifted+=Number(o.lifted)||0; c.rws+=Number(o.rework&&o.rework.sand)||0; c.ids.push(o.id);
   if(o.placeQty!=null&&o.place) c.pk[o.place]=Math.max(0,Number(o.placeQty)||0); }
 
-function sumMerge(c,x){ ['need','ready','fact','left','avail','pend','qc','lifted'].forEach(function(k){ c[k]+=x[k]; }); c.ids=c.ids.concat(x.ids); Object.keys(x.pk||{}).forEach(function(k){ c.pk[k]=x.pk[k]; }); }
+function sumMerge(c,x){ ['need','ready','fact','left','avail','pend','qc','lifted','rws'].forEach(function(k){ c[k]+=x[k]||0; }); c.ids=c.ids.concat(x.ids); Object.keys(x.pk||{}).forEach(function(k){ c.pk[k]=x.pk[k]; }); }
 /* общий склад цеха: на месте лежит всего (null — заказ со своими местами) */
 function cellAll(x){ var ks=Object.keys((x&&x.pk)||{}); if(!ks.length) return null; var t=0; ks.forEach(function(k){ t+=x.pk[k]; }); return t; }
 function shareDiff(x){ var a=cellAll(x); return a!=null&&Math.abs(a-(Number(x.fact)||0))>0.05; }
