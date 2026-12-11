@@ -283,6 +283,7 @@
   table.floor.mx td .sub{ display:inline-block; font:var(--t-tiny); line-height:16px; color:var(--muted); white-space:nowrap; margin:0 0 0 4px; vertical-align:top; }   /* в одну строку с главной цифрой, чтобы не наезжать на полоску; margin целиком: у темы .sub имеет отступ снизу 24 px */
   table.floor.mx td .chk{ vertical-align:top; line-height:16px; }
   table.floor.mx td .sub.q{ color:var(--green); font-weight:600; }
+  table.floor.mx td .sub.pk{ display:block; color:var(--muted); font-weight:600; } table.floor.mx td .sub.pk.ok{ color:var(--green); }   /* можно упаковать (11.12.2026) */
   table.floor.mx td .dm{ display:inline-block; font:var(--t-tiny); line-height:16px; padding:0 5px; margin:0 0 0 4px; border-radius:8px; white-space:nowrap; vertical-align:top; font-weight:600; background:var(--green-bg); color:var(--green); }   /* сдвиг за день (10.12.2026) */
   table.floor.mx td .dm.up{ background:var(--amber-bg); color:var(--amber); }
   .daybar{ display:flex; flex-wrap:wrap; align-items:center; gap:var(--s-2); margin:0 0 var(--s-2); }
@@ -560,12 +561,16 @@ var TGID=qp('tgid')||(function(){try{return localStorage.getItem('tw_tgid')||'';
 if(TGID){ try{localStorage.setItem('tw_tgid',TGID);}catch(e){} }
 
 var LASTLOAD=0;
-function load(silent){
+// fast — показать прошлый ответ сервера сразу и следом тихо взять свежий (владелец 11.12.2026: «очень долго открывается»)
+function load(silent,fast){
   if(!silent) app.innerHTML='<div class="center muted">Загрузка…</div>';
-  Promise.all([api({vapi:'prodneeds'}), api({vapi:'batches'})]).then(function(res){
+  Promise.all([api({vapi:'prodneeds'}), api(fast?{vapi:'batches',fast:'1'}:{vapi:'batches'})]).then(function(res){
     NEEDS=(res[0]&&res[0].rows)||[]; BATCHES=(res[1]&&res[1].batches)||[]; PULSE=(res[1]&&res[1].pulse)||null;
     if(!FLOW||FLOW.days.length<7) loadFlow(Math.max(7,FLOWN),function(){ if(VIEW==='list') renderList(); });
     LASTLOAD=Date.now();
+    if(res[1]&&res[1].stale) setTimeout(function(){ load(true); },50);
+    // открыт заказ (ссылка ?batch=) — список грузится фоном и экран не трогает
+    if(VIEW==='detail') return;
     // тихое обновление не выдёргивает почву из-под ввода: если человек что-то печатает — не перерисовываем
     if(silent && document.activeElement && /INPUT|SELECT|TEXTAREA/.test(document.activeElement.tagName)) return;
     render();
@@ -610,13 +615,20 @@ function dealsLine(b){
 var LINK_DONE=0;
 function openOrder(id){ VIEW='detail'; CUR=id; DETAIL=null; app.innerHTML='<div class="center muted">Загрузка заказа…</div>'; window.scrollTo(0,0); if(!MODELS.length) loadModels(); loadDetail(id); }
 var DETAIL_STATUSES=[];
-function backToList(){ VIEW='list'; CUR=null; DETAIL=null; load(); }
+function backToList(){ VIEW='list'; CUR=null; DETAIL=null; setLoc(''); load(false,true); }
+/* адрес заказа (владелец 11.12.2026): открыл заказ — в адресе ?batch=ПАРТ-N, обновил экран — остался в заказе.
+   В оболочке сервиса — сообщение {tw:'loc'}: оболочка пишет «#/production?batch=ПАРТ-N» в свой адрес. */
+function setLoc(num){
+  try{ var sp=new URLSearchParams(location.search); if(num) sp.set('batch',num); else sp.delete('batch'); history.replaceState(null,'',location.pathname+'?'+sp.toString()); }catch(e){}
+  try{ if(window.top!==window){ var m=/[?&]twsec=([^&]+)/.exec(location.search); window.top.postMessage({tw:'loc',sec:m?decodeURIComponent(m[1]):'',q:num?'batch='+encodeURIComponent(num):''},'*'); } }catch(e){}
+}
 // загрузить полный разворот ОДНОГО заказа по требованию (себестоимость/собрано считаются только для него)
 function loadDetail(id, silent){
   api({vapi:'batch', batch:id}).then(function(r){
     if(r&&r.ok&&r.batch){
       DETAIL=r.batch; DETAIL_STATUSES=r.statuses||[]; LASTLOAD=Date.now();
       if(VIEW!=='detail'||CUR!==id) return;
+      if(!silent&&r.batch.num) setLoc(r.batch.num);
       if(silent && document.activeElement && /INPUT|SELECT|TEXTAREA/.test(document.activeElement.tagName)) return;
       renderDetail();
     }
@@ -1459,7 +1471,7 @@ function ptabCount(id,t,txt){ var c=$('ptabc_'+t+'_'+id); if(c) c.textContent=tx
 function loadOps(id){
   var box=$('ops_'+id); if(!box) return;
   api({vapi:'orderops',batch:id,part:PART[id]||''}).then(function(r){
-    if(!r||!r.ok){ box.innerHTML='<div class="err">'+esc((r&&r.error)||'ошибка')+'</div>'; return; } renderOps(id,r); loadDisc(id); loadDay(id); });
+    if(!r||!r.ok){ box.innerHTML='<div class="err">'+esc((r&&r.error)||'ошибка')+'</div>'; return; } renderOps(id,r); loadDisc(id); loadDay(id); loadPackMarks(id); });
 }
 /* ── сдвиг заказа за день (владелец 10.12.2026): «видеть, как оперативно двигается заказ».
    Сервер (orderday) считает клетки на начало и конец дня той же раскладкой; метка — разница: «Сделано» +N, «На участке» ▲/▼ (копится / разобрали),
@@ -1716,6 +1728,25 @@ function setMxView(v){ try{ localStorage.setItem('tw_prod_mx',v); }catch(e){} ap
 function applyMxView(){ Array.prototype.forEach.call(document.querySelectorAll('.ppan[id^=pan_det_]'), function(p){ p.classList.remove('mxv-done','mxv-lie','mxv-left'); p.classList.add('mxv-'+mxView()); }); }
 /* ── сводно по заказу: блоки по оборудованию, как в ведомости переучёта (владелец 27.10.2026); деталь одной строкой на все цвета,
    деталь нескольких оборудований — в блоке «Общие детали» в конце; клетка = лежат после операции, мелко — сделано / нужно ── */
+/* «можно упаковать» прямо в таблице заказа (владелец 11.12.2026): у строки товара в колонке «Упаковка» — сколько комплектов
+   собирается из готовых деталей сейчас (packable: общий склад делится между заказами по очереди), и какая деталь держит. */
+var PACKA=null;
+function loadPackMarks(id){ api({vapi:'packable'}).then(function(r){ if(!r||!r.ok) return; PACKA={}; (r.products||[]).forEach(function(p){ PACKA[String(p.model).toLowerCase()]=p; }); if(OPSR[id]&&CUR===id) renderOps(id,OPSR[id]); }).catch(function(){}); }
+function packOf(row){
+  if(!PACKA||!row.prod||!DETAIL) return null;
+  var m=row.full||(row.models&&Object.keys(row.models).length===1?Object.keys(row.models)[0]:''), p=m&&PACKA[String(m).toLowerCase()], o=null; if(!p) return null;
+  (p.orders||[]).forEach(function(x){ if(x.num===DETAIL.num) o=x; }); if(!o) return null;
+  var left=Math.max(0,o.ordered-o.packed); return left>0?{ can:o.can, left:left, hold:p.hold, model:m }:null;
+}
+function packMark(id,row,c){
+  var k=/^Упаковка/i.test(c)&&packOf(row); if(!k) return '';
+  var tip='можно упаковать сейчас из готовых деталей: '+r1(k.can)+' из '+r1(k.left)+(k.hold&&k.can<k.left?'\nдержит «'+k.hold.detail+'»: лежит '+r1(k.hold.lying)+', на изделие '+k.hold.per+' шт':'');
+  return '<span class="sub pk'+(k.can>0?' ok':'')+'" title="'+esc(tip)+'">можно '+r1(k.can)+'</span>';
+}
+function packLine(rows){
+  var a=[]; rows.forEach(function(row){ var k=packOf(row); if(k) a.push('<b>'+esc(k.model)+'</b> '+r1(k.can)+' из '+r1(k.left)+(k.hold&&k.can<k.left?' <span class="muted">(держит «'+esc(k.hold.detail)+'»)</span>':'')); });
+  return a.length?'<div class="sumtodo" title="сколько комплектов собирается из готовых деталей сейчас; держит — деталь, которой не хватает">📦 можно упаковать: '+a.join(' · ')+'</div>':'';
+}
 function summaryMatrixHtml(id,r){
   var all=[]; (r.products||[]).forEach(function(p){ (p.ops||[]).forEach(function(o){ var x=Object.assign({},o); x.eq=p.eq; x.model=p.model; all.push(x); }); });   // оборудование и цвет — у изделия, не у строки
   if(!all.length) return '<div class="muted">нет операций</div>';
@@ -1823,10 +1854,10 @@ function summaryMatrixHtml(id,r){
           if(!done&&x.need>0&&(rd>0||x.pend>0)){ var CAP=90, a=Math.min(CAP,rd/x.need*100), q=Math.min(CAP-a,x.pend/x.need*100);
             pb='<span class="pb"><i class="a" style="width:'+a.toFixed(1)+'%"></i>'+(q>0?'<i class="q" style="width:'+q.toFixed(1)+'%"></i>':'')+'</span>'; }
           return '<td class="'+(done?'cdone':(rd>x.need+0.001&&!isPart(id)?'over':''))+(row.part&&row.part[c]?' part':'')+'" title="'+esc(tip)+'" onclick="openFact(\''+id+'\',\''+x.ids.join(',')+'\')"><span class="flf'+(rd>0?'':' z')+'">'+(rd>0?r1(rd):'·')+'</span>'
-            +dayMark(id,x.ids.join(','),'done')+(x.pend>0?'<span class="sub q">+'+r1(x.pend)+'</span>':'')+pb+gapSub({lifted:x.lifted,detail:row.name},c)+'</td>';
+            +dayMark(id,x.ids.join(','),'done')+(x.pend>0?'<span class="sub q">+'+r1(x.pend)+'</span>':'')+pb+packMark(id,row,c)+gapSub({lifted:x.lifted,detail:row.name},c)+'</td>';
         }
         var v=SV==='left'?x.left:x.fact, cls=done?'cdone':(SV==='left'?(v>0?'todo':''):(v>0?'lie':''));
-        return '<td class="'+cls+(row.part&&row.part[c]?' part':'')+'" title="'+esc(tip)+'" onclick="openFact(\''+id+'\',\''+x.ids.join(',')+'\')"><span class="flf'+(v>0?'':' z')+'">'+(v>0?r1(v):(done?'✓':'·'))+'</span>'+dayMark(id,x.ids.join(','),SV==='left'?'left':'fact')+gapSub({lifted:x.lifted,detail:row.name},c)+'</td>';
+        return '<td class="'+cls+(row.part&&row.part[c]?' part':'')+'" title="'+esc(tip)+'" onclick="openFact(\''+id+'\',\''+x.ids.join(',')+'\')"><span class="flf'+(v>0?'':' z')+'">'+(v>0?r1(v):(done?'✓':'·'))+'</span>'+dayMark(id,x.ids.join(','),SV==='left'?'left':'fact')+packMark(id,row,c)+gapSub({lifted:x.lifted,detail:row.name},c)+'</td>';
       })(); }).join('')+(row.prod||row.flat&&row.noRw?'<td class="no"></td><td class="no"></td>':row.noRw?'<td class="spl">↓</td><td class="spl">↓</td>':CM?cntRw(row):rwCells(id,row.name,Object.keys(row.keys)))+'</tr>';
     }).join('');
     var cid='sc_'+id+'_'+bi, isOpen=open[cid]===undefined?true:open[cid];
@@ -1838,7 +1869,7 @@ function summaryMatrixHtml(id,r){
     return '<div class="pcard'+(isOpen?' open':'')+'" id="'+cid+'">'
       +'<div class="phead" onclick="this.parentNode.classList.toggle(\'open\');fitWraps()"><span class="pcar">▸</span>'
       +'<span class="pname">'+esc(b.title)+' <span class="muted">· '+plural(rows.filter(function(x){ return !x.sub&&!x.cont; }).length,'деталь','детали','деталей')+' · осталось '+r1(left)+' · лежит '+r1(lying)+'</span></span></div>'
-      +'<div class="pbody">'+todoLine+(key===COMMON?'':matSlot(id,'e',key,bi))+'<div class="tbl-wrap flwrap"><table class="tbl floor mx">'+mxHead(cols,false,grp,qc)+'<tbody>'+body+'</tbody></table></div></div></div>';
+      +'<div class="pbody">'+todoLine+packLine(rows)+(key===COMMON?'':matSlot(id,'e',key,bi))+'<div class="tbl-wrap flwrap"><table class="tbl floor mx">'+mxHead(cols,false,grp,qc)+'<tbody>'+body+'</tbody></table></div></div></div>';
   }).join('')
   +(CM?cntBarHtml(id):'')
   +'<div class="muted small">цифра — лежит после операции (как в ведомости переучёта), зелёная клетка — операция закрыта; '+(LED?'строка — деталь в одном состоянии: «шлиф.» — общая для всех товаров заказа до покрытия, дальше своя строка у каждой отделки':'деталь одной строкой — сумма по всем цветам')+'; «↺ шлифовка / малярка» — вернули с покраски на переделку, на операциях не лежат; наведи — сделано / нужно</div>';
@@ -3301,7 +3332,7 @@ function restOrder(id){
     });
   });
 }
-load();
+(function(){ var b0=qp('batch'); if(b0){ LINK_DONE=1; openOrder(b0); } load(!!b0,true); })();
 
 // авто-обновление: оболочка шлёт «refresh» при возврате на раздел — перечитываем данные без перезагрузки страницы
 (function(){
