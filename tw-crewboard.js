@@ -222,21 +222,50 @@
     // у первой операции детали (упаковка фурнитуры, раскрой) перед ней ничего не «лежит»: ⚠ не ставим, сверх заказа — просто пометка
     return { ref:r, who:who, first:!r.prev, warn:!!r.prev&&t.qty>0&&t.qty>r.avail+prevQty+0.001, over:t.qty>r.left+0.001 };
   }
-  /* путь детали до этой операции (владелец 10–11.12.2026: «нажал на операцию — видишь, что до этого есть, что подано и принято, что не принято»).
-     Число стоит у той операции, которая его сделала; справа — кто на ней по плану сегодня и сколько штук (владелец 11.12: «что значит 37 после Гончара»): «готово, ждёт следующую» — принято мастером; «+N сдано» — наряд подан, мастер ещё не принял.
-     (В справочнике это «лежит перед следующей» — avail/pend следующего шага.) */
-  function chainHtml(t,h){
-    if(!h||!h.ref||h.ref.level==='изделие'||h.ref.fin!=null) return '';
+  /* «Хватит ли?» (владелец 11.12.2026: «видим, сколько лежит и сколько стоит в планах — а этого хватит?»).
+     Сверху — ответ одной строкой; ниже — путь детали, ближайшая операция сверху: что готово после неё и сколько она сделает сегодня по плану.
+     «Дойдёт сегодня» считается снизу вверх: операция сделает не больше, чем перед ней лежит плюс дойдёт с предыдущей.
+     Готово = лежит после операции (avail следующего шага), в т. ч. «+N не принято» — наряд подан, мастер ещё не принял. */
+  function pathOf(t,h){
+    if(!h||!h.ref||h.ref.level==='изделие'||h.ref.fin!=null) return null;
     var r=h.ref, all=(S.refs||[]).filter(function(x){ return x.order===r.order&&x.level!=='изделие'&&x.fin==null&&lc(x.detail)===lc(r.detail); });
     var at=function(k){ for(var i=0;i<all.length;i++) if(all[i].rank===k) return all[i]; return null; };
-    var steps=all.filter(function(x){ return x.rank<r.rank; }).sort(function(a,b){ return a.rank-b.rank; }).slice(-6).reverse();   /* ближайшая к этой операции — сверху (владелец 11.12.2026) */
-    if(!steps.length) return '';
-    var rows=steps.map(function(x){
-      var who=[]; people().forEach(function(p){ p.tasks.forEach(function(y){ if(y.id!==t.id&&y.order===r.order&&lc(y.detail)===lc(r.detail)&&lc(y.op)===lc(x.op)) who.push(shortName(p.name)+(y.qty?' — '+qtyS(y.qty)+' шт':'')); }); });
-      var nx=at(x.rank+1)||{}, pend=nx.pend||0, ok=Math.max(0,(nx.avail||0)-pend);
-      var v=(ok>0?'<b>'+qtyS(ok)+'</b>':'')+(pend>0?(ok>0?' ':'')+'<span class="pd" title="наряд подан, мастер ещё не принял">+'+qtyS(pend)+' не принято</span>':'')+(!ok&&!pend?'<span class="z">нет</span>':'');
-      return '<tr><td>'+esc(x.op)+'</td><td class="n">'+v+'</td><td>'+esc(who.join(', '))+'</td></tr>'; }).join('');
-    return '<div class="cb-path"><table><thead><tr><th>Что сделано до «'+esc(r.op)+'» · '+esc(r.order)+'</th><th class="n">готово, ждёт дальше</th><th title="кто стоит на этой операции на доске сегодня и сколько штук ему запланировано">в плане на сегодня</th></tr></thead><tbody>'+rows+'</tbody></table></div>';
+    var steps=all.filter(function(x){ return x.rank<r.rank; }).sort(function(a,b){ return a.rank-b.rank; }).slice(-6);
+    if(!steps.length) return null;
+    // план дня на операции этой детали: остаток блоков (план − уже сдано), кроме этого блока
+    var planOf=function(op){ var q=0, who=[]; people().forEach(function(p){ p.tasks.forEach(function(y){
+      if(y.id!==t.id&&y.order===r.order&&lc(y.detail)===lc(r.detail)&&lc(y.op)===lc(op)){ var rest=Math.max(0,(y.qty||0)-(y.done||0)); if(rest>0){ q+=rest; who.push(shortName(p.name)+' '+qtyS(rest)); } } }); }); return { q:q, who:who }; };
+    var come=0, rows=steps.map(function(x){
+      var pl=planOf(x.op), inp=x.rank===0?Infinity:(x.avail||0)+come, thr=Math.min(pl.q,inp), nx=at(x.rank+1)||{};
+      come=thr;
+      return { op:x.op, pend:nx.pend||0, ok:Math.max(0,(nx.avail||0)-(nx.pend||0)), plan:pl.q, who:pl.who, thr:thr, inp:inp };
+    });
+    return { r:r, rows:rows, come:come, others:planOf(r.op) };
+  }
+  function supplyHtml(t,h,qty){
+    var P=pathOf(t,h); if(!P) return '';
+    var r=P.r, mine=Math.max(0,qty-(t.done||0)), need=mine+P.others.q, have=r.avail+P.come, gap=Math.round((need-have)*1000)/1000;
+    var line, cls;
+    if(!(need>0)){ cls='ok'; line='<b>Всё сдано</b>'; }
+    else if(gap>0.0005){ cls='warn'; line='<b>Не хватит '+qtyS(gap)+' шт</b> — будет '+qtyS(have)+' из '+qtyS(need); }
+    else { cls='ok'; line='<b>Хватит</b>'+(have-need>0.0005?' · запас '+qtyS(have-need)+' шт':''); }
+    var f=['нужно '+qtyS(need)+(P.others.q?' (этот блок '+qtyS(mine)+' + '+esc(P.others.who.join(', '))+')':''),
+      'лежит '+qtyS(r.avail)+(r.pend>0?' (из них '+qtyS(r.pend)+' не принято)':''),
+      'дойдёт сегодня '+qtyS(P.come)];
+    var tip='';
+    if(gap>0.0005){
+      // где добавить: ближайшая операция, перед которой лежит лишнее; добавлять на ней и на всех после неё
+      var chain=[];
+      for(var k=P.rows.length-1;k>=0;k--){ var x=P.rows[k]; chain.unshift(x.op); if(x.inp-x.thr>=gap-0.0005){ tip='Чтобы хватило: поставьте ещё '+qtyS(gap)+' шт на '+chain.map(function(o){ return '«'+esc(o)+'»'; }).join(' → '); break; } }
+      if(!tip) tip='Сегодня столько не дойдёт: детали ещё на более ранних операциях';
+    }
+    if(r.left>=0&&qty>r.left+0.001) tip+=(tip?'<br>':'')+(r.left>0?'По заказу осталось '+qtyS(r.left)+' шт — '+qtyS(qty-r.left)+' сверх заказа':'По заказу уже всё сделано — это сверх заказа');
+    var rows=P.rows.slice().reverse().map(function(x){
+      var v=(x.ok>0?'<b>'+qtyS(x.ok)+'</b>':'')+(x.pend>0?'<span class="pd" title="наряд подан, мастер ещё не принял">'+(x.ok>0?' +':'')+qtyS(x.pend)+' не принято</span>':'')+(!x.ok&&!x.pend?'<span class="z">—</span>':'');
+      var d=x.plan>0?('<b>'+qtyS(x.thr)+'</b>'+(x.thr<x.plan-0.0005?'<span class="pd" title="перед операцией лежит меньше, чем в плане"> из '+qtyS(x.plan)+'</span>':'')+'<i>'+esc(x.who.join(', '))+'</i>'):'<span class="z">никого</span>';
+      return '<tr><td>'+esc(x.op)+'</td><td class="n">'+v+'</td><td class="n">'+d+'</td></tr>'; }).join('');
+    return '<div class="cb-enough '+cls+'"><div>'+line+'</div><div class="f">'+f.join(' · ')+'</div>'+(tip?'<div class="t">'+tip+'</div>':'')+'</div>'
+      +'<div class="cb-path"><table><thead><tr><th>До «'+esc(r.op)+'» · '+esc(r.order)+'</th><th class="n" title="лежит после операции и ждёт следующую">Готово</th><th class="n" title="сколько операция сделает сегодня по плану доски: не больше, чем перед ней лежит и дойдёт">Дойдёт сегодня</th></tr></thead><tbody>'+rows+'</tbody></table></div>';
   }
   function hintText(t,h){
     if(!h) return '';
@@ -1346,7 +1375,7 @@
           +'<div class="cb-fl wide'+(t.title?'':' cb-fold')+'" id="cbNoteBox"><label for="cbNote">Примечание</label><textarea id="cbNote" rows="1" placeholder="необязательно: что учесть">'+esc(t.title||'')+'</textarea></div>'+fOv))
       +'</div>'
       +(t.unplanned?'<div class="cb-hint">Вне плана: сдано нарядом, а в плане человека этой работы не было. Правится как любой блок; в план дня не входит. Поставите ему эту работу в план — блок сольётся с ней. Убрать блок — уберите строку наряда в «Выработке».</div>':'')
-      +(h?'<div class="cb-hint'+(h.warn?' warn':'')+'">'+esc(hintText(t,h))+'</div>'+chainHtml(t,h):'')+(t.done>0&&!canDone?'<div class="cb-hint ok">сдано нарядами: '+qtyS(t.done)+' из '+qtyS(t.qty)+' шт'+(t.rate?' · '+money(t.done*t.rate)+' ₽':'')+'</div>':'')
+      +(h?(pathOf(t,h)?'<div id="cbSupply">'+supplyHtml(t,h,t.qty)+'</div>':'<div class="cb-hint'+(h.warn?' warn':'')+'">'+esc(hintText(t,h))+'</div>'):'')+(t.done>0&&!canDone?'<div class="cb-hint ok">сдано нарядами: '+qtyS(t.done)+' из '+qtyS(t.qty)+' шт'+(t.rate?' · '+money(t.done*t.rate)+' ₽':'')+'</div>':'')
       // вставить работу рядом с этой (владелец 01.12.2026): блоки стоят вплотную — на шкале между ними не нажать
       +(t.unplanned||t.ov?'':'<div class="cb-insb"><button class="sec sm" id="cbInsB">＋ работу перед</button><button class="sec sm" id="cbInsA">＋ работу после</button></div>')
       +(simple?'<div id="cbErrSlot"></div>':'<div id="cbErr"></div>')+'<div class="dlg-btns cb-eb">'+(t.unplanned?'':'<button class="gho sm del" onclick="twCrewBoard._del()">Удалить</button>')+'<button class="gho sm" onclick="twCrewBoard._copy()" title="скопировать блок, чтобы вставить его в другом месте: у другого человека, на другое время или в другом дне">⧉<span class="cb-bx"> Копировать</span></button>'+(people().length>1?'<button class="gho sm" id="cbSplitBtn" title="отдать часть работы другому человеку: выберите, кому и сколько штук">✂<span class="cb-bx"> Разделить</span></button>':'')+'<span class="cb-sp"></span>'
@@ -1374,7 +1403,9 @@
       // расценка — выбранной на замену работы, если её поменяли
       var rate=function(){ return S.dlg&&S.dlg.ref?S.dlg.ref.rate:t.rate; };
       var upd=function(){ var m=calcDur(num(qi.value),rate()); $('cbDur').innerHTML='по расчёту '+durS(m)+durWhy(num(qi.value),rate()); if(S.dlg.auto||!t.manual) setEnd(m); };
-      qi.addEventListener('input',upd); $('cbDur').innerHTML='по расчёту '+durS(t.calc)+durWhy(t.qty,t.rate);
+      qi.addEventListener('input',upd);
+      // «хватит ли» — пересчёт при правке количества
+      if($('cbSupply')){ var h0=hintOf(t); qi.addEventListener('input',function(){ var v=num(qi.value); if(v>0) $('cbSupply').innerHTML=supplyHtml(t,h0,v); }); } $('cbDur').innerHTML='по расчёту '+durS(t.calc)+durWhy(t.qty,t.rate);
       // раскрой «за лист»: в план идут листы, а не детали (владелец 30.11.2026)
       if(t.planRub!=null&&t.sheets!=null) $('cbDur').innerHTML+=' · оплата за лист: ≈ '+numS(t.sheets)+' лист. → в плане '+money(t.planRub)+' ₽';
       $('cbAuto').addEventListener('click',function(){ S.dlg.auto=true; setEnd(calcDur(num(qi.value),rate())); });
