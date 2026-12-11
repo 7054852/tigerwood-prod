@@ -340,7 +340,7 @@
     var s2=free?'':mb?((st.k==='chk'?'<b class="cb-left">ждёт приёмки</b> · ':'')+mList(t)+(t.items.length>1?'':' шт')+' · '+(t.mins>0?'на станке '+qtyS(t.mins):qtyS(t.dur))+' мин'+ord):t.unplanned&&!t.nack?((t.order?'<b class="cb-left">'+esc(t.order)+'</b>':'<b class="cb-left">без заказа</b>')+' · '+qtyS(t.done||t.qty)+' шт'+(t.koef!=null&&t.koef!==1?' · <b class="cb-left">×'+numS(t.koef)+'</b>':'')):(t.nack?('записано '+qtyS(t.done)+(t.nackNote?', он пишет: «'+esc(t.nackNote)+'»':' — рабочий не согласен')+ord)
       :(st.k==='chk'?('<b class="cb-left">сдано '+qtyS(t.done)+'</b>'+(t.done<t.qty?' из '+qtyS(t.qty):' шт')+' · ждёт приёмки'+ord)
       :(st.k==='part'?('<b class="cb-left">ост. '+qtyS(left)+'</b> из '+qtyS(t.qty)+ord)
-      :(qtyS(t.qty)+' шт'+(over?' <b class="cb-left">+'+qtyS(over)+'</b>':'')+ord))))+(t.koef!=null&&t.koef!==1?' · <b class="cb-left">×'+numS(t.koef)+'</b>':'');
+      :(qtyS(t.qty)+' шт'+(over?' <b class="cb-left">+'+qtyS(over)+'</b>':'')+ord))))+(t.koef!=null&&t.koef!==1?' · <b class="cb-left">×'+numS(t.koef)+'</b>':'')+(t.planSheets?' · '+qtyS(t.planSheets)+' л.':'');
     return '<div class="cb-blk'+col+(free?' free':'')+(h&&h.warn?' warn':'')+(noted?' noted':'')+(st.k==='chk'?' chk':(pct>=100?' done':(pct?' part':'')))+(t.nack?' nack':'')+(t.ov?' ov':'')+(t.unplanned?' unp':'')+(S.mv&&S.mv.id===t.id?' lifted':'')+'" data-id="'+esc(t.id)+'" data-k=""'+esc(lc(t.order+'|'+t.detail))+'"'
       +' style="left:'+l.toFixed(3)+'%;width:'+w.toFixed(3)+'%">'
       // заливка — первым ребёнком: текст и знак лежат поверх неё и не бледнеют
@@ -1301,7 +1301,8 @@
     var acc=!free&&t.chk>0&&!!(S.d&&S.d.can&&S.d.can.approve);
     // простая карточка (владелец 10.12.2026: «слишком много всего; бригадиру с телефона — открыл, принял, поправил»): когда работа ждёт приёмки,
     // а на телефоне — у любой работы текущего и прошлых дней, в окне только факт (число и одна кнопка); правка задания свёрнута за «Изменить задание»
-    var simple=!free&&!!(S.d&&S.d.can)&&S.d.date<=S.d.today&&(acc||narrow());
+    // 11.12.2026 (владелец: «не делать компактного вида, где нужно нажимать „Изменить задание“») — короткое окно только у приёмки сданного
+    var simple=!free&&!!(S.d&&S.d.can)&&S.d.date<=S.d.today&&acc;
     var canDone=!!(S.d&&S.d.can)&&S.d.date<=S.d.today, tot=free?0:(nk||(acc?t.done:Math.max(t.qty||0,t.done||0))), doneLbl=acc?'✓ Принять':((!free&&t.done>0)?'✓ Записать':'✓ Выполнено'), doneHtml='';
     // станок — отметка работы (владелец 10.12.2026): операция одна, «руками / на станке» видно и меняется при планировании, отметке и приёмке
     var canM=!free&&!!t.canMachine;
@@ -1363,7 +1364,7 @@
     // «вне плана» — уже сданная работа: параллельность ей ни к чему; остальным работам она не положена — только раскрою на ЧПУ (владелец 01.12.2026)
     if(t.unplanned||!t.cnc) fOv='';
     // «вне плана» — заказ из наряда сразу под названием: по нему видно, не ошибся ли сотрудник
-    openDlg('edit',head+(t.unplanned?'<div class="cb-uord">Заказ в наряде: <b>'+esc(t.order||'без заказа')+'</b><span>не тот заказ — сотрудник ошибся: поправьте строку наряда в «Выработке»</span></div>':'')+doneHtml+(simple?'<div id="cbErr"></div>':'')
+    openDlg('edit',head+(t.unplanned?'<div class="cb-uord">Заказ в наряде: <b>'+esc(t.order||'без заказа')+'</b><span>не тот заказ — сотрудник ошибся: поправьте строку наряда в «Выработке»</span></div>':'')+doneHtml+(h?(pathOf(t,h)?'<div id="cbSupply">'+supplyHtml(t,h,t.qty)+'</div>':'<div class="cb-hint'+(h.warn?' warn':'')+'">'+esc(hintText(t,h))+'</div>'):'')+(simple?'<div id="cbErr"></div>':'')
       // действия первого уровня (владелец 10.12.2026: «Заменить, Разделить, Копировать — не прятать»): деталь мог перепутать и рабочий, и бригадир
       +(simple?'<div class="cb-acts" id="cbActs"><button class="sec" id="cbSwapBtn2" title="не та деталь или операция — выбрать другую; сданный наряд перепишется на неё">✎ Заменить</button>'
           +(people().length>1?'<button class="sec" id="cbSplitBtn2" title="отдать часть работы другому человеку">✂ Разделить</button>':'')
@@ -1374,6 +1375,8 @@
       +(free?('<div class="cb-fl wide"><label for="cbTitle">Что делать</label><textarea id="cbTitle" rows="1">'+esc(t.title)+'</textarea></div>'+fTime
           +(!canDone&&!t.dn?'<div class="cb-fl">'+sumF(t,'по часам')+'<span class="cb-hint" id="cbSumTip"></span></div>':'')+fWho+fOv)
         :('<div class="cb-fl"><label for="cbQty">Количество, шт</label><input id="cbQty" inputmode="decimal" value="'+String(t.qty).replace('.',',')+'"></div>'+fTime
+          // план раскроя листами (владелец 11.12.2026): лист и листов — детали посчитаются по карте раскроя
+          +(t.cut&&t.cnc?'<div class="cb-fl wide cb-plsh"><label for="cbPMat">План листами</label><span class="cb-tm"><select id="cbPMat"><option value="">— в деталях —</option></select><input id="cbPSh" inputmode="decimal" autocomplete="off" placeholder="листов" value="'+(t.planSheets?numS(t.planSheets):'')+'"></span><span class="cb-hint" id="cbPShTip"></span></div>':'')
           +(canM&&!canDone?'<div class="cb-fl wide"><label>Как делать</label>'+machSeg('cbMachP')+'</div>':'')
           +'<div class="cb-calc"><span id="cbDur"></span><button class="gho sm" id="cbAuto" title="поставить длину по расчёту из количества и расценки">↺ поставить</button>'
           +(t.title?'':'<button class="gho sm cb-tg" data-open="cbNoteBox">＋ примечание</button>')+'</div>'
@@ -1381,7 +1384,7 @@
           +'<div class="cb-fl wide'+(t.title?'':' cb-fold')+'" id="cbNoteBox"><label for="cbNote">Примечание</label><textarea id="cbNote" rows="1" placeholder="необязательно: что учесть">'+esc(t.title||'')+'</textarea></div>'+fOv))
       +'</div>'
       +(t.unplanned?'<div class="cb-hint">Вне плана: сдано нарядом, а в плане человека этой работы не было. Правится как любой блок; в план дня не входит. Поставите ему эту работу в план — блок сольётся с ней. Убрать блок — уберите строку наряда в «Выработке».</div>':'')
-      +(h?(pathOf(t,h)?'<div id="cbSupply">'+supplyHtml(t,h,t.qty)+'</div>':'<div class="cb-hint'+(h.warn?' warn':'')+'">'+esc(hintText(t,h))+'</div>'):'')+(t.done>0&&!canDone?'<div class="cb-hint ok">сдано нарядами: '+qtyS(t.done)+' из '+qtyS(t.qty)+' шт'+(t.rate?' · '+money(t.done*t.rate)+' ₽':'')+'</div>':'')
+      +(t.done>0&&!canDone?'<div class="cb-hint ok">сдано нарядами: '+qtyS(t.done)+' из '+qtyS(t.qty)+' шт'+(t.rate?' · '+money(t.done*t.rate)+' ₽':'')+'</div>':'')
       // вставить работу рядом с этой (владелец 01.12.2026): блоки стоят вплотную — на шкале между ними не нажать
       +(t.unplanned||t.ov?'':'<div class="cb-insb"><button class="sec sm" id="cbInsB">＋ работу перед</button><button class="sec sm" id="cbInsA">＋ работу после</button></div>')
       +(simple?'<div id="cbErrSlot"></div>':'<div id="cbErr"></div>')+'<div class="dlg-btns cb-eb">'+(t.unplanned?'':'<button class="gho sm del" onclick="twCrewBoard._del()">Удалить</button>')+'<button class="gho sm" onclick="twCrewBoard._copy()" title="скопировать блок, чтобы вставить его в другом месте: у другого человека, на другое время или в другом дне">⧉<span class="cb-bx"> Копировать</span></button>'+(people().length>1?'<button class="gho sm" id="cbSplitBtn" title="отдать часть работы другому человеку: выберите, кому и сколько штук">✂<span class="cb-bx"> Разделить</span></button>':'')+'<span class="cb-sp"></span>'
@@ -1405,6 +1408,7 @@
         $('cbAccTip').innerHTML=(v>0&&v!==t.done?'<b class="cb-left">сдано '+qtyS(t.done)+' → станет '+qtyS(v)+'</b>'+(paid?' · ':''):'')+(v>0&&paid?money(v*t.rate*kk)+' ₽'+(kk!==1?' (коэф. '+numS(kk)+')':''):''); };
       $('cbDone').addEventListener('input',S.dlg.accUpd); S.dlg.accUpd(); }
     var qi=$('cbQty');
+    if($('cbPMat')) planSheetsWire(t,qi);
     if(qi){
       // расценка — выбранной на замену работы, если её поменяли
       var rate=function(){ return S.dlg&&S.dlg.ref?S.dlg.ref.rate:t.rate; };
@@ -1577,7 +1581,8 @@
   }
   // раскрой в окне блока: список листов ЧПУ с ценой (один запрос на сеанс), выбранный лист помним по детали
   function cutFill(t){
-    var sel=$('cbMat'), byLeaf=t.pay==='за лист', keep=store('tw_cb_mat|'+t.detail)||'';
+    var sel=$('cbMat'), byLeaf=t.pay==='за лист', keep=t.planMat||store('tw_cb_mat|'+t.detail)||'';
+    if(t.planSheets&&!(t.done>0)&&$('cbSh')&&!$('cbSh').value) $('cbSh').value=numS(t.planSheets);
     var fill=function(){
       if(!S.dlg||S.dlg.id!==t.id||!$('cbMat')) return;
       var sh=S.cutSheets, h='<option value="">'+(byLeaf?'— выберите лист ЧПУ —':'Форматка — оплата за детали')+'</option>'
@@ -1651,14 +1656,34 @@
   function doneBusy(on){ var d=S.dlg; if(!d) return; d.sending=on; var b=d.bg.querySelectorAll('button'); for(var i=0;i<b.length;i++) b[i].disabled=on; var x=$('cbDoneBtn'); if(x) x.textContent=on?'Записываю…':(x.getAttribute('data-l')||'✓ Выполнено'); }
   function tm(v){ var m=/^(\d{1,2}):(\d{2})/.exec(v||''); return m?(+m[1])*60+(+m[2]):null; }
   function setEnd(dur){ var a=tm($('cbFrom').value); if(a!=null) $('cbTo').value=hm2(a+dur); }
+  /* план листами: лист ЧПУ и листов → деталей = листов × «шт с листа» по карте раскроя (crewcut detail=) */
+  function planSheetsWire(t,qi){
+    var sel=$('cbPMat'), sh=$('cbPSh'), per={}, sheets=[];
+    var tip=function(set){ var m=sel.value, n=num(sh.value)||0, k=per[m]||0, tx='';
+      if(!m) tx='план в деталях — листы посчитаются по карте';
+      else if(!(k>0)) tx='для этого листа карты раскроя нет — количество деталей впишите сами';
+      else { tx='по карте '+qtyS(k)+' шт с листа'+(n>0?' → '+qtyS(Math.round(n*k))+' шт':'');
+        if(set&&n>0&&qi){ qi.value=String(Math.round(n*k)); try{ qi.dispatchEvent(new Event('input')); }catch(e){ var ev=document.createEvent('Event'); ev.initEvent('input',true,true); qi.dispatchEvent(ev); } } }
+      $('cbPShTip').textContent=tx; };
+    sel.addEventListener('change',function(){ dlgErr(''); tip(true); if(sel.value&&!sh.value) sh.focus(); });
+    sh.addEventListener('input',function(){ tip(true); });
+    S.o.api({ vapi:'crewcut', detail:t.detail }).then(function(r){ if(!r||!r.ok||!S.dlg||!$('cbPMat')) return; per=r.per||{}; sheets=r.sheets||[];
+      var h='<option value="">— в деталях —</option>';
+      for(var i=0;i<sheets.length;i++) h+='<option value="'+esc(sheets[i].name)+'">'+esc(sheets[i].name)+(per[sheets[i].name]>0?' · '+qtyS(per[sheets[i].name])+' шт/лист':'')+'</option>';
+      sel.innerHTML=h; if(t.planMat) sel.value=t.planMat; tip(false); }).catch(function(){});
+  }
   function saveEdit(){
     var d=S.dlg, f=d&&taskBy(d.id); if(!f) return closeDlg(); var t=f.t, patch={}, a=tm($('cbFrom').value), b=tm($('cbTo').value);
     // лист ЧПУ и число листов — поля отметки «✓ Выполнено», «Сохранить» их не пишет (бригадир 11.12.2026: «ставлю 15 мм и листы, жму сохранить — не сохраняет»)
-    if($('cbSh')&&!$('cbShW').hidden&&num($('cbSh').value)>0){ dlgErr('Лист и число листов записываются кнопкой «✓ Выполнено» — когда раскрой сделан. «Сохранить» меняет только план: количество деталей и время. Уберите число листов, чтобы сохранить план, или нажмите «✓ Выполнено».'); return; }
+    // листы подставлены из плана — не мешают; вписаны руками в отметку — подсказываем, где план
+    if($('cbSh')&&!$('cbShW').hidden&&num($('cbSh').value)>0&&num($('cbSh').value)!==(t.planSheets||0)){ dlgErr('Число листов в зелёном блоке записывается кнопкой «✓ Выполнено» — когда раскрой сделан. План — в поле «План листами» ниже.'); return; }
     if(a==null||b==null){ dlgErr('Укажите время начала и конца'); return; }
     if(b<=a) b+=1440;   // конец после полуночи
     if($('cbTitle')){ var v=line($('cbTitle').value); if(!v){ dlgErr('Напишите, что делать'); return; } if(v!==t.title) patch.title=v; }
     if($('cbQty')){ var q=num($('cbQty').value); if(!(q>0)){ dlgErr('Укажите количество'); return; } if(q!==t.qty) patch.qty=q; }
+    if($('cbPMat')){ var pm=$('cbPMat').value, ps=num($('cbPSh').value)||0;
+      if(pm&&!(ps>0)){ dlgErr('Укажите, сколько листов в плане (или выберите «в деталях»)'); return; }
+      if(pm!==(t.planMat||'')||(pm?ps:0)!==(t.planSheets||0)){ patch.planMat=pm; patch.planSheets=pm?String(ps):'0'; } }
     if($('cbNote')){ var nt=line($('cbNote').value); if(nt!==(t.title||'')) patch.title=nt; }
     if(a!==t.start) patch.start=a;
     // работу заменили: новая деталь, операция, заказ и расценка — блок, время и человек те же; длину пересчитает сервер, если её не задавали руками
