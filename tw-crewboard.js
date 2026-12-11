@@ -172,7 +172,7 @@
   // «↶» приводит день к снимку. Чужую правку вносим и в снимки, иначе отмена своего действия откатила бы работу второго человека.
   // ponytail: чужая правка, приехавшая в ответе на нашу же запись (та же строка, окно до 3 с), в снимки не попадает — нужны версии строк, если станет мешать
   var UF=['start','dur','qty','title','manual','op','detail','order','model','eq','rate','ov'];
-  function taskKey(name,t){ return name+'|'+UF.map(function(f){ return t[f]; }).join('|')+(t.items?'|'+t.items.map(function(x){ return x.detail+'~'+x.order+'~'+x.qty; }).join(','):''); }
+  function taskKey(name,t){ return name+'|'+UF.map(function(f){ return t[f]; }).join('|')+'|'+colId(t)+(t.items?'|'+t.items.map(function(x){ return x.detail+'~'+x.order+'~'+x.qty+'~'+colId(x); }).join(','):''); }
   function rebase(undo,date,was,now){
     if(!undo.length) return undo;
     var o={}, nowIds={}, put={}, nm=function(p){ return p.name; }, names=now.map(nm), order=was.map(nm).join('|')!==names.join('|');
@@ -315,6 +315,15 @@
   // цвет участка — класс палитры темы по порядку участков: в справочнике операций у раскроя и механики цвет один, блоки сливались бы
   function colorOf(g){ var s=(S.d&&S.d.sites)||[]; for(var i=0;i<s.length;i++) if(s[i].name===g) return g==='Прочее'?'':' cb-c'+(i%7); return ''; }
   // переключатель «руками / на станке» (состояние — S.dlg.mach, рисует S.dlg.machDraw)
+  // цвет работы (владелец 11.12.2026: «в планировании важно указать, сколько и в какой цвет красить»): один блок — один цвет.
+  // Список цветов отдаёт справочник работ (r.cols) — только у операции «в цвет» и следующих за ней; кружок — как в «Выработке».
+  function cdot(h){ return /^#[0-9a-fA-F]{6}$/.test(h||'')?'<span class="cb-cdot" style="background:'+h+'"></span>':''; }
+  // на блоке и в строках — коротко, без кода краски: «ММ15 — фиолетовый» → «фиолетовый» (полное имя — на кнопках выбора и в подсказке)
+  function colN(c){ return String(c.name).split(' — ').pop(); }
+  function colT(c){ return c?'<span class="cb-col" title="'+esc(c.name)+'">'+cdot(c.hex)+esc(colN(c))+'</span>':''; }
+  function colId(t){ return t&&t.colour?t.colour.id:''; }
+  // кнопки цветов; повторное нажатие снимает выбор (цвет решат позже); k — какой строке окна принадлежат
+  function colBtns(cols,sel,k){ return cols.map(function(c){ return '<button type="button" class="chip'+(c.id===sel?' on':'')+'" data-col="'+esc(c.id)+'" data-ck="'+(k||0)+'" aria-pressed="'+(c.id===sel)+'">'+cdot(c.hex)+esc(c.name)+'</button>'; }).join(''); }
   function machSeg(id){ return '<span class="tabs seg cb-mseg" id="'+id+'"><button type="button" data-m="0">✋ руками</button><button type="button" data-m="1">⚙ на станке</button></span>'; }
   // блок станка (владелец 10.12.2026: «добавляешь, сколько каких деталей сделали, — и работнику считается общее время»):
   // один блок на отрезок времени, внутри детали (t.items) — у каждой план и сделано; оплата — минуты блока, один раз
@@ -328,16 +337,16 @@
   function dName(t){ return isM(t)&&t.items.length>1?detN(t.items.length):(t.model||t.detail||''); }
   // детали блока станка одной строкой: «Стойка 5/20 · Ламель 15» — сделано/план; пока не сдавали — только план
   function mList(t,plain){ var any=t.done>0||t.chk>0, e=plain?function(x){ return x; }:esc;
-    return t.items.map(function(x){ var n=(any?qtyS(x.done)+'/':'')+qtyS(x.qty); return (t.items.length>1?e(x.detail)+' ':'')+(plain?n:'<b class="cb-left">'+n+'</b>'); }).join(plain?', ':' · '); }
+    return t.items.map(function(x){ var n=(any?qtyS(x.done)+'/':'')+qtyS(x.qty); return (t.items.length>1?e(x.detail)+' ':'')+(x.colour?(plain?colN(x.colour):colT(x.colour))+' ':'')+(plain?n:'<b class="cb-left">'+n+'</b>'); }).join(plain?', ':' · '); }
   function blkHtml(t,sc){
     var free=!t.op, h=hintOf(t), col=free?'':colorOf(t.group), mb=isM(t)&&!t.nack&&!t.unplanned;
     var l=(t.start-sc.from)/sc.span*100, w=t.dur/sc.span*100;
     // сделанная часть блока — спокойнее, остаток в цвете участка; состояние — знаком в начале строки (stateOf)
     var st=stateOf(t), pct=st.pct, left=st.left, over=st.over, g=glyph(st);
-    var noted=!free&&!!t.title, so=free?'':shortOp(t.op), ord=t.order?' · '+esc(t.order):'';
+    var noted=!free&&!!t.title, so=free?'':shortOp(t.op), ord=(t.colour&&!mb?' · '+colT(t.colour):'')+(t.order?' · '+esc(t.order):'');
     // вторая строка — главное первым (режется с конца): остаток у частичной работы, «+N» у перевыполненной, спор — словами рабочего
     // «вне плана» — заказ первым и жирным (владелец 30.11.2026: сразу видно, по какой партии сдали — сотрудник мог ошибиться)
-    var s2=free?'':mb?((st.k==='chk'?'<b class="cb-left">ждёт приёмки</b> · ':'')+mList(t)+(t.items.length>1?'':' шт')+' · '+(t.mins>0?'на станке '+qtyS(t.mins):qtyS(t.dur))+' мин'+ord):t.unplanned&&!t.nack?((t.order?'<b class="cb-left">'+esc(t.order)+'</b>':'<b class="cb-left">без заказа</b>')+' · '+qtyS(t.done||t.qty)+' шт'+(t.koef!=null&&t.koef!==1?' · <b class="cb-left">×'+numS(t.koef)+'</b>':'')):(t.nack?('записано '+qtyS(t.done)+(t.nackNote?', он пишет: «'+esc(t.nackNote)+'»':' — рабочий не согласен')+ord)
+    var s2=free?'':mb?((st.k==='chk'?'<b class="cb-left">ждёт приёмки</b> · ':'')+mList(t)+(t.items.length>1?'':' шт')+' · '+(t.mins>0?'на станке '+qtyS(t.mins):qtyS(t.dur))+' мин'+ord):t.unplanned&&!t.nack?((t.order?'<b class="cb-left">'+esc(t.order)+'</b>':'<b class="cb-left">без заказа</b>')+' · '+qtyS(t.done||t.qty)+' шт'+(t.colour?' · '+colT(t.colour):'')+(t.koef!=null&&t.koef!==1?' · <b class="cb-left">×'+numS(t.koef)+'</b>':'')):(t.nack?('записано '+qtyS(t.done)+(t.nackNote?', он пишет: «'+esc(t.nackNote)+'»':' — рабочий не согласен')+ord)
       :(st.k==='chk'?('<b class="cb-left">сдано '+qtyS(t.done)+'</b>'+(t.done<t.qty?' из '+qtyS(t.qty):' шт')+' · ждёт приёмки'+ord)
       :(st.k==='part'?('<b class="cb-left">ост. '+qtyS(left)+'</b> из '+qtyS(t.qty)+ord)
       :(qtyS(t.qty)+' шт'+(over?' <b class="cb-left">+'+qtyS(over)+'</b>':'')+ord))))+(t.koef!=null&&t.koef!==1?' · <b class="cb-left">×'+numS(t.koef)+'</b>':'')+(t.planSheets?' · '+qtyS(t.planSheets)+' л.':'');
@@ -678,7 +687,7 @@
 
   /* ── буфер: скопировать блок и вставить в другое место — другому человеку, на другое время или другой день (владелец 23.11.2026) ──
      Буфер живёт, пока его не убрали (Esc или «убрать»): одну работу можно вставить несколько раз. Копия — новый блок: та же работа, количество, длина, примечание. */
-  function clipLabel(c){ return c.op?(c.op+(dName(c)?' · '+dName(c):'')+(mMany(c)?'':' · '+qtyS(c.qty)+' шт')):c.title; }
+  function clipLabel(c){ return c.op?(c.op+(dName(c)?' · '+dName(c):'')+(mMany(c)?'':' · '+qtyS(c.qty)+' шт')+(c.colour?', '+colN(c.colour):'')):c.title; }
   function msgHtml(){
     if(!S.clip) return S.msg;
     return '<span class="cb-clip">📋 Скопировано: <b>'+esc(clipLabel(S.clip))+'</b> — '+(narrow()?'нажмите на место в строке, куда вставить':'щёлкните по месту в строке, куда вставить (или Ctrl+V под курсором)')
@@ -686,15 +695,15 @@
   }
   function copyBlk(id){
     var f=taskBy(id); if(!f) return; var t=f.t;
-    S.clip={ op:t.op, detail:t.detail, order:t.order, eq:t.eq, model:t.model, rate:t.rate, qty:t.qty, title:t.title, dur:t.dur, manual:t.manual, ov:!!t.ov, items:isM(t)?mItems(t):null };
+    S.clip={ op:t.op, detail:t.detail, order:t.order, eq:t.eq, model:t.model, rate:t.rate, qty:t.qty, title:t.title, dur:t.dur, manual:t.manual, ov:!!t.ov, colour:t.colour, items:isM(t)?mItems(t):null };
     S.msg=''; draw();
   }
   // детали блока станка — как их ждёт сервер (crewtask, patch.items); withId — те же строки блока, без id — новый блок
-  function mItems(t,withId){ return t.items.map(function(x){ var o={ detail:x.detail, order:x.order, eq:x.eq, qty:x.qty, rate:x.rate }; if(withId) o.id=x.id; return o; }); }
+  function mItems(t,withId){ return t.items.map(function(x){ var o={ detail:x.detail, order:x.order, eq:x.eq, qty:x.qty, rate:x.rate, colourId:colId(x) }; if(withId) o.id=x.id; return o; }); }
   function clipOff(){ if(!S.clip) return; S.clip=null; draw(); }
   function pasteAt(name,start){
     var c=S.clip; if(!c||!person(name)) return;
-    var pt=c.op?{ op:c.op, detail:c.detail, order:c.order, eq:c.eq, model:c.model, rate:c.rate, qty:c.qty, title:c.title }:{ title:c.title };
+    var pt=c.op?{ op:c.op, detail:c.detail, order:c.order, eq:c.eq, model:c.model, rate:c.rate, qty:c.qty, title:c.title, colourId:colId(c) }:{ title:c.title };
     if(c.items) pt={ op:c.op, items:c.items, title:c.title };
     pt.start=start; pt.dur=c.dur; pt.manual=c.manual; if(c.ov) pt.ov=true;
     remember(); send({ vapi:'crewtask', date:S.date, worker:name, patch:JSON.stringify(pt) },function(r){ merge(r.rows); });
@@ -739,22 +748,23 @@
       if(!w){ if(!wasItem[t.id]) jobs.push({ vapi:'crewtaskdel', date:S.date, id:t.id }); return; }
       var o=w.t;
       // работу блока могли заменить (другая деталь, операция, заказ) — возвращаем и её
-      var swapped=o.op!==t.op||o.detail!==t.detail||o.order!==t.order||o.model!==t.model;
+      var swapped=o.op!==t.op||o.detail!==t.detail||o.order!==t.order||o.model!==t.model, recol=!isM(o)&&colId(o)!==colId(t);
       // блок станка: список деталей и их количества возвращаются целиком
       var mi=isM(o)&&JSON.stringify(mItems(o))!==JSON.stringify(isM(t)?mItems(t):[]);
-      if(w.name!==p.name||o.start!==t.start||o.dur!==t.dur||o.qty!==t.qty||o.title!==t.title||o.manual!==t.manual||!!o.ov!==!!t.ov||swapped||mi){
+      if(w.name!==p.name||o.start!==t.start||o.dur!==t.dur||o.qty!==t.qty||o.title!==t.title||o.manual!==t.manual||!!o.ov!==!!t.ov||swapped||mi||recol){
         var pt={ to:w.name, start:o.start, dur:o.dur, manual:o.manual, qty:o.qty, title:o.title, ov:!!o.ov };
         // у блока станка количество — по деталям (items), длина всегда своя: общие qty и manual не шлём
         if(isM(o)){ delete pt.qty; delete pt.manual; }
         if(mi) pt.items=mItems(o,1);
         else if(isM(t)&&!isM(o)) pt.machine=0;
         else if(swapped&&o.op){ pt.op=o.op; pt.detail=o.detail; pt.order=o.order; pt.eq=o.eq; pt.model=o.model; pt.rate=o.rate; }
+        if(recol&&o.op) pt.colourId=colId(o);
         jobs.push({ vapi:'crewtask', date:S.date, id:t.id, worker:w.name, patch:JSON.stringify(pt), layout:JSON.stringify(layout) });
       }
     }); });
     Object.keys(was).forEach(function(id){ if(nowIds[id]) return; var w=was[id], o=w.t;   // удалённый блок возвращается новым (id другой)
       jobs.push({ vapi:'crewtask', date:S.date, worker:w.name, patch:JSON.stringify(isM(o)?{ op:o.op, items:mItems(o), title:o.title, start:o.start, dur:o.dur }
-        :{ op:o.op, detail:o.detail, order:o.order, eq:o.eq, model:o.model, rate:o.rate, qty:o.qty, title:o.title, start:o.start, dur:o.dur, manual:o.manual, ov:!!o.ov }), layout:JSON.stringify(layout) }); });
+        :{ op:o.op, detail:o.detail, order:o.order, eq:o.eq, model:o.model, rate:o.rate, qty:o.qty, title:o.title, start:o.start, dur:o.dur, manual:o.manual, ov:!!o.ov, colourId:o.op?colId(o):undefined }), layout:JSON.stringify(layout) }); });
     var names=b.people.map(function(p){ return p.name; }), cur=people().map(function(p){ return p.name; });
     if(names.join('|')!==cur.join('|')) jobs.push({ vapi:'crewsort', date:S.date, names:JSON.stringify(names) });
     (function next(){ var j=jobs.shift(); if(!j){ load(true).then(function(){ S.busy--; say('Отменено'); }); return; } S.o.post(j).then(next,next); })();
@@ -1021,17 +1031,22 @@
   // встают человеку друг за другом по техпорядку). Нажатие на строку кладёт работу в «Выбрано» или убирает; список остаётся — можно искать дальше.
   function pick(i){
     var d=S.dlg, r=d&&d.list[i]; if(!r) return;
-    var k=-1; d.bag.forEach(function(x,j){ if(x.r===r) k=j; });
-    if(k>=0) d.bag.splice(k,1);
+    if(inBag(r)) d.bag=d.bag.filter(function(x){ return x.r!==r; });
     else {
       // количество: у следующей операции той же детали — столько же, сколько у выбранной перед ней; иначе — что лежит перед операцией (или осталось по заказу)
       var prev=null; d.bag.forEach(function(x){ if(x.r.order===r.order&&lc(x.r.detail)===lc(r.detail)&&x.r.model===r.model&&x.r.rank<r.rank&&(!prev||x.r.rank>prev.r.rank)) prev=x; });
       var have=r.avail>0?r.avail:r.left, q=prev&&prev.q>0?(r.left>0?Math.min(prev.q,r.left):prev.q):(have>0?have:'');
-      d.bag.push({ r:r, q:q });
+      d.bag.push({ r:r, q:q, col:r.cols&&r.cols.length===1?r.cols[0].id:'' });
     }
     dlgList(true); bagDraw();
   }
   function bagOrder(bag){ return bag.map(function(x,i){ return { x:x, i:i }; }).sort(function(a,b){ return (a.x.r.rank-b.x.r.rank)||(a.i-b.i); }).map(function(o){ return o.x; }); }
+  // цвет у выбранной работы: 40 фиолетовых и 60 бирюзовых — две строки, каждая станет своим блоком («＋ ещё цвет»)
+  function bagCols(x,n){
+    var cs=x.r.cols||[]; if(!cs.length) return '';
+    var same=S.dlg.bag.filter(function(y){ return y.r===x.r; });
+    return '<div class="cb-cols" role="group" aria-label="цвет">'+colBtns(cs,x.col,n)+(same.length<cs.length&&same[same.length-1]===x?'<button type="button" class="gho sm" data-more="'+n+'">＋ ещё цвет</button>':'')+'</div>';
+  }
   function bagDraw(){
     var d=S.dlg, el=$('cbPick'); if(!d||!el) return;
     techSync();
@@ -1046,7 +1061,7 @@
       +'<div class="cb-bagrows">'+list.map(function(x){ var r=x.r, n=d.bag.indexOf(x), dur=calcDur(num(x.q),r.rate); tot+=num(x.q)>0?dur:0;
         return '<div class="cb-bagr"><span class="cb-dot'+colorOf(r.group)+'"></span><span class="cb-bagl"><b>'+esc(r.op)+(r.fin?' · '+esc(r.fin):'')+'</b> · '+esc(r.level==='изделие'?(r.model||r.eq):r.detail)+'<i>'+esc(r.order)+(mOn?'':' · '+String(r.rate).replace('.',',')+' ₽/шт')+(r.fin!=null?(r.avail>0?' · на переделке '+qtyS(r.avail):''):r.left>0?' · осталось '+qtyS(r.left):' · сверх заказа')+'</i></span>'
           +'<input class="cb-bagq" data-b="'+n+'" inputmode="decimal" autocomplete="off" aria-label="количество, шт" value="'+String(x.q).replace('.',',')+'"><span class="cb-bagu">шт</span>'
-          +'<span class="cb-bagd">'+(num(x.q)>0&&!mOn?'≈ '+durS(dur):'')+'</span><button class="gho sm" data-x="'+n+'" aria-label="убрать">✕</button></div>'; }).join('')+'</div>'
+          +'<span class="cb-bagd">'+(num(x.q)>0&&!mOn?'≈ '+durS(dur):'')+'</span><button class="gho sm" data-x="'+n+'" aria-label="убрать">✕</button></div>'+bagCols(x,n); }).join('')+'</div>'
       +(mOn?'<div class="cb-bagr cb-bagm"><span class="cb-dot" style="visibility:hidden"></span><span class="cb-bagl"><b>⚙ Время на станке</b><i>оплата по времени</i></span>'
           +'<input class="cb-bagq" id="cbBagMin" inputmode="numeric" autocomplete="off" aria-label="время на станке, минут" value="'+esc(d.bagMin)+'"><span class="cb-bagu">мин</span><span class="cb-bagd" id="cbBagPay"></span><button class="gho sm" style="visibility:hidden" tabindex="-1" aria-hidden="true">✕</button></div>':'')
       +(list.length===1||mOn?'<div class="cb-f"><label>Примечание</label><textarea id="cbNote" rows="1" placeholder="необязательно: что учесть"></textarea></div>':'')
@@ -1063,9 +1078,16 @@
       qs[i].addEventListener('keydown',function(e){ if(e.key==='Enter'){ e.preventDefault(); bagAdd(); } });
     }
     var xs=el.querySelectorAll('[data-x]'); for(var j=0;j<xs.length;j++) xs[j].addEventListener('click',function(){ d.bag.splice(+this.getAttribute('data-x'),1); dlgList(true); bagDraw(); });
+    var cb=el.querySelectorAll('[data-col]'), mr=el.querySelectorAll('[data-more]');
+    for(var c1=0;c1<cb.length;c1++) cb[c1].addEventListener('click',function(){ var x=d.bag[+this.getAttribute('data-ck')], v=this.getAttribute('data-col'); if(!x) return; dlgErr(''); x.col=x.col===v?'':v; bagKeep(); });
+    for(var c2=0;c2<mr.length;c2++) mr[c2].addEventListener('click',function(){ var k=+this.getAttribute('data-more'), x=d.bag[k]; if(!x) return; d.bag.splice(k+1,0,{ r:x.r, q:'', col:'' }); bagKeep(); });
     $('cbBagGo').addEventListener('click',bagAdd);
     if($('cbNote')) grow($('cbNote'));
   }
+  // перерисовать «Выбрано», не потеряв набранное примечание
+  function bagKeep(){ var v=$('cbNote')?$('cbNote').value:''; bagDraw(); if(v&&$('cbNote')) $('cbNote').value=v; }
+  // одна работа двумя строками — у каждой свой цвет: без цвета или одним цветом дважды не ставим
+  function bagTwice(list){ return list.filter(function(x,i){ return list.some(function(y,j){ return j!==i&&y.r===x.r&&(!x.col||(j<i&&y.col===x.col)); }); })[0]; }
   function bagTot(){
     var d=S.dlg, e=$('cbBagT'); if(!d||!e) return; var tot=0;
     if(d.bagOn){ tot=/^\d{1,4}$/.test(String(d.bagMin).trim())?+d.bagMin:0; if($('cbBagPay')) $('cbBagPay').textContent=tot?'= '+money(mPay(tot))+' р.':''; }
@@ -1077,9 +1099,10 @@
     var d=S.dlg; if(!d||!d.bag.length) return;
     var list=bagOrder(d.bag), bad=list.filter(function(x){ return !(num(x.q)>0); })[0];
     if(bad){ dlgErr('Укажите количество: '+bad.r.op+' · '+(bad.r.detail||bad.r.model)); return; }
+    var tw=bagTwice(list); if(tw){ dlgErr((tw.col?'Один цвет выбран дважды: ':'Выберите цвет: ')+tw.r.op+' · '+tw.r.detail); return; }
     if(d.bagOn){ var mn=String(d.bagMin).trim(); if(!/^\d{1,4}$/.test(mn)||!(+mn>=1)||+mn>1440){ dlgErr('Время на станке — целое число минут, от 1'); return; }
-      create(d.name,{ op:list[0].r.op, items:list.map(function(x){ return { detail:x.r.detail, order:x.r.order, eq:x.r.eq, qty:num(x.q), rate:x.r.rate }; }), dur:+mn, start:d.start, title:$('cbNote')?line($('cbNote').value):'' }); return; }
-    if(list.length===1){ d.pick=list[0].r; addPicked(num(list[0].q)); return; }
+      create(d.name,{ op:list[0].r.op, items:list.map(function(x){ return { detail:x.r.detail, order:x.r.order, eq:x.r.eq, qty:num(x.q), rate:x.r.rate, colourId:x.col||'' }; }), dur:+mn, start:d.start, title:$('cbNote')?line($('cbNote').value):'' }); return; }
+    if(list.length===1){ d.pick=list[0].r; addPicked(num(list[0].q),list[0].col); return; }
     createMany(d.name,list);
   }
   // несколько работ подряд: первая — с места, куда нажали (или «когда» на телефоне), каждая следующая — сразу после предыдущей
@@ -1091,6 +1114,7 @@
     (function next(){
       var x=list[i++]; if(!x){ say('＋ '+esc(who)+': поставлено работ — '+made+', друг за другом по техпорядку · «↶» уберёт их все'); return; }
       var r=x.r, patch={ op:r.op, detail:r.detail, order:r.order, eq:r.eq, model:r.model, rate:r.rate, qty:num(x.q), title:r.fin?'отделка: '+r.fin:'' };
+      if(x.col) patch.colourId=x.col;
       if(at!=null) patch.start=at; else if(o&&o.k!=='end') patch.at=o.k==='now'?'after':o.k;
       send({ vapi:'crewtask', date:S.date, worker:name, patch:JSON.stringify(patch) },function(res){ merge(res.rows); made++;
         var f=res.id&&taskBy(res.id); at=f?f.t.start+f.t.dur:null; if(at==null) o={ k:'end' }; next(); },
@@ -1098,7 +1122,7 @@
     })();
   }
   function back(){ var d=S.dlg; if(!d) return; d.pick=null; d.bag=[]; d.dur=0; techSync(); whenDraw(); $('cbPick').innerHTML=''; $('cbTip').innerHTML=addTip(); dlgList(); $('cbQ').focus(); }
-  function addPicked(qty){
+  function addPicked(qty,col){
     var d=S.dlg, r=d&&d.pick; if(!r) return;
     var q=qty!=null?qty:num($('cbQty').value); if(!(q>0)){ dlgErr('Укажите количество'); return; }
     var note=$('cbNote')?line($('cbNote').value):'';
@@ -1107,6 +1131,7 @@
     // станок — отметка работы (владелец 10.12.2026): по умолчанию — как эту деталь делали в прошлый раз; меняется в карточке блока
     // (выбор «руками» в «Выбрано» — d.bagOk; на станке ставится блоком станка, см. bagAdd)
     if(r.canMachine) np.machine=(!d.bagOk&&r.mach)?1:0;
+    if(col) np.colourId=col;
     create(d.name,np);
   }
   function addText(){ var d=S.dlg, v=$('cbQ').value.trim(); if(!v){ dlgErr('Напишите, что делать, или выберите работу'); return; } create(d.name,{ title:v, start:d.start }); }
@@ -1133,7 +1158,7 @@
   function mainTasks(p){ return p.tasks.filter(function(t){ return !t.ov; }).sort(function(a,b){ return a.start-b.start; }); }
   function running(p){ if(!isToday()) return null; var n=mskNow(); return mainTasks(p).filter(function(t){ return t.start<n&&t.start+t.dur>n; })[0]||null; }
   function busyTo(p){ var e=0; mainTasks(p).forEach(function(t){ e=Math.max(e,t.start+t.dur); }); return e; }
-  function tLabel(t){ return t.op?(t.op+(dName(t)?' · '+dName(t):'')+(t.qty&&!mMany(t)?' · '+qtyS(t.qty)+' шт':'')):t.title; }
+  function tLabel(t){ return t.op?(t.op+(dName(t)?' · '+dName(t):'')+(t.qty&&!mMany(t)?' · '+qtyS(t.qty)+' шт':'')+(t.colour?', '+colN(t.colour):'')):t.title; }
   function whenOpts(p){
     var c=cfg(), end=Math.max(c.from,busyTo(p)), out=[];
     if(isToday()){ var n=Math.ceil(mskNow()/c.snap)*c.snap, cur=running(p);
@@ -1354,7 +1379,7 @@
     }
     // окно (владелец 29.11.2026: «всё растянуто»): шапка работы → «сделано» одной строкой → поля в две колонки, подпись над полем → кнопки в один ряд
     var head=free?'':('<div class="cb-picked">'+(t.unplanned?'<span class="cb-xpi">вне плана</span>':'')+'<span class="cb-dot'+colorOf(t.group)+'" id="cbHeadDot"></span><span id="cbHead"><b>'+esc(t.op)+'</b>'+(t.model?' · '+esc(t.model):(t.detail?' · '+esc(t.detail):''))
-        +'<i>'+esc([nm2(f.p.name),t.order,t.group,t.rate?String(t.rate).replace('.',',')+' ₽/шт':''].filter(Boolean).join(' · '))+'</i></span>'
+        +(t.colour?' · '+colT(t.colour):'')+'<i>'+esc([nm2(f.p.name),t.order,t.group,t.rate?String(t.rate).replace('.',',')+' ₽/шт':''].filter(Boolean).join(' · '))+'</i></span>'
         +'<span class="cb-sp"></span><button class="gho sm" id="cbSwapBtn" title="назначили не ту деталь или операцию — выбрать другую, не удаляя блок: время, человек и количество останутся">✎ заменить</button></div>'
         +'<div id="cbSwap" hidden><input id="cbQ2" autocomplete="off" placeholder="деталь, операция, заказ"><div class="cb-list" id="cbList2"></div></div>');
     var fTime='<div class="cb-fl"><label for="cbFrom">Время</label><span class="cb-tm"><input type="time" id="cbFrom" step="900" value="'+hm2(t.start)+'"><span>—</span><input type="time" id="cbTo" step="900" value="'+hm2(t.start+t.dur)+'"></span></div>';
@@ -1375,6 +1400,7 @@
       +(free?('<div class="cb-fl wide"><label for="cbTitle">Что делать</label><textarea id="cbTitle" rows="1">'+esc(t.title)+'</textarea></div>'+fTime
           +(!canDone&&!t.dn?'<div class="cb-fl">'+sumF(t,'по часам')+'<span class="cb-hint" id="cbSumTip"></span></div>':'')+fWho+fOv)
         :('<div class="cb-fl"><label for="cbQty">Количество, шт</label><input id="cbQty" inputmode="decimal" value="'+String(t.qty).replace('.',',')+'"></div>'+fTime
+          +'<div class="cb-fl wide" id="cbColBox" hidden><label>Цвет</label><div class="cb-cols" id="cbCols"></div></div>'
           // план раскроя листами (владелец 11.12.2026): лист и листов — детали посчитаются по карте раскроя
           +(t.cut&&t.cnc?'<div class="cb-fl wide cb-plsh"><label for="cbPMat">План листами</label><span class="cb-tm"><select id="cbPMat"><option value="">— в деталях —</option></select><input id="cbPSh" inputmode="decimal" autocomplete="off" placeholder="листов" value="'+(t.planSheets?numS(t.planSheets):'')+'"></span><span class="cb-hint" id="cbPShTip"></span></div>':'')
           +(canM&&!canDone?'<div class="cb-fl wide"><label>Как делать</label>'+machSeg('cbMachP')+'</div>':'')
@@ -1388,7 +1414,8 @@
       // вставить работу рядом с этой (владелец 01.12.2026): блоки стоят вплотную — на шкале между ними не нажать
       +(t.unplanned||t.ov?'':'<div class="cb-insb"><button class="sec sm" id="cbInsB">＋ работу перед</button><button class="sec sm" id="cbInsA">＋ работу после</button></div>')
       +(simple?'<div id="cbErrSlot"></div>':'<div id="cbErr"></div>')+'<div class="dlg-btns cb-eb">'+(t.unplanned?'':'<button class="gho sm del" onclick="twCrewBoard._del()">Удалить</button>')+'<button class="gho sm" onclick="twCrewBoard._copy()" title="скопировать блок, чтобы вставить его в другом месте: у другого человека, на другое время или в другом дне">⧉<span class="cb-bx"> Копировать</span></button>'+(people().length>1?'<button class="gho sm" id="cbSplitBtn" title="отдать часть работы другому человеку: выберите, кому и сколько штук">✂<span class="cb-bx"> Разделить</span></button>':'')+'<span class="cb-sp"></span>'
-      +'<button class="sec" onclick="twCrewBoard._close()">Отмена</button><button onclick="twCrewBoard._save()">Сохранить</button></div></div>',{ id:id, auto:false, ref:null, list:[], sel:-1 });
+      +'<button class="sec" onclick="twCrewBoard._close()">Отмена</button><button onclick="twCrewBoard._save()">Сохранить</button></div></div>',{ id:id, auto:false, ref:null, list:[], sel:-1, col:colId(t) });
+    colDraw(t);
     if(simple){ S.dlg.bg.firstChild.className+=' simple';
       $('cbMoreBtn').addEventListener('click',function(){ $('cbMore').hidden=false; $('cbMoreBar').hidden=true; $('cbActs').hidden=true; $('cbSwapGo').hidden=true; S.dlg.bg.firstChild.className+=' more';
         var er=$('cbErr'), sl=$('cbErrSlot'); if(er&&sl){ er.innerHTML=''; sl.parentNode.replaceChild(er,sl); } }); }
@@ -1429,7 +1456,7 @@
           $('cbSwapTip').textContent=(t.done>0||t.chk>0)?'Сданный наряд ('+qtyS(t.done)+' шт) тоже перепишется на эту деталь — по её расценке':''; }
         $('cbHeadDot').className='cb-dot'+colorOf(r.group);
         $('cbHead').innerHTML='<b>'+esc(r.op)+'</b> · '+esc(r.level==='изделие'?(r.model||r.eq):r.detail)+'<i>'+esc([r.order,r.group,String(r.rate).replace('.',',')+' ₽/шт'].join(' · '))+'</i><i class="cb-was">было: '+esc(t.op+(t.model||t.detail?' · '+(t.model||t.detail):''))+'</i>';
-        upd(); if(!inSimple()){ qi.focus(); qi.select(); } };
+        colDraw(t); upd(); if(!inSimple()){ qi.focus(); qi.select(); } };
       var swapNow=function(){ var r=S.dlg&&S.dlg.ref; if(!r) return; var bid=t.id, was=t.op+(t.model||t.detail?' · '+(t.model||t.detail):''), now=r.op+' · '+(r.level==='изделие'?(r.model||r.eq):r.detail);
         closeDlg(); remember();
         send({ vapi:'crewtask', date:S.date, id:bid, worker:f.p.name, patch:JSON.stringify({ op:r.op, detail:r.detail, order:r.order, eq:r.eq, model:r.model, rate:r.rate }) },function(res){
@@ -1469,6 +1496,14 @@
     if(narrow()){ var ti0=$('cbTitle'); if(ti0) grow(ti0); }
     else if(simple){ } else if(qi) qi.focus(); else { var ti=$('cbTitle'); grow(ti); ti.focus(); ti.setSelectionRange(ti.value.length,ti.value.length); }
   }
+  // цвет в окне блока: цвета работы блока (или той, на которую её меняют); список работ ещё не загрузился — показываем то, что стоит
+  function colDraw(t){
+    var d=S.dlg, b=$('cbColBox'), e=$('cbCols'); if(!d||!b||!e) return;
+    var r=d.ref||refOf(t), cs=(r&&r.cols)||(d.ref||!t.colour?[]:[t.colour]);
+    if(!cs.some(function(c){ return c.id===d.col; })) d.col='';
+    b.hidden=!cs.length; e.innerHTML=colBtns(cs,d.col);
+    var bs=e.getElementsByTagName('button'); for(var i=0;i<bs.length;i++) bs[i].addEventListener('click',function(){ var v=this.getAttribute('data-col'); dlgErr(''); d.col=d.col===v?'':v; colDraw(t); });
+  }
   // Окно блока станка (владелец 10.12.2026): детали списком — у каждой штуки, время одно на блок, оплата по времени.
   // Два вида, на экране всегда одно поле минут: «сделано» (сегодня и прошлые дни — штуки по деталям и время на станке, одна кнопка)
   // и «задание» (день впереди или «Изменить задание» — план штук, состав деталей, начало, минуты блока, кому).
@@ -1503,7 +1538,7 @@
         +(canDone?'':hand)+'<span class="cb-sp"></span><button class="sec" onclick="twCrewBoard._close()">Отмена</button><button id="cbMSave">Сохранить</button></div>'; }
     // «сделано» подставляем: по блоку уже есть запись — её (иначе «Записать» молча дописало бы несделанное до плана); записи нет — план
     openDlg('edit',head+body,{ id:id, fact:fact, chk:t.chk>0, list:[], sel:-1, items:t.items.map(function(x){
-      return { id:x.id, detail:x.detail, order:x.order, eq:x.eq, rate:x.rate, qty:x.qty, done:x.done, v:String(fact&&any?x.done:x.qty).replace('.',',') }; }) });
+      return { id:x.id, detail:x.detail, order:x.order, eq:x.eq, rate:x.rate, qty:x.qty, done:x.done, colour:x.colour, v:String(fact&&any?x.done:x.qty).replace('.',',') }; }) });
     if(fact) S.dlg.bg.firstChild.className+=' simple';
     var tip=function(){ var v=String($('cbMin').value).trim(); $('cbMinTip').textContent=/^\d{1,4}$/.test(v)&&+v>0?'= '+money(mPay(+v))+' р.':''; };
     $('cbMin').addEventListener('input',tip); tip();
@@ -1516,7 +1551,7 @@
       // «＋ деталь»: детали той же операции из открытых заказов, которых в блоке ещё нет
       var q2=$('cbQ2'), L=$('cbList2'), cand=function(){ var d=S.dlg, words=lc(q2.value).split(/[\s,.]+/).filter(Boolean);
         d.list=(S.refs||[]).filter(function(r){ if(r.op!==t.op||r.level==='изделие'||r.fin!=null) return false;
-          if(d.items.some(function(x){ return lc(x.detail)===lc(r.detail)&&x.order===r.order; })) return false;
+          if(d.items.filter(function(x){ return lc(x.detail)===lc(r.detail)&&x.order===r.order; }).length>=Math.max(1,(r.cols||[]).length)) return false;
           var s=lc([r.order,r.name,r.eq,r.detail].join(' ')); return words.every(function(w){ return s.indexOf(w)>=0; }); })
           .sort(function(a,b){ return (b.avail>0?1:0)-(a.avail>0?1:0)||b.avail-a.avail||b.left-a.left; }).slice(0,12);
         L.hidden=false; L.innerHTML=!S.refs?'<div class="muted cb-li0">список работ загружается…</div>':(d.list.length?d.list.map(function(r,i){ return refRow(r,i,-1); }).join(''):'<div class="muted cb-li0">в открытых заказах такой детали для этой операции нет</div>');
@@ -1528,15 +1563,19 @@
     S.dlg.bg.addEventListener('keydown',function(e){ if(e.key==='Enter'&&e.target.tagName==='INPUT'&&e.target.id!=='cbQ2'&&!(e.target.closest&&e.target.closest('.pick'))){ e.preventDefault(); if(S.dlg.fact) machSend(acc); else machSave(); } });
   }
   // строки деталей блока станка: в виде «сделано» — сколько сделано всего по каждой, в виде «задание» — сколько сделать (и «✕» убрать деталь)
+  function mCols(x){ var f=S.dlg&&taskBy(S.dlg.id), r=f&&refOf({ op:f.t.op, order:x.order, detail:x.detail }); return (r&&r.cols)||(x.colour?[x.colour]:[]); }
   function mRows(){
     var d=S.dlg, el=$('cbMI'); if(!d||!el) return; var fact=d.fact;
     el.innerHTML='<div class="cb-bagh"><b>'+(fact?'Сделано, шт':'Детали блока')+'</b><span>'+(fact?'по каждой детали — сколько сделано всего; не делали — 0':'сколько сделать; время на станке — одно на все')+'</span></div>'
       +d.items.map(function(x,i){
-        return '<div class="cb-bagr"><span class="cb-bagl"><b>'+esc(x.detail)+'</b><i>'+esc([x.order,fact?'в плане '+qtyS(x.qty):'',fact&&x.done>0?(d.chk?'сдано ':'записано ')+qtyS(x.done):'',!fact&&x.done>0?'сделано '+qtyS(x.done):''].filter(Boolean).join(' · '))+'</i></span>'
+        return '<div class="cb-bagr"><span class="cb-bagl"><b>'+esc(x.detail)+'</b>'+(x.colour?' · '+colT(x.colour):'')+'<i>'+esc([x.order,fact?'в плане '+qtyS(x.qty):'',fact&&x.done>0?(d.chk?'сдано ':'записано ')+qtyS(x.done):'',!fact&&x.done>0?'сделано '+qtyS(x.done):''].filter(Boolean).join(' · '))+'</i></span>'
           +'<input class="cb-bagq" data-b="'+i+'" inputmode="decimal" autocomplete="off" aria-label="'+(fact?'сделано, шт: ':'количество, шт: ')+esc(x.detail)+'" value="'+esc(x.v)+'"><span class="cb-bagu">шт</span>'
-          +(!fact&&d.items.length>1?(x.done>0?'<button class="gho sm" style="visibility:hidden" tabindex="-1" aria-hidden="true">✕</button>':'<button class="gho sm" data-x="'+i+'" aria-label="убрать деталь из блока">✕</button>'):'')+'</div>'; }).join('');
+          +(!fact&&d.items.length>1?(x.done>0?'<button class="gho sm" style="visibility:hidden" tabindex="-1" aria-hidden="true">✕</button>':'<button class="gho sm" data-x="'+i+'" aria-label="убрать деталь из блока">✕</button>'):'')+'</div>'+(!fact&&mCols(x).length?'<div class="cb-cols" role="group" aria-label="цвет">'+colBtns(mCols(x),colId(x),i)+'</div>':''); }).join('');
     var qs=el.querySelectorAll('.cb-bagq'), xs=el.querySelectorAll('[data-x]'), i;
     for(i=0;i<qs.length;i++) qs[i].addEventListener('input',function(){ var x=d.items[+this.getAttribute('data-b')]; if(x) x.v=this.value; });
+    var cb=el.querySelectorAll('[data-col]');
+    for(i=0;i<cb.length;i++) cb[i].addEventListener('click',function(){ var x=d.items[+this.getAttribute('data-ck')], v=this.getAttribute('data-col'); if(!x) return; dlgErr('');
+      x.colour=colId(x)===v?null:mCols(x).filter(function(c){ return c.id===v; })[0]; mRows(); });
     for(i=0;i<xs.length;i++) xs[i].addEventListener('click',function(){ d.items.splice(+this.getAttribute('data-x'),1); mRows(); });
   }
   // отметка и приёмка блока станка: штуки по каждой детали — «всего», время — одно на блок, тоже «всего» (сервер сам дописывает или убирает разницу)
@@ -1568,7 +1607,7 @@
     var d=S.dlg, f=d&&taskBy(d.id); if(!f) return closeDlg(); var t=f.t, patch={}, a=tm($('cbFrom').value), mn=String($('cbMin').value).trim(), bad=null;
     if(a==null){ dlgErr('Укажите время начала'); return; }
     if(!/^\d{1,4}$/.test(mn)||!(+mn>=1)||+mn>1440){ dlgErr('Время на станке — целое число минут, от 1'); return; }
-    var its=d.items.map(function(x){ var q=num(x.v), o={ detail:x.detail, order:x.order, eq:x.eq, qty:q, rate:x.rate }; if(!(q>0)) bad=bad||x; if(x.id) o.id=x.id; return o; });
+    var its=d.items.map(function(x){ var q=num(x.v), o={ detail:x.detail, order:x.order, eq:x.eq, qty:q, rate:x.rate, colourId:colId(x) }; if(!(q>0)) bad=bad||x; if(x.id) o.id=x.id; return o; });
     if(bad){ dlgErr('«'+bad.detail+'»: укажите количество'+(d.items.length>1?' (деталь не нужна — уберите её «✕»)':'')); return; }
     if(JSON.stringify(its)!==JSON.stringify(mItems(t,1))) patch.items=its;
     if(a!==t.start) patch.start=a;
@@ -1685,6 +1724,7 @@
       if(pm&&!(ps>0)){ dlgErr('Укажите, сколько листов в плане (или выберите «в деталях»)'); return; }
       if(pm!==(t.planMat||'')||(pm?ps:0)!==(t.planSheets||0)){ patch.planMat=pm; patch.planSheets=pm?String(ps):'0'; } }
     if($('cbNote')){ var nt=line($('cbNote').value); if(nt!==(t.title||'')) patch.title=nt; }
+    if(d.col!==undefined&&d.col!==colId(t)) patch.colourId=d.col;
     if(a!==t.start) patch.start=a;
     // работу заменили: новая деталь, операция, заказ и расценка — блок, время и человек те же; длину пересчитает сервер, если её не задавали руками
     if(d.ref){ patch.op=d.ref.op; patch.detail=d.ref.detail; patch.order=d.ref.order; patch.eq=d.ref.eq; patch.model=d.ref.model; patch.rate=d.ref.rate; }
@@ -1709,7 +1749,7 @@
     var f=taskBy(id); if(!f) return; var t=f.t, pk=!!(window.pkHtml&&window.TWPICK);
     var def=t.done>0&&t.done<t.qty?r2(t.qty-t.done):(Math.round(t.qty)===t.qty?Math.floor(t.qty/2):r2(t.qty/2));
     if(pk) TWPICK.cbs={ val:'cbSplitTo', must:true, rows:function(){ return pickNames(f.p.name); }, done:splitTip };
-    openDlg('split','<div class="cb-picked"><span class="cb-dot'+colorOf(t.group)+'"></span><span><b>✂ Разделить: '+esc(t.op?t.op+((t.model||t.detail)?' · '+(t.model||t.detail):''):t.title)+'</b><i>сейчас: '+esc(shortName(f.p.name))+(t.op?' · '+qtyS(t.qty)+' шт'+(t.done>0?', сдано '+qtyS(t.done):''):'')+'</i></span></div>'
+    openDlg('split','<div class="cb-picked"><span class="cb-dot'+colorOf(t.group)+'"></span><span><b>✂ Разделить: '+esc(t.op?t.op+((t.model||t.detail)?' · '+(t.model||t.detail):''):t.title)+'</b><i>сейчас: '+esc(shortName(f.p.name))+(t.op?' · '+qtyS(t.qty)+' шт'+(t.colour?' · '+colT(t.colour):'')+(t.done>0?', сдано '+qtyS(t.done):''):'')+'</i></span></div>'
       +'<div class="cb-fs"><div class="cb-fl who"><label for="cbsq">Кому отдать часть</label>'+(pk?pkHtml('cbs','🔎 имя или фамилия',''):'<select id="cbSplitTo"><option value="">— выберите —</option>'+pickNames(f.p.name).map(function(x){ return '<option>'+esc(x.name)+'</option>'; }).join('')+'</select>')+'</div>'
       +(t.op?'<div class="cb-fl"><label for="cbSplitQ">Сколько штук отдать</label><input id="cbSplitQ" inputmode="decimal" autocomplete="off" value="'+String(def).replace('.',',')+'"></div>':'')+'</div>'
       +'<div class="cb-hint" id="cbSplitTip"></div><div id="cbErr"></div>'
@@ -1753,7 +1793,7 @@
       var st=stateOf(t), on=cur&&cur.id===t.id;
       // владелец 01.12.2026: «не вмещается всё описание» — время ушло из отдельной колонки в мелкую строку, названию — вся ширина
       rows+='<div class="cb-pt'+(on?' cur':'')+'" data-id="'+esc(t.id)+'"><span class="cb-ptg">'+(glyph(st)||(t.group?'<span class="cb-dot'+colorOf(t.group)+'"></span>':''))+'</span>'
-        +'<span class="cb-ptl">'+(t.op?'<b>'+(isM(t)?'⚙ ':'')+esc(t.op)+'</b>'+esc((dName(t)?' · '+dName(t):'')+(t.qty&&!mMany(t)?' · '+qtyS(t.qty)+'\u00a0шт':'')):esc(t.title))+'<i>'+[hm(t.start)+'–'+hm(t.start+t.dur),isM(t)&&t.items.length>1?mList(t,1):'',on?'идёт сейчас':'',t.ov?'параллельно':'',st.k==='part'&&!mMany(t)?'осталось '+qtyS(st.left)+' из '+qtyS(t.qty):'',st.k==='done'||st.k==='over'?(t.op&&!mMany(t)?'сделано '+qtyS(t.done):'сделано'):'',t.order].filter(Boolean).map(esc).join(' · ')+'</i></span></div>';
+        +'<span class="cb-ptl">'+(t.op?'<b>'+(isM(t)?'⚙ ':'')+esc(t.op)+'</b>'+esc((dName(t)?' · '+dName(t):'')+(t.qty&&!mMany(t)?' · '+qtyS(t.qty)+'\u00a0шт':''))+(t.colour?' · '+colT(t.colour):''):esc(t.title))+'<i>'+[hm(t.start)+'–'+hm(t.start+t.dur),isM(t)&&t.items.length>1?mList(t,1):'',on?'идёт сейчас':'',t.ov?'параллельно':'',st.k==='part'&&!mMany(t)?'осталось '+qtyS(st.left)+' из '+qtyS(t.qty):'',st.k==='done'||st.k==='over'?(t.op&&!mMany(t)?'сделано '+qtyS(t.done):'сделано'):'',t.order].filter(Boolean).map(esc).join(' · ')+'</i></span></div>';
     });
     if(!put&&now<c.to+240&&p.tasks.length) rows+=nowL;
     var sh=[['день','☀️ 1-я'],['2 смена','🌇 2-я'],['ночь','🌙 ночь']].map(function(x){ return '<button class="chip'+(p.shift===x[0]?' on':'')+'" onclick="twCrewBoard._shift(\''+x[0]+'\')">'+x[1]+'</button>'; }).join('');
@@ -1820,7 +1860,7 @@
     var h=names.map(function(n){
       return '<div class="cb-cp" data-n="'+esc(n)+'" title="нажмите — отметить или снять все работы человека"><b>'+esc(shortName(n))+'</b><i>'+by[n].length+'</i></div>'
         +by[n].map(function(it){ var part=!!it.op&&it.qty<it.of;
-          return '<label class="cb-ci"><input type="checkbox" checked data-id="'+esc(it.id)+'" data-n="'+esc(n)+'" data-p="'+(part?1:0)+'"><span><b>'+esc(it.op||it.title)+'</b>'+(it.op&&it.detail?' · '+esc(it.detail):'')
+          return '<label class="cb-ci"><input type="checkbox" checked data-id="'+esc(it.id)+'" data-n="'+esc(n)+'" data-p="'+(part?1:0)+'"><span><b>'+esc(it.op||it.title)+'</b>'+(it.op&&it.detail?' · '+esc(it.detail):'')+(it.colour?' · '+colT(it.colour):'')
             +'<small>'+(it.op?(part?'ост. '+qtyS(it.qty)+' из '+qtyS(it.of):qtyS(it.qty)+' шт · не начато'):'работа текстом')+(it.order?' · '+esc(it.order):'')+(it.from!==r.from?' · с '+dmy(it.from):'')+'</small></span></label>'; }).join('');
     }).join('');
     openDlg('carry','<div class="cb-dh"><b>Недоделанное — на '+dmy(S.date)+'</b> · с '+dmy(r.from)+'</div>'
