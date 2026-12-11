@@ -1777,7 +1777,7 @@ function summaryMatrixHtml(id,r){
   });
   order.sort(function(a,b){ return (a===COMMON?1:0)-(b===COMMON?1:0); });
   var open={}; Array.prototype.forEach.call(document.querySelectorAll('#pan_sum_'+id+' .pcard'), function(c){ open[c.id]=c.classList.contains('open'); });
-  var SV=sumView();
+  var SV=sumView(), SHW=isShop(id)&&!PART[id]&&shopWhole();
   // новый учёт: у каждой операции детали есть место (деталь × отделка) — строки строим по местам, без стрелок
   var LED=all.every(function(o){ return o.level==='изделие'||o.place; });
   var CM=LED&&cntOn(id); if(CM) CNT.info={};
@@ -1867,6 +1867,8 @@ function summaryMatrixHtml(id,r){
         var x=row.cells[c]; if(!x) return '<td class="no"></td>';
         if(CM) return cntCell(row,c,x);
         var done=x.left<=0.001, tip=row.name+' · '+c+'\nможно делать сейчас (прошли предыдущую): '+r1(x.avail)+'\nосталось сделать: '+r1(x.left)+' · сделано '+r1(x.ready)+' из '+r1(x.need)+'\nлежат после операции'+(shareDiff(x)?' — этому заказу':'')+': '+r1(x.fact)+(shareDiff(x)?'\nна участке всего, для всех заказов: '+r1(cellAll(x)):'')+'\nнажми — откуда цифра: наряды, переучёты, что было сегодня';
+        var W=SHW?cellAll(x):null;
+        if(W!=null) return '<td class="'+(W>0?'lie':'')+'" title="'+esc(row.name+' · '+c+'\nлежит на участке всего, для всех заказов: '+r1(W)+'\nэтому заказу: '+r1(x.fact))+'" onclick="openFact(\''+id+'\',\''+x.ids.join(',')+'\')"><span class="flf'+(W>0?'':' z')+'">'+(W>0?r1(W):'·')+'</span></td>';
         if(SV==='done'){   // как клетка «Сделано» в карточке товара: принято, «+подано», полоска принято/подано с видимым хвостом
           var rd=x.ready, pb='';
           if(!done&&x.need>0&&(rd>0||x.pend>0)){ var CAP=90, a=Math.min(CAP,rd/x.need*100), q=Math.min(CAP-a,x.pend/x.need*100);
@@ -2086,7 +2088,11 @@ function setSumView(v){ try{ localStorage.setItem('tw_prod_mx',v); }catch(e){} c
 var OPSR={};
 /* ── заказ на общем складе цеха: детали на участках общие, заказ получает их по очереди ── */
 function shopLineHtml(id){ if(!isShop(id)||PART[id]||cntOn(id)) return ''; var Q=OPSR[id].order.shop, qq=Q.queue||[];
-  return '<div class="shopl muted" title="'+esc('Очередь: '+qq.join(' → ')+'. Детали на участках общие для всех заказов: сначала их получает заказ, который в очереди раньше. Переучёт и правка «лежит» ставят место целиком.')+'">📦 Детали — с общего склада цеха'+(Q.pos?' · в очереди заказов '+Q.pos+'-й из '+qq.length:'')+'</div>'; }
+  return '<div class="shopl muted" title="'+esc('Очередь: '+qq.join(' → ')+'. Детали на участках общие для всех заказов: сначала их получает заказ, который в очереди раньше. Переучёт и правка «лежит» ставят место целиком.')+'">📦 Детали — с общего склада цеха'+(Q.pos?' · в очереди заказов '+Q.pos+'-й из '+qq.length:'')
+    +'<div class="mxsw" title="«Весь склад» — в клетках сколько лежит на участке всего, для всех заказов">'+[['','Только заказ'],['1','Весь склад']].map(function(t){ return '<span class="'+(shopWhole()===!!t[0]?'on':'')+'" onclick="setShopWhole(\''+t[0]+'\',\''+id+'\')">'+t[1]+'</span>'; }).join('')+'</div></div>'; }
+/* «насквозь» (владелец 11.12.2026): в заказе на общем складе — цифры всего склада вместо доли заказа; запоминается */
+function shopWhole(){ try{ return localStorage.getItem('tw_prod_shopw')==='1'; }catch(e){ return false; } }
+function setShopWhole(v,id){ try{ localStorage.setItem('tw_prod_shopw',v); }catch(e){} var sum=$('pan_sum_'+id); if(sum&&OPSR[id]){ sum.innerHTML=sumHtml(id); fitWraps(); } }
 function sumHtml(id){ var r=OPSR[id]; return partScopeHtml(id,r)+dayBarHtml(id)+shopLineHtml(id)+colsHtml(id)+summaryMatrixHtml(id,r); }
 /* ── цвета деталей заказа (владелец 10.12.2026): деталь в реестре одна, после покраски учёт ведёт её по цветам раскладки.
    Сервер (ordercolours) отдаёт по каждой детали и цвету: нужно / покрашено / лежит готовым — по всем товарам заказа сразу. Блок — вверху «Сводно».
