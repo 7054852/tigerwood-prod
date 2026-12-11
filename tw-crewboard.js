@@ -356,12 +356,18 @@
   // сколько какого цвета (владелец 12.12.2026: «нужно покрыть, сколько уже покрыто и сколько осталось») — у покраски «в цвет», по заказу;
   // покрыто — с поданным и ещё не принятым. Выбранный цвет выделен
   function colBy(r,id){ var b=(r&&r.byCol)||[]; for(var i=0;i<b.length;i++) if(b[i].id===id) return b[i]; return null; }
-  function colTbl(r,sel){ var b=r&&r.byCol; if(!b||!b.length) return '';
-    return '<div class="cb-coltb"><span></span><span>нужно</span><span>покрыто</span><span>осталось</span>'+b.map(function(c){ var on=c.id===sel?' class="on"':'';
+  // сколько можно красить (владелец 12.12.2026: «а сколько можно красить»): загрунтованные перед покраской — на любой цвет,
+  // минус эта же покраска, уже стоящая на доске в этот день (кроме самого блока), и другие строки выбора
+  function colCan(r,skipId,bagX){ var n=r.avail||0, ps=(S.d&&S.d.people)||[];
+    ps.forEach(function(p){ (p.tasks||[]).forEach(function(t){ if(t.id!==skipId&&t.op===r.op&&t.order===r.order&&lc(t.detail)===lc(r.detail)) n-=Math.max(0,t.qty-t.done); }); });
+    if(bagX&&S.dlg&&S.dlg.bag) S.dlg.bag.forEach(function(y){ if(y!==bagX&&y.r===r) n-=num(y.q); });
+    return Math.max(0,r2(n)); }
+  function colTbl(r,sel,can){ var b=r&&r.byCol; if(!b||!b.length) return '';
+    return '<div class="cb-colcan" title="загрунтовано и лежит перед покраской — можно красить в любой цвет; что уже стоит на доске в этот день, вычтено">можно красить <b>'+qtyS(can)+'</b></div><div class="cb-coltb"><span></span><span>нужно</span><span>покрыто</span><span>осталось</span>'+b.map(function(c){ var on=c.id===sel?' class="on"':'';
       return '<span'+on+'>'+cdot(c.hex)+esc(colN(c))+'</span><span'+on+'>'+qtyS(c.need)+'</span><span'+on+'>'+qtyS(c.done)+'</span><span'+on+'><b>'+qtyS(c.left)+'</b></span>'; }).join('')
       +(r.noCol>0?'<span class="cb-colw">покрыто без цвета '+qtyS(r.noCol)+'</span>':'')+'</div>'; }
   // выбрали цвет — количество становится «осталось покрыть» в этом цвете (не больше лежащего перед покраской), если его не меняли руками
-  function colQty(r,id){ var c=colBy(r,id); return c&&c.left>0?(r.avail>0?Math.min(r.avail,c.left):c.left):null; }
+  function colQty(r,id,can){ var c=colBy(r,id); return c&&c.left>0?(can>0?Math.min(can,c.left):c.left):null; }
   function machSeg(id){ return '<span class="tabs seg cb-mseg" id="'+id+'"><button type="button" data-m="0">✋ руками</button><button type="button" data-m="1">⚙ на станке</button></span>'; }
   // блок станка (владелец 10.12.2026: «добавляешь, сколько каких деталей сделали, — и работнику считается общее время»):
   // один блок на отрезок времени, внутри детали (t.items) — у каждой план и сделано; оплата — минуты блока, один раз
@@ -1086,7 +1092,7 @@
   function bagCols(x,n){
     var cs=x.r.cols||[]; if(!cs.length) return '';
     var same=S.dlg.bag.filter(function(y){ return y.r===x.r; });
-    return '<div class="cb-cols" role="group" aria-label="цвет">'+colBtns(cs,x.col,n)+(same.length<cs.length&&same[same.length-1]===x?'<button type="button" class="gho sm" data-more="'+n+'">＋ ещё цвет</button>':'')+'</div>'+(same[same.length-1]===x?colTbl(x.r,same.length===1?x.col:''):'');
+    return '<div class="cb-cols" role="group" aria-label="цвет">'+colBtns(cs,x.col,n)+(same.length<cs.length&&same[same.length-1]===x?'<button type="button" class="gho sm" data-more="'+n+'">＋ ещё цвет</button>':'')+'</div>'+(same[same.length-1]===x?colTbl(x.r,same.length===1?x.col:'',colCan(x.r)):'');
   }
   function bagDraw(){
     var d=S.dlg, el=$('cbPick'); if(!d||!el) return;
@@ -1121,7 +1127,7 @@
     var xs=el.querySelectorAll('[data-x]'); for(var j=0;j<xs.length;j++) xs[j].addEventListener('click',function(){ d.bag.splice(+this.getAttribute('data-x'),1); dlgList(true); bagDraw(); });
     var cb=el.querySelectorAll('[data-col]'), mr=el.querySelectorAll('[data-more]');
     for(var c1=0;c1<cb.length;c1++) cb[c1].addEventListener('click',function(){ var x=d.bag[+this.getAttribute('data-ck')], v=this.getAttribute('data-col'); if(!x) return; dlgErr(''); x.col=x.col===v?'':v;
-      var cq=x.col&&colQty(x.r,x.col); if(cq!=null&&(x.q===''||String(x.q)===String(x.qa))){ x.q=cq; x.qa=cq; } bagKeep(); });
+      var cq=x.col&&colQty(x.r,x.col,colCan(x.r,null,x)); if(cq!=null&&(x.q===''||String(x.q)===String(x.qa))){ x.q=cq; x.qa=cq; } bagKeep(); });
     for(var c2=0;c2<mr.length;c2++) mr[c2].addEventListener('click',function(){ var k=+this.getAttribute('data-more'), x=d.bag[k]; if(!x) return; d.bag.splice(k+1,0,{ r:x.r, q:'', qa:'', col:'' }); bagKeep(); });
     $('cbBagGo').addEventListener('click',bagAdd);
     if($('cbNote')) grow($('cbNote'));
@@ -1543,10 +1549,10 @@
     var d=S.dlg, b=$('cbColBox'), e=$('cbCols'); if(!d||!b||!e) return;
     var r=d.ref||refOf(t), cs=(r&&r.cols)||(d.ref||!t.colour?[]:[t.colour]);
     if(!cs.some(function(c){ return c.id===d.col; })) d.col='';
-    b.hidden=!cs.length; e.innerHTML=colBtns(cs,d.col)+colTbl(r,d.col);
+    b.hidden=!cs.length; e.innerHTML=colBtns(cs,d.col)+colTbl(r,d.col,r?colCan(r,t.id):0);
     var bs=e.getElementsByTagName('button'); for(var i=0;i<bs.length;i++) bs[i].addEventListener('click',function(){ var v=this.getAttribute('data-col'), qi=$('cbQty'); dlgErr(''); d.col=d.col===v?'':v;
       // блок без сданного: количество — сколько этого цвета осталось покрыть
-      var cq=d.col&&!(t.done>0)&&colQty(r,d.col); if(cq&&qi&&num(qi.value)!==cq){ qi.value=String(cq).replace('.',','); var ev=document.createEvent('Event'); ev.initEvent('input',true,true); qi.dispatchEvent(ev); }
+      var cq=d.col&&!(t.done>0)&&colQty(r,d.col,colCan(r,t.id)); if(cq&&qi&&num(qi.value)!==cq){ qi.value=String(cq).replace('.',','); var ev=document.createEvent('Event'); ev.initEvent('input',true,true); qi.dispatchEvent(ev); }
       colDraw(t); });
   }
   // Окно блока станка (владелец 10.12.2026): детали списком — у каждой штуки, время одно на блок, оплата по времени.
