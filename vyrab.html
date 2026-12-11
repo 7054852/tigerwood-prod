@@ -272,7 +272,7 @@ function CARD(e){ return '<div style="padding:var(--s-4);line-height:1.5">'
   <label>Количество деталей</label><input id="qty" type="number" min="0" inputmode="numeric" oninput="calc()" placeholder="сколько деталей прошли эти операции">
   <div id="mbox" style="display:none"><label>Минут на станке <span class="muted" style="font:var(--t-small)">— оплата по времени; 0, если время записал напарник</span></label><input id="minq" type="number" min="0" max="1440" step="1" inputmode="numeric" oninput="calc()" placeholder="например 90"></div>
   <div id="colbox" style="display:none"><label>Цвет детали</label><div id="colq" style="display:flex;flex-wrap:wrap;gap:var(--s-2)"></div></div>
-  <div id="pabox" style="display:none" class="row"><label style="flex:1">Вернул на шлифовку, шт<input id="rwsq" type="number" min="0" inputmode="numeric" oninput="calc()" placeholder="0"></label><label style="flex:1">маляру, шт<input id="rwpq" type="number" min="0" inputmode="numeric" oninput="calc()" placeholder="0"></label></div>
+  <div id="pabox" style="display:none" class="row"><label style="flex:1"><span id="rwsl">Вернул на шлифовку, шт</span><input id="rwsq" type="number" min="0" inputmode="numeric" oninput="calc()" placeholder="0"></label><label style="flex:1" id="rwpl">маляру, шт<input id="rwpq" type="number" min="0" inputmode="numeric" oninput="calc()" placeholder="0"></label></div>
   <div class="sum" id="sum">—</div>
   <button class="sec" onclick="addToCart()">＋ Добавить в наряд</button>
   <div id="devbox" class="card" style="display:none;margin-top:var(--s-4)">
@@ -967,7 +967,9 @@ function isTime(o){ return !!o && !o.area && (payOf(o)==='по времени' |
 function isTimeOnly(o){ return isTime(o) && !machOn(o); }
 function isNone(o){ return !!o && !o.area && payOf(o)==='без оплаты'; }
 // «Приёмка покраски» (08.12.2026): принято N, вернул на шлифовку X и маляру Y; приёмщик на окладе
-function isPA(o){ return !!o && !o.area && /^при[её]мка покраски$/i.test(String(o.op||'').trim()); }
+function isPA(o){ return !!o && !o.area && (/^при[её]мка покраски$/i.test(String(o.op||'').trim()) || isSS(o)); }
+// «Склад шлифовки» (11.12.2026): количество — принята, «доработка» — отложено на доделку; маляру с него не возвращают
+function isSS(o){ return !!o && !o.area && /^склад шлифовки$/i.test(String(o.op||'').trim()); }
 function numOrNull(id){ var e=document.getElementById(id), v=e?String(e.value).trim():''; return v===''?null:Math.round(Number(v.replace(',','.'))||0); }
 function selOps(){
   var r=[], cs=document.querySelectorAll('#ops input[type=checkbox]');
@@ -1002,6 +1004,8 @@ function calc(){
   // станок (владелец 10.12.2026): минуты у детали не спрашиваем — время одно на все детали, вписывается в наряде ниже (machGroups)
   var tm=sel.filter(isTimeOnly), pa=sel.some(isPA), hr=machHr();
   document.getElementById('mbox').style.display=tm.length?'':'none'; document.getElementById('pabox').style.display=pa?'':'none';
+  var ss=pa&&!sel.some(function(o){ return isPA(o)&&!isSS(o); });
+  document.getElementById('rwsl').textContent=ss?'Доработка, шт':'Вернул на шлифовку, шт'; document.getElementById('rwpl').style.display=ss?'none':'';
   var mins=tm.length?(numOrNull('minq')||0):0, rwb=pa?((numOrNull('rwsq')||0)+(numOrNull('rwpq')||0)):0;
   if(!sel.length){ el.textContent=q>0?'Отметьте операции':'—'; return; }
   if(tm.length>1){ el.textContent='По времени: отметьте одну операцию — минуты пишутся на каждую отдельно'; return; }
@@ -1010,7 +1014,7 @@ function calc(){
   sel.forEach(function(o){
     if(machOn(o)){ notes.push('«'+o.op+'» на станке — по времени: минуты впишете один раз на все детали, ниже в наряде'); return; }
     if(isTime(o)){ tot+=mins*hr/60; notes.push('по времени: '+mins+' мин'); return; }
-    if(isPA(o)||isNone(o)){ notes.push('«'+o.op+'» — оклад, наряд для учёта'+(rwb>0?(', вернул '+rwb+' шт'):'')); return; }
+    if(isPA(o)||isNone(o)){ notes.push('«'+o.op+'» — '+(isSS(o)?'принята '+(q||0)+' шт'+(rwb>0?(', на доработку '+rwb+' шт'):'')+', без оплаты':'оклад, наряд для учёта'+(rwb>0?(', вернул '+rwb+' шт'):''))); return; }
     if(o.area==='paint'&&!(o.rate>0)){ notes.push('переделка покраски — бесплатно'); return; }   // масло — 30 % расценки покрытия (30.10.2026)
     if(!o.area && !isProdMode() && !opPaid(o)){ notes.push('«'+o.op+'» оплачен листом'); return; }
     tot+=q*o.rate;
@@ -1104,7 +1108,7 @@ function addToCart(){
     if(machOn(o)){ var g0=machGroups().filter(function(G){ return G.op===o.op; }); it.timeOp=1; it.machine=1; it.minutes=null; it.paid=true; it.sum=0; it.mkey=g0.length?g0[g0.length-1].key:('o:'+o.op); }
     else if(isTime(o)){ it.timeOp=1; it.minutes=mins; it.paid=true; it.sum=Math.round(mins*hr/60*100)/100; }
     if(isPA(o)||isNone(o)){ it.none=1; it.paid=true; it.sum=0; }
-    if(isPA(o)){ it.rws=rws; it.rwp=rwp; }
+    if(isPA(o)){ it.rws=rws; it.rwp=isSS(o)?0:rwp; }
     CART.push(it);
   });
   machRestore(keepM);
@@ -1155,7 +1159,7 @@ function renderCart(){
   if(!CART.length){ c.innerHTML=''; renderTotals(); return; }
   c.innerHTML='<div class="card"><div class="row"><b>Операции: '+CART.length+'</b><span class="muted">'+esc(shLbl(SHIFT))+'</span></div>'
     +CART.map(function(x,i){ if(x.machine&&x.timeOp) return ''; if(x.dev) return '<div class="row" style="border-top:1px solid var(--line);padding-top:var(--s-1)"><span>'+esc(x.label)+' · '+devMin(x.minutes)+' → '+x.sum+' р. <span class="muted" style="font:var(--t-tiny)">без надбавок</span></span><button class="sm sec" onclick="rmCart('+i+')">✕</button></div>';
-      return '<div class="row" style="border-top:1px solid var(--line);padding-top:var(--s-1)"><span>'+esc(x.label||x.detail)+' · '+esc(x.op)+' · '+x.qty+' шт'+(x.timeOp?(' · ⚙ на станке '+devMin(x.minutes||0)):'')+((x.rws||x.rwp)?(' · вернул: шлифовка '+(x.rws||0)+', маляру '+(x.rwp||0)):'')+(x.none?' · оклад':'')+' → '+(x.paid===false?'<span class="muted">0 р. · оплата за лист — подайте во вкладке «🪚 Раскрой» вместе с листом</span>':(x.sum+' р.'))
+      return '<div class="row" style="border-top:1px solid var(--line);padding-top:var(--s-1)"><span>'+esc(x.label||x.detail)+' · '+esc(x.op)+' · '+x.qty+' шт'+(x.timeOp?(' · ⚙ на станке '+devMin(x.minutes||0)):'')+((x.rws||x.rwp)?(/^склад шлифовки$/i.test(String(x.op).trim())?(' · доработка '+(x.rws||0)):(' · вернул: шлифовка '+(x.rws||0)+', маляру '+(x.rwp||0))):'')+(x.none?(/^склад шлифовки$/i.test(String(x.op).trim())?' · принята':' · оклад'):'')+' → '+(x.paid===false?'<span class="muted">0 р. · оплата за лист — подайте во вкладке «🪚 Раскрой» вместе с листом</span>':(x.sum+' р.'))
       +' <span class="muted" style="font:var(--t-tiny)">'+esc(x.batchName||'')+'</span></span><button class="sm sec" onclick="rmCart('+i+')">✕</button></div>'; }).join('')
     // станок: детали группы и одно поле «Время на станке» на все
     +machGroups().map(function(G,k){ var hr=machHr();
@@ -1688,7 +1692,7 @@ function renderPending0(r){
         return '<div class="'+mcls+'">'
           +(x.wide?'<span class="jd wide">'+x.wide+'</span>':'<span class="jd">'+kindBadge(l)+x.det+dupb+'</span>')
           +'<span class="jq">'+x.qty+'</span><span class="js'+(unpaid?' off':'')+'">'+money+'</span><span class="ja">'+acts+'</span>'
-          +'<span class="jx"><span class="jp">'+(x.wide?'':esc(l.op)+colTag(l)+((master&&l.canMachine)?machBtn(l):machTag(l)))+'</span><span class="jo'+sameO+'">'+(l.kind==='премия'?'':ord)+'</span><span class="jm'+sameP+'">'+(x.wide?'':esc(x.prod))+'</span></span>'
+          +'<span class="jx"><span class="jp">'+(x.wide?'':esc(l.op)+colTag(l)+rwTag(l)+((master&&l.canMachine)?machBtn(l):machTag(l)))+'</span><span class="jo'+sameO+'">'+(l.kind==='премия'?'':ord)+'</span><span class="jm'+sameP+'">'+(x.wide?'':esc(x.prod))+'</span></span>'
           +(note.length?'<span class="jn">'+note.join(' ')+'</span>':'')
           +'<div class="jle" id="le-'+esc(l.id)+'"></div></div>';
       }).join('');
@@ -3000,6 +3004,8 @@ function lineTxt(it){ return isDev(it) ? (devIco(it)+esc(it.detail)+(it.note&&it
 function colTag(it){ return (it&&it.colour)?' <span class="pill mute" title="цвет детали">'+cdot(it.colourHex)+esc(it.colour)+'</span>':''; }
 function machTag(it){ return (it&&it.machine)?' <span class="pill mute" title="сделано на станке: штуки двигают заказ, оплата — по времени, минутами">⚙ станок</span>':''; }
 // в «Проверке» отметка — кнопка: показывает, как записано, нажатие меняет
+// возвраты строки приёмки (11.12.2026): «Склад шлифовки» — доработка, «Приёмка покраски» — на шлифовку / маляру
+function rwTag(l){ if(!(l.rws>0||l.rwp>0)) return ''; return ' <span class="muted">· '+(/^склад шлифовки$/i.test(String(l.op).trim())?('доработка '+l.rws):('вернул: шлифовка '+(l.rws||0)+', маляру '+(l.rwp||0)))+'</span>'; }
 function machBtn(l){ return ' <button class="sm sec mflip" onclick="machFlip(\''+esc(l.id)+'\','+(l.machine?0:1)+')" title="'+(l.machine?'записано «на станке»: оплата по времени. Нажмите, если делали руками':'записано «руками»: сдельно. Нажмите, если делали на станке')+'">'+(l.machine?'⚙ на станке':'✋ руками')+'</button>'; }
 // проверяющий меняет отметку: на станке → нужны минуты; руками → минуты этой работы снимаются, строка оплачивается сдельно
 function machFlip(id,on){
