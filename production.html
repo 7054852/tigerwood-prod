@@ -344,6 +344,8 @@
   table.floor.mx td.cnt input::placeholder{ color:var(--muted); font-weight:400; }
   table.floor.mx td.cnt input:focus{ outline:2px solid var(--accent); outline-offset:-1px; }
   table.floor.mx td.cnt.has input{ background:var(--green-bg); }
+  table.floor.mx td.cnt input[data-cols]{ cursor:pointer; }
+  table.floor.mx td.cnt .cdots{ display:block; font-size:7px; line-height:9px; white-space:nowrap; cursor:pointer; }
   table.floor.mx td.cnt.cwait input{ border-color:var(--amber); } table.floor.mx td.cnt.cok input{ border-color:var(--green); } table.floor.mx td.cnt.cerr input{ border-color:var(--red); background:var(--red-bg); }
   .cntbar{ position:sticky; bottom:0; z-index:6; display:flex; flex-wrap:wrap; align-items:center; gap:var(--s-2); margin-top:var(--s-2); padding:var(--s-2) var(--s-3); background:var(--card2); border:1px solid var(--line2); border-radius:10px; }
   .cntbar .end{ margin-left:auto; display:flex; flex-wrap:wrap; gap:var(--s-2); }
@@ -1906,7 +1908,7 @@ function cntStart(id){
     if(!s||!s.ok){ flashMsg((s&&s.error)||'не удалось начать переучёт'); return; }
     return api({vapi:'invkeys',inv:s.invId}).then(function(k){
       if(!k||!k.ok){ flashMsg((k&&k.error)||'не удалось начать переучёт'); return; }
-      CNT={ id:id, inv:s.invId, K:k, vals:{}, pend:{}, mark:{}, info:{}, saving:0, t:null };
+      CNT={ id:id, inv:s.invId, K:k, vals:{}, colv:k.colVals||{}, pend:{}, mark:{}, info:{}, saving:0, t:null };
       Object.keys(k.vals||{}).forEach(function(x){ CNT.vals[x]=String(k.vals[x]); });
       CNTDONE=null; cntDraw(id);
       var n=Object.keys(CNT.vals).length; if(s.resumed&&n) flashMsg('Продолжаем начатый переучёт: в нём уже '+plural(n,'цифра','цифры','цифр'));
@@ -1918,9 +1920,32 @@ function cntInput(ks,was,row,c){
   var has=false, v=0; ks.forEach(function(k){ var q=CNT.vals[k]; if(q!==undefined&&q!==''){ has=true; v+=Number(q)||0; } });
   if(CNT.K.shop&&CNT.K.was){ var w=0, any=false; ks.forEach(function(k){ if(CNT.K.was[k]!=null){ any=true; w+=Number(CNT.K.was[k])||0; } }); if(any) was=w; }
   var kk=ks.join(CSEP); CNT.info[kk]={ name:row.name, tag:row.tag||'', op:c, was:r1(was) };
+  // деталь после покраски считают по цветам: клетка открывает окно, в ней — сумма (владелец 11.12.2026)
+  var cl=cntCols(ks);
   return '<td class="cnt'+(has?' has':'')+(CNT.mark[kk]?' '+CNT.mark[kk]:'')+'" title="'+esc(row.name+(row.tag?' · '+row.tag:'')+' · '+c+'\nсейчас по программе: '+r1(was)+(CNT.K.shop?' — на участке всего, для всех заказов':'')+'\nвпишите, сколько лежит на самом деле; пусто — не считали')+'">'
-    +'<input inputmode="decimal" autocomplete="off" data-k="'+esc(kk)+'" value="'+(has?r1(v):'')+'" placeholder="'+(was>0?r1(was):'·')+'" onchange="cntSet(this)" onkeydown="cntKey(event,this)"></td>';
+    +'<input inputmode="decimal" autocomplete="off" data-k="'+esc(kk)+'" value="'+(has?r1(v):'')+'" placeholder="'+(was>0?r1(was):'·')+'" '+(cl?'readonly data-cols="1" onclick="cntColours(this)"':'onchange="cntSet(this)"')+' onkeydown="cntKey(event,this)">'+(cl?'<span class="cdots" onclick="cntColours(this.parentNode.querySelector(\'input\'))">'+cl.list.map(function(x){ return cdot(x.hex); }).join('')+'</span>':'')+'</td>';
 }
+/* цвета клетки: k — ключ ведомости, list — цвета раскладки и сколько сейчас лежит каждого; не цветная — null */
+function cntCols(ks){ var r=null; ks.some(function(k){ var l=CNT.K.cols&&CNT.K.cols[k]; if(l&&l.length){ r={ k:k, list:l }; return true; } return false; }); return r; }
+function cntColours(el){
+  if(!CNT) return;
+  var kk=el.getAttribute('data-k'), ks=kk.split(CSEP), cl=cntCols(ks), i=CNT.info[kk]; if(!cl) return;
+  var raw=CNT.vals[cl.k], has=raw!==undefined&&raw!=='', by=CNT.colv[cl.k]||{}, named=0, wasN=0;
+  cl.list.forEach(function(c){ named+=Number(by[c.id])||0; wasN+=c.was; });
+  var row=function(id,name,hex,v,was){ return '<label class="row"><span style="flex:1">'+cdot(hex)+esc(name)+'</span><input type="text" inputmode="decimal" autocomplete="off" data-c="'+esc(id)+'" value="'+(has&&v>0.001?r1(v):'')+'" placeholder="'+(was>0.001?r1(was):'0')+'" oninput="cntColSum()" style="width:6em;font-size:16px"></label>'; };
+  askDlg(i.name+' · '+i.op, '<div class="small muted">Сколько лежит каждого цвета. Серым — сейчас по программе.</div>'
+    +cl.list.map(function(c){ return row(c.id,c.name,c.hex,Number(by[c.id])||0,c.was); }).join('')+row('','цвет не указан','',(Number(raw)||0)-named,i.was-wasN)
+    +'<div class="small" id="cntcolsum" style="margin-top:var(--s-2)"></div>', function(ov){
+    var want={}, t=0, any=false, bad=false;
+    Array.prototype.forEach.call(ov.querySelectorAll('input[data-c]'), function(x){ var z=String(x.value).trim().replace(',','.'), n=Number(z), c=x.getAttribute('data-c'); if(z==='') return; if(!(n>=0)){ bad=true; return; } any=true; t+=n; if(c&&n>0) want[c]=n; });
+    if(bad){ pdaskErr(ov,'в клетке должно быть число от нуля'); return false; }
+    if(any) CNT.colv[cl.k]=want; else delete CNT.colv[cl.k];
+    el.value=any?r1(t):''; cntSet(el, cl.k); return true; }, 'Готово');
+  cntColSum();
+}
+function cntColSum(){ var box=$('cntcolsum'); if(!box) return; var t=0, any=false;
+  Array.prototype.forEach.call(document.querySelectorAll('#pdask input[data-c]'), function(x){ var z=String(x.value).trim().replace(',','.'); if(z!==''){ any=true; t+=Number(z)||0; } });
+  box.innerHTML=any?'Всего: <b>'+r1(t)+'</b> · пустые строки — ноль':'<span class="muted">ничего не вписано — клетка останется непосчитанной</span>'; }
 function cntKeys(map,ids){ var ks=[]; (ids||[]).forEach(function(i){ var k=map[i]; if(k&&ks.indexOf(k)<0) ks.push(k); }); return ks; }
 function cntCell(row,c,x){
   var ks=cntKeys(CNT.K.byOp,x.ids); if(!ks.length) return '<td class="no"></td>';
@@ -1946,16 +1971,17 @@ function cntMark(keys,cls){
     var kk=el.getAttribute('data-k'); if(!kk.split(CSEP).some(function(k){ return keys.indexOf(k)>=0; })) return;
     CNT.mark[kk]=cls; var td=el.parentNode; td.classList.remove('cwait','cok','cerr'); td.classList.add(cls); });
 }
-function cntSet(el){
+function cntSet(el,main){
   if(!CNT) return;
   var kk=el.getAttribute('data-k'), ks=kk.split(CSEP), raw=String(el.value).trim().replace(',','.'), td=el.parentNode;
   if(raw!==''&&!(Number(raw)>=0)){ td.classList.add('cerr'); cntSt('<span class="err">в клетке должно быть число от нуля</span>'); return; }
-  ks.forEach(function(k,i){ var v=i?'':raw; CNT.vals[k]=v; CNT.pend[k]=v; });
+  main=main||ks[0]; ks.forEach(function(k){ var v=k===main?raw:''; CNT.vals[k]=v; CNT.pend[k]=v; });
   td.classList.toggle('has',raw!==''); cntMark(ks,'cwait');
   clearTimeout(CNT.t); CNT.t=setTimeout(cntFlush,700); cntSt('записываю…');
 }
 /* Enter — на клетку ниже в той же колонке: считают по колонке участка */
 function cntKey(e,el){
+  if(el.getAttribute('data-cols')&&/^[0-9 ]$/.test(e.key)){ e.preventDefault(); cntColours(el); return; }
   if(e.key!=='Enter') return; e.preventDefault();
   var td=el.parentNode, back=td.parentNode.cells.length-td.cellIndex, tr=td.parentNode.nextElementSibling;
   while(tr){ var cc=tr.cells[tr.cells.length-back], n=cc&&cc.querySelector('input'); if(n){ n.focus(); n.select(); return; } tr=tr.nextElementSibling; }
@@ -1966,7 +1992,7 @@ function cntFlush(cb){
   var me=CNT; if(!me) return; cb=typeof cb==='function'?cb:null;
   if(me.saving){ clearTimeout(me.t); me.t=setTimeout(function(){ cntFlush(cb); },300); return; }
   var take=Object.keys(me.pend).slice(0,10); if(!take.length){ if(cb) cb(true); return; }
-  var sent={}, batch=take.map(function(k){ var c=me.K.cells[k]; sent[k]=me.pend[k]; delete me.pend[k]; return { detail:c[0], variant:c[1], stage:c[2], value:sent[k] }; });
+  var sent={}, batch=take.map(function(k){ var c=me.K.cells[k]; sent[k]=me.pend[k]; delete me.pend[k]; var o={ detail:c[0], variant:c[1], stage:c[2], value:sent[k] }; if(sent[k]!==''&&me.colv[k]) o.colours=me.colv[k]; return o; });
   var fail=function(t){ me.saving=0; if(CNT!==me) return; take.forEach(function(k){ if(me.pend[k]===undefined) me.pend[k]=sent[k]; }); cntMark(take,'cerr');
     cntSt('<span class="err">не записалось: '+esc(t)+' — повторю</span>'); if(cb) cb(false); else { clearTimeout(me.t); me.t=setTimeout(cntFlush,3000); } };
   me.saving=1;
@@ -1994,7 +2020,8 @@ function cntDiscard(){
 function cntPreview(partial){
   var ch=[], zero=[], n=0, zq=0;
   Object.keys(CNT.info).forEach(function(kk){ var i=CNT.info[kk], has=false, v=0; kk.split(CSEP).forEach(function(k){ var q=CNT.vals[k]; if(q!==undefined&&q!==''){ has=true; v+=Number(q)||0; } });
-    if(has){ n++; if(Math.abs(v-i.was)>0.001) ch.push({ i:i, now:r1(v) }); } else if(!partial&&i.was>0.001){ zero.push(i); zq+=i.was; } });
+    var cl=cntCols(kk.split(CSEP)), by=cl&&CNT.colv[cl.k], re=!!by&&cl.list.some(function(c){ return Math.abs((Number(by[c.id])||0)-c.was)>0.001; });
+    if(has){ n++; if(Math.abs(v-i.was)>0.001||re) ch.push({ i:i, now:r1(v)+(re?' · по цветам: '+(cl.list.filter(function(c){ return by[c.id]>0; }).map(function(c){ return esc(c.name)+' '+r1(by[c.id]); }).join(', ')||'цвет не указан'):'') }); } else if(!partial&&i.was>0.001){ zero.push(i); zq+=i.was; } });
   return { n:n, ch:ch, zero:zero, zq:r1(zq) };
 }
 function cntApplyAsk(){ if(!CNT) return; cntSt('записываю…'); cntFlush(function(ok){ if(!ok){ flashMsg('Не все цифры записались — повторите'); return; } cntSt('<span class="ok">✓ записано</span>'); cntApplyDlg(true); }); }
