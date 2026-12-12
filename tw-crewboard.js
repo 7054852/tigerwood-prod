@@ -162,12 +162,14 @@
   function packNames(a){ return a.map(function(x){ return '«'+x+'»'; }).join(', '); }
   function packHtml(t,pk,qty){
     var n=packNeed(t,qty), bad=n>pk.can+0.001, took=pk.by.length&&pk.alone>pk.can;
+    // всё уже упаковано и принято — спрашивать «хватит ли» не о чем (раньше писало «Хватит · комплектов 0»)
+    if(!(n>0)) return '';
     // «доделают» — детали, которые к концу этого дня закончат по плану доски (владелец 11.12.2026)
-    var more=pk.now!=null?Math.max(0,pk.can-pk.now):0, src=more>0?'<div class="f">готово сейчас '+qtyS(pk.now)+' · ещё '+qtyS(more)+' доделают по плану</div>':'';
-    if(!bad) return '<div class="cb-enough ok"><div><b>Хватит</b> · комплектов '+qtyS(pk.can)+'</div>'+src+'</div>';
+    var more=pk.now!=null?Math.max(0,pk.can-pk.now):0, src=more>0?'сейчас '+qtyS(pk.now)+', доделают '+qtyS(more):'';
+    if(!bad) return '<div class="cb-enough ok"><div><b>Хватит</b> · всего '+qtyS(pk.can)+(src?' <span class="f">('+src+')</span>':'')+'</div></div>';
     if(!pk.hold) return '<div class="cb-enough over"><div><b>По заказу осталось '+qtyS(pk.can)+'</b> из '+qtyS(n)+'</div></div>';
-    return '<div class="cb-enough warn"><div><b>Комплектов хватит на '+qtyS(pk.can)+'</b> из '+qtyS(n)+'</div>'+src+'<div class="f">не хватает: '+esc(pk.hold)+'</div>'
-      +(took?'<div class="t">Детали забирает упаковка '+esc(packNames(pk.by))+' — она стоит в плане раньше. Без неё было бы '+qtyS(pk.alone)+'</div>':'')+'</div>';
+    return '<div class="cb-enough warn"><div><b>Хватит на '+qtyS(pk.can)+'</b> из '+qtyS(n)+(src?' <span class="f">('+src+')</span>':'')+'</div><div class="f">не хватает: '+esc(pk.hold)+'</div>'
+      +(took?'<div class="t">раньше в плане '+esc(packNames(pk.by))+', иначе было бы '+qtyS(pk.alone)+'</div>':'')+'</div>';
   }
   function loadRefs(){
     return S.o.api({ vapi:'crewrefs' }).then(function(r){ if(r&&r.ok){ S.refs=r.rows||[]; S.freq=r.freq||{}; S.refsAt=Date.now(); packApply(); draw(); if(S.dlg&&S.dlg.kind==='add') dlgList(); } }).catch(function(){});
@@ -1499,7 +1501,10 @@
           +(t.nack?'<div class="cb-hint bad wide">рабочий не согласен'+(t.nackNote?': «'+esc(t.nackNote)+'»':'')+'. Впишите верное количество и нажмите «Записать» — лишнее уберётся само</div>':'')+'</div>';
     }
     // окно (владелец 29.11.2026: «всё растянуто»): шапка работы → «сделано» одной строкой → поля в две колонки, подпись над полем → кнопки в один ряд
-    var metaT=esc([narrow()?shortName(f.p.name):nm2(f.p.name),rateT(t.rate)].filter(Boolean).join(' · '))+(t.unplanned?' · <i class="cb-new">вне плана</i>':'');
+    // упаковка (13.12.2026): нехватка деталей — до кнопки, редкие кнопки одной строкой; по варианту («Арка + горка») не видно, какой это товар — он в шапке;
+    // у «BK Tower Foldable LAK» товар узнаётся из названия (общее слово) — не повторяем
+    var isPk=/^упаковка/i.test(t.op||'');
+    var metaT=esc([isPk&&t.model&&!String(t.eq||'').split(' ').some(function(w){ return w.length>3&&lc(t.model).indexOf(lc(w))>=0; })?t.eq:'',narrow()?shortName(f.p.name):nm2(f.p.name),rateT(t.rate)].filter(Boolean).join(' · '))+(t.unplanned?' · <i class="cb-new">вне плана</i>':'');
     var head=free?'':('<div class="cb-picked cb-ttl"><span class="cb-dot'+colorOf(t.group)+'" id="cbHeadDot" title="'+esc(t.group||'')+'"></span><span id="cbHead">'+headT(t.op,t.model||t.detail,t.order||(t.unplanned?'без партии':''),metaT)+'</span>'
         +'<button class="gho sm" id="cbSwapBtn" title="назначили не ту деталь или операцию — выбрать другую, не удаляя блок: время, человек и количество останутся">'+ico('swap')+' заменить</button>'+(simple?xBtn():'')+'</div>'
         +'<div id="cbSwap" hidden><input id="cbQ2" autocomplete="off" placeholder="деталь, операция, заказ"><div class="cb-list" id="cbList2"></div></div>'+colBar(t.colour,t.done>0&&!!(S.d&&S.d.can&&S.d.can.approve)));
@@ -1511,8 +1516,8 @@
     if(t.unplanned||!t.cnc) fOv='';
     // «вне плана» — заказ из наряда сразу под названием: по нему видно, не ошибся ли сотрудник
     var supH=!h?'':(h.pk||pathOf(t,h)?'<div id="cbSupply">'+supplyHtml(t,h,t.qty,!simple&&!narrow())+'</div>':'<div class="cb-hint'+(h.warn?' warn':'')+'">'+esc(hintText(t,h))+'</div>');
-    var supUp=simple&&/cb-enough warn|cb-hint warn/.test(supH);
-    openDlg('edit',head+(supUp?supH:'')+doneHtml+(simple?'<div id="cbErr"></div>':supH)
+    var supUp=(simple||isPk)&&/cb-enough (warn|over)|cb-hint warn/.test(supH);
+    openDlg('edit',head+(supUp?supH:'')+doneHtml+(simple?'<div id="cbErr"></div>':supUp?'':supH)
       // действия первого уровня (владелец 10.12.2026: «Заменить, Разделить, Копировать — не прятать»): деталь мог перепутать и рабочий, и бригадир
       +(simple?'<div class="cb-acts" id="cbActs"><button class="sec" id="cbSwapBtn2" title="не та деталь или операция — выбрать другую; сданный наряд перепишется на неё">'+ico('swap')+'Заменить</button>'
           +(people().length>1?'<button class="sec" id="cbSplitBtn2" title="отдать часть работы другому человеку">'+ico('split')+'Разделить</button>':'')
@@ -1530,16 +1535,18 @@
           +(canM&&!canDone?'<div class="cb-fl wide"><label>Как делать</label>'+machSeg('cbMachP')+'</div>':'')
           +'<div class="cb-calc"><span id="cbDur"></span><button class="gho sm" id="cbAuto" title="поставить длину по расчёту из количества и расценки">↺ поставить</button>'
           +(t.cut&&t.cnc&&canDone&&!t.planSheets?'<button class="gho sm cb-tg" data-open="cbPlBox">＋ план листами</button>':'')
-          +(t.title?'':'<button class="gho sm cb-tg" data-open="cbNoteBox">＋ примечание</button>')+'</div>'
+          +(t.title?'':'<button class="gho sm cb-tg" data-open="cbNoteBox">＋ примечание</button>')
+            +(isPk&&!t.unplanned&&!t.ov?'<span class="cb-insl">＋ работу <button class="gho sm" id="cbInsB">перед</button><button class="gho sm" id="cbInsA">после</button></span>':'')+'</div>'
           +fWho
           +'<div class="cb-fl wide'+(t.title?'':' cb-fold')+'" id="cbNoteBox"><label for="cbNote">Примечание</label><textarea id="cbNote" rows="1" placeholder="необязательно: что учесть">'+esc(t.title||'')+'</textarea></div>'+fOv))
       +'</div>'
       +(t.unplanned?'<div class="cb-hint">Сдано нарядом, в плане этой работы не было. Не та партия или лишний блок — поправьте строку наряда в «Выработке». Поставите работу в план — блок сольётся с ней.</div>':'')
       +(t.done>0&&!canDone?'<div class="cb-hint ok">сдано нарядами: '+qtyS(t.done)+' из '+qtyS(t.qty)+' шт'+(t.rate?' · '+money(t.done*t.rate)+' ₽':'')+'</div>':'')
       // вставить работу рядом с этой (владелец 01.12.2026): блоки стоят вплотную — на шкале между ними не нажать
-      +(t.unplanned||t.ov?'':'<div class="cb-insb"><button class="sec sm" id="cbInsB">＋ работу перед</button><button class="sec sm" id="cbInsA">＋ работу после</button></div>')
+      +(t.unplanned||t.ov||isPk?'':'<div class="cb-insb"><button class="sec sm" id="cbInsB">＋ работу перед</button><button class="sec sm" id="cbInsA">＋ работу после</button></div>')
       +(simple?'<div id="cbErrSlot"></div>':'<div id="cbErr"></div>')+'<div class="dlg-btns cb-eb">'+(t.unplanned?'':'<button class="gho sm del" onclick="twCrewBoard._del()">Удалить</button>')+'<button class="gho sm" onclick="twCrewBoard._copy()" title="скопировать блок, чтобы вставить его в другом месте: у другого человека, на другое время или в другом дне">⧉<span class="cb-bx"> Копировать</span></button>'+(people().length>1?'<button class="gho sm" id="cbSplitBtn" title="отдать часть работы другому человеку: выберите, кому и сколько штук">✂<span class="cb-bx"> Разделить</span></button>':'')+'<span class="cb-sp"></span>'
       +'<button class="sec" onclick="twCrewBoard._close()">Отмена</button><button onclick="twCrewBoard._save()">Сохранить</button></div></div>',{ id:id, auto:false, ref:null, list:[], sel:-1, col:colId(t) });
+    if(isPk) S.dlg.bg.firstChild.className+=' cb-pk';
     colDraw(t); colAsk(t);
     if($('cbColBar')) $('cbColBar').addEventListener('click',function(){ colPick($('cbColPick'),f,t,t.op); });
     if(simple){ S.dlg.bg.firstChild.className+=' simple';
@@ -1569,7 +1576,7 @@
     if(qi){
       // расценка — выбранной на замену работы, если её поменяли
       var rate=function(){ return S.dlg&&S.dlg.ref?S.dlg.ref.rate:t.rate; };
-      var upd=function(){ var m=calcDur(num(qi.value),rate()); $('cbDur').innerHTML='по расчёту '+durS(m); if(S.dlg.auto||!t.manual) setEnd(m); };
+      var upd=function(){ var m=calcDur(num(qi.value),rate()); $('cbDur').innerHTML='по расчёту '+durS(m); if(S.dlg.auto||!t.manual) setEnd(m); if(S.dlg.durSame) S.dlg.durSame(); };
       qi.addEventListener('input',upd);
       // ещё не сдавали и «Сделано всего» не трогали — оно идёт за планом: выбрали цвет, план стал 181, а в «Выполнено» оставалось прежнее 352
       var de=$('cbDone'), dv=de?de.value:''; if(de&&!(t.done>0)&&!nk) qi.addEventListener('input',function(){ if(de.value===dv&&num(qi.value)>0){ de.value=qi.value; dv=de.value; } });
@@ -1578,6 +1585,8 @@
       // раскрой «за лист»: в план идут листы, а не детали (владелец 30.11.2026)
       if(t.planRub!=null&&t.sheets!=null) $('cbDur').innerHTML+=' · '+(t.planSheets?'':'≈ '+numS(t.sheets)+' лист. · ')+money(t.planRub)+' ₽';
       $('cbAuto').addEventListener('click',function(){ S.dlg.auto=true; setEnd(calcDur(num(qi.value),rate())); });
+      if(isPk){ var same=function(){ var a=tm($('cbFrom').value), b=tm($('cbTo').value); if(a==null||b==null) return; if(b<=a) b+=1440; $('cbDur').hidden=$('cbAuto').hidden=b-a===calcDur(num(qi.value),rate()); };
+        S.dlg.durSame=same; S.dlg.bg.addEventListener('input',same); $('cbAuto').addEventListener('click',same); same(); }
       // заменить работу: тот же поиск, что при добавлении; в поле сразу стоит операция — дописать деталь
       var q2=$('cbQ2'), swapList=function(keep){ var d=S.dlg; if(!keep){ d.list=matches(q2.value,f.p); d.sel=-1; }
         $('cbList2').innerHTML=!S.refs?'<div class="muted cb-li0">список работ загружается…</div>':(d.list.length?d.list.map(function(r,i){ return refRow(r,i,d.sel); }).join(''):'<div class="muted cb-li0">в открытых заказах такого нет</div>');
