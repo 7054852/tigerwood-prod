@@ -299,12 +299,13 @@
     }
     if(!(forOrder>0)&&mine0>0) tip='Если эти детали нужны на будущее — оставьте блок. Если нет — поставьте человека на другую работу.';
     else if(extra>0) tip+=(tip?'<br>':'')+'Заказу осталось '+qtyS(r.left)+' шт, ещё '+qtyS(extra)+' шт в этом блоке — впрок, сверх заказа';
-    var rows=P.rows.slice().reverse().map(function(x){
+    // хватает — операции, где ничего не лежит и никто не стоит, не показываем: сказать им нечего, а место занимают (12.12.2026)
+    var rows=P.rows.slice().reverse().filter(function(x){ return cls==='warn'||x.ok>0||x.pend>0||x.plan>0; }).map(function(x){
       var v=(x.ok>0?'<b>'+qtyS(x.ok)+'</b>':'')+(x.pend>0?'<span class="pd" title="наряд подан, мастер ещё не принял">'+(x.ok>0?' +':'')+qtyS(x.pend)+' не принято</span>':'')+(!x.ok&&!x.pend?'<span class="z">—</span>':'');
       var d=x.plan>0?('<b>'+qtyS(x.thr)+'</b>'+(x.thr<x.plan-0.0005?'<span class="pd" title="перед операцией лежит меньше, чем в плане"> из '+qtyS(x.plan)+'</span>':'')+'<i>'+esc(x.who.join(', '))+'</i>'):'<span class="z">никого</span>';
       return '<tr><td>'+esc(x.op)+'</td><td class="n">'+v+'</td><td class="n">'+d+'</td></tr>'; }).join('');
     return '<div class="cb-enough '+cls+'"><div>'+line+'</div>'+(f.length?'<div class="f">'+f.join(' · ')+'</div>':'')+(tip?'<div class="t">'+tip+'</div>':'')+'</div>'
-      +'<div class="cb-path"><table><thead><tr><th>До «'+esc(r.op)+'» · '+esc(r.order)+'</th><th class="n" title="лежит после операции и ждёт следующую">Готово</th><th class="n" title="сколько операция сделает сегодня по плану доски: не больше, чем перед ней лежит и дойдёт">Дойдёт сегодня</th></tr></thead><tbody>'+rows+'</tbody></table></div>';
+      +(!rows?'':'<div class="cb-path"><table><thead><tr><th>До «'+esc(r.op)+'» · '+esc(r.order)+'</th><th class="n" title="лежит после операции и ждёт следующую">Готово</th><th class="n" title="сколько операция сделает сегодня по плану доски: не больше, чем перед ней лежит и дойдёт">Дойдёт сегодня</th></tr></thead><tbody>'+rows+'</tbody></table></div>');
   }
   function hintText(t,h){
     if(!h) return '';
@@ -412,6 +413,12 @@
     return '<div class="cb-colcan" title="загрунтовано и лежит перед покраской — можно красить в любой цвет; что уже стоит на доске в этот день, вычтено">можно красить <b>'+qtyS(can)+'</b></div><div class="cb-coltb"><span></span><span>нужно</span><span>покрыто</span><span>осталось</span>'+b.map(function(c){ var on=c.id===sel?' class="on"':'';
       return '<span'+on+'>'+cdot(c.hex)+esc(colN(c))+'</span><span'+on+'>'+qtyS(c.need)+'</span><span'+on+'>'+qtyS(c.done)+'</span><span'+on+'><b>'+qtyS(c.left)+'</b></span>'; }).join('')
       +(r.noCol>0?'<span class="cb-colw">покрыто без цвета '+qtyS(r.noCol)+'</span>':'')+'</div>'; }
+  // окно блока: выбор цвета и таблица — одно и то же, строка таблицы и есть кнопка (владелец 12.12.2026: «должно вписаться по высоте полностью»)
+  function colRows(r,cols,sel,can){
+    return '<div class="cb-colp"><div class="cb-colr h"><span title="загрунтовано и лежит перед покраской — можно красить в любой цвет; что уже стоит на доске в этот день, вычтено">можно красить <b>'+qtyS(can)+'</b></span><span>нужно</span><span>покрыто</span><span>осталось</span></div>'
+      +cols.map(function(c){ var x=colBy(r,c.id), on=c.id===sel;
+        return '<button type="button" class="cb-colr'+(on?' on':'')+'" data-col="'+esc(c.id)+'" aria-pressed="'+on+'"><span>'+cdot(c.hex)+esc(colN(c))+'</span><span>'+(x?qtyS(x.need):'—')+'</span><span>'+(x?qtyS(x.done):'—')+'</span><span><b>'+(x?qtyS(x.left):'—')+'</b></span></button>'; }).join('')
+      +(r.noCol>0?'<div class="cb-colw">покрыто без цвета '+qtyS(r.noCol)+'</div>':'')+'</div>'; }
   // выбрали цвет — количество становится «осталось покрыть» в этом цвете, но не больше «можно красить», если его не меняли руками.
   // Красить нечего (всё загрунтованное уже стоит на доске) — количество не трогаем: «осталось 452» при 0 готовых давало план, который не из чего сделать (12.12.2026)
   function colQty(r,id,can){ var c=colBy(r,id); return c&&c.left>0&&can>0?Math.min(can,c.left):null; }
@@ -1432,7 +1439,7 @@
           +(t.cut?'<div class="cb-cut wide"><label for="cbMat">Как резали</label><select id="cbMat"></select>'
             +'<span id="cbShW" hidden><label for="cbSh">Листов</label><input id="cbSh" inputmode="decimal" autocomplete="off"></span><div class="cb-hint" id="cbCutTip"></div></div>':'')
           // станок (08.12.2026): оплата по времени — минуты (по умолчанию длина блока; уже записанные не повторять); приёмка покраски — возвраты
-          +(canM?'<div class="cb-cut wide"><label>'+(t.done>0||t.chk>0?'Как делали':'Как делаем')+'</label>'+machSeg('cbMach')
+          +(canM?'<div class="cb-cut wide cb-mrow"><label>'+(t.done>0||t.chk>0?'Как делали':'Как делаем')+'</label>'+machSeg('cbMach')
             +'<span id="cbMinW" hidden><label for="cbMin">Минут на станке</label><input id="cbMin" inputmode="numeric" autocomplete="off" value="'+(t.machine&&t.done>0?'0':String(t.dur||''))+'"></span>'
             +'<div class="cb-hint" id="cbMachTip"></div></div>'
            :t.pay==='по времени'?'<div class="cb-cut wide"><label for="cbMin">Минут на станке</label><input id="cbMin" inputmode="numeric" autocomplete="off" value="'+(t.done>0?'0':String(t.dur||''))+'">'
@@ -1523,7 +1530,7 @@
         for(i=0;i<ids.length;i++){ if(!$(ids[i])) continue; bs=$(ids[i]).getElementsByTagName('button'); for(j=0;j<bs.length;j++) bs[j].className=((bs[j].getAttribute('data-m')==='1')===on)?'on':''; }
         if($('cbMinW')) $('cbMinW').hidden=!on;
         if($('cbMachTip')) $('cbMachTip').textContent=on?((t.machine&&t.done>0)?'минуты уже записаны — впишите только добавленные (0 — ничего не добавлять)':'оплата по времени; штуки двигают заказ')
-          :(t.rate?'сдельно: '+numS(t.rate)+' ₽/шт'+(t.machine&&t.done>0?' · минуты станка по этой работе снимутся':''):'');
+          :(t.machine&&t.done>0?'сдельно: минуты станка по этой работе снимутся':'');
         if(S.dlg.accUpd) S.dlg.accUpd(); };
       var mClick=function(e){ var b=e.target; while(b&&b.tagName!=='BUTTON'&&b!==this) b=b.parentNode; if(!b||b.tagName!=='BUTTON') return; e.preventDefault(); dlgErr(''); S.dlg.mach=b.getAttribute('data-m')==='1'; S.dlg.machDraw(); };
       if($('cbMach')) $('cbMach').addEventListener('click',mClick); if($('cbMachP')) $('cbMachP').addEventListener('click',mClick);
@@ -1541,6 +1548,8 @@
       var rate=function(){ return S.dlg&&S.dlg.ref?S.dlg.ref.rate:t.rate; };
       var upd=function(){ var m=calcDur(num(qi.value),rate()); $('cbDur').innerHTML='по расчёту '+durS(m); if(S.dlg.auto||!t.manual) setEnd(m); };
       qi.addEventListener('input',upd);
+      // ещё не сдавали и «Сделано всего» не трогали — оно идёт за планом: выбрали цвет, план стал 181, а в «Выполнено» оставалось прежнее 352
+      var de=$('cbDone'), dv=de?de.value:''; if(de&&!(t.done>0)&&!nk) qi.addEventListener('input',function(){ if(de.value===dv&&num(qi.value)>0){ de.value=qi.value; dv=de.value; } });
       // «хватит ли» — пересчёт при правке количества
       if($('cbSupply')){ var h0=hintOf(t); qi.addEventListener('input',function(){ var v=num(qi.value); if(v>0) $('cbSupply').innerHTML=supplyHtml(t,h0,v); }); } $('cbDur').innerHTML='по расчёту '+durS(t.calc);
       // раскрой «за лист»: в план идут листы, а не детали (владелец 30.11.2026)
@@ -1601,7 +1610,7 @@
     var d=S.dlg, b=$('cbColBox'), e=$('cbCols'); if(!d||!b||!e) return;
     var r=d.ref||refOf(t), cs=(r&&r.cols)||(d.ref||!t.colour?[]:[t.colour]);
     if(!cs.some(function(c){ return c.id===d.col; })) d.col='';
-    b.hidden=!cs.length||!!($('cbColBar')&&!d.ref); e.innerHTML=colBtns(cs,d.col)+colTbl(r,d.col,r?colCan(r,t.id):0);
+    b.hidden=!cs.length||!!($('cbColBar')&&!d.ref); var tb=!!(r&&r.byCol&&r.byCol.length); b.className='cb-fl wide'+(tb?' tb':''); e.innerHTML=tb?colRows(r,cs,d.col,colCan(r,t.id)):colBtns(cs,d.col);
     var bs=e.getElementsByTagName('button'); for(var i=0;i<bs.length;i++) bs[i].addEventListener('click',function(){ var v=this.getAttribute('data-col'), qi=$('cbQty'); dlgErr(''); d.col=d.col===v?'':v;
       // блок без сданного: количество — сколько этого цвета осталось покрыть
       var cq=d.col&&!(t.done>0)&&colQty(r,d.col,colCan(r,t.id)); if(cq&&qi&&num(qi.value)!==cq){ qi.value=String(cq).replace('.',','); var ev=document.createEvent('Event'); ev.initEvent('input',true,true); qi.dispatchEvent(ev); }
