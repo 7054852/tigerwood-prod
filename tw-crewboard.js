@@ -1450,8 +1450,8 @@
     // цвет не назван — спрашиваем здесь же, до записи
     var askC=!free&&!t.colour&&!isM(t)&&((t.cols&&t.cols.length)||((refOf(t)||{}).cols||[]).length);
     var xF=(askC?'<div class="cb-cut wide"><label>Какой цвет</label><div class="cb-cols" id="cbDCols"></div></div>':'')
-          +(t.cut?'<div class="cb-cut wide"><label for="cbMat">Как резали</label><select id="cbMat"></select>'
-            +'<span id="cbShW" hidden><label for="cbSh">Листов</label><input id="cbSh" inputmode="decimal" autocomplete="off"></span><div class="cb-hint" id="cbCutTip"></div></div>':'')
+          +(t.cut?'<span id="cbShW" hidden><label for="cbSh">Листов</label><input id="cbSh" inputmode="decimal" autocomplete="off"></span>'
+            +'<div class="cb-cut" id="cbCutBox"><select id="cbMat" aria-label="как резали" title="общие с другими деталями листы записывают только в одном блоке"></select></div>':'')
           // станок (08.12.2026): оплата по времени — минуты (по умолчанию длина блока; уже записанные не повторять); приёмка покраски — возвраты
           +(canM?'<div class="cb-cut wide cb-mrow"><label>'+(t.done>0||t.chk>0?'Как делали':'Как делаем')+'</label>'+machSeg('cbMach')
             +'<span id="cbMinW" hidden><label for="cbMin">Минут на станке</label><input id="cbMin" inputmode="numeric" autocomplete="off" value="'+(t.machine&&t.done>0?'0':String(t.dur||''))+'"></span>'
@@ -1460,6 +1460,7 @@
             +'<div class="cb-hint">'+(t.done>0?'минуты уже записаны — впишите только добавленные':'оплата по времени')+'</div></div>':'')
           +(/^при[её]мка покраски$/i.test(String(t.op||'').trim())?'<div class="cb-cut wide"><label for="cbRws">Вернул на шлифовку</label><input id="cbRws" inputmode="numeric" autocomplete="off" placeholder="0">'
             +'<label for="cbRwp">маляру</label><input id="cbRwp" inputmode="numeric" autocomplete="off" placeholder="0"></div>':'');
+    var xT=t.cut?'<div class="cb-hint wide" id="cbCutTip"></div>':'';
     if(canDone){
       var undoB=t.board?'<button class="gho sm" onclick="twCrewBoard._undone()" title="убрать последнюю запись, сделанную с доски">снять отметку</button>':'';
       if(free) doneHtml=t.dn>0
@@ -1468,7 +1469,7 @@
           +'<button class="green" id="cbDoneBtn" onclick="twCrewBoard._done()">✓ Выполнено</button><div class="cb-hint wide" id="cbSumTip"></div></div>';
       else if(acc){ var kf=t.koef!=null?t.koef:1, ov=h&&h.over?(h.ref.left>0?'по заказу осталось '+qtyS(h.ref.left)+' шт':'по заказу уже сделано '+qtyS(h.ref.done)+' из '+qtyS(h.ref.need)+' — это сверх заказа'):'';
         var xA=t.done>0?xF.replace('<div class="cb-cut wide"><label for="cbMin"','<div class="cb-cut wide cb-fold" id="cbMinBox"><label for="cbMin"'):xF;
-        doneHtml='<div class="cb-donebox cb-accbox'+(xA&&xA.indexOf('cb-fold')<0?' xf':'')+'">'
+        doneHtml='<div class="cb-donebox cb-accbox'+(xA&&xA.indexOf('cb-fold')<0&&!t.cut?' xf':'')+'">'
           +(t.nack?'<div class="cb-hint bad wide">рабочий не согласен'+(t.nackNote?': «'+esc(t.nackNote)+'»':'')+'</div>':'')
           +(ov?'<div class="cb-hint warn wide">⚠ '+esc(ov)+'</div>':'')
           // число одно — в поле; строка над ним говорит, что это за число, а изменили — «сдано 89 → станет 80» на том же месте
@@ -1478,7 +1479,7 @@
           // стоимость крупно, коэффициент — рядом с ней (владелец 12.12.2026)
           +'<span class="cb-accpay"><b id="cbAccRub"></b><button class="gho sm cb-tg" data-open="cbKoefBox">коэф. '+numS(kf)+'</button></span>'
           +xA
-          +'<button class="green" id="cbDoneBtn" data-l="✓ Принять" onclick="twCrewBoard._accept()">✓ Принять</button>'
+          +'<button class="green" id="cbDoneBtn" data-l="✓ Принять" onclick="twCrewBoard._accept()">✓ Принять</button>'+xT
           +'<div class="cb-koef wide cb-fold" id="cbKoefBox"><label for="cbKoef">Коэф. к оплате</label><input id="cbKoef" inputmode="decimal" autocomplete="off" value="'+numS(kf)+'">'
             +'<button class="cb-koefgo" onclick="twCrewBoard._koef()">Применить коэф.</button><span class="cb-hint" id="cbKoefTip">1 — как по расценке; 0,8 — минус 20 %; 0 — не платить</span></div>'
           +'<div class="cb-accx wide">'+(t.pay==='по времени'&&t.done>0?'<button class="gho sm cb-tg" data-open="cbMinBox">＋ минуты станка</button>':'')+undoB+'</div></div>'; }
@@ -1488,7 +1489,7 @@
           +'<label for="cbDone" title="сколько сделано всего по этому блоку: впишите итог — запись исправится сама (больше — допишется разница, меньше — лишнее уберётся)">Сделано всего</label><span class="cb-step"><button class="sec" data-st="-1" aria-label="меньше">−</button>'
           +'<input id="cbDone" inputmode="decimal" autocomplete="off" value="'+(tot?String(tot).replace('.',','):'')+'"><button class="sec" data-st="1" aria-label="больше">＋</button></span>'
           +xF
-          +'<button class="green" id="cbDoneBtn" data-l="'+doneLbl+'" onclick="twCrewBoard._done()">'+doneLbl+'</button>'
+          +'<button class="green" id="cbDoneBtn" data-l="'+doneLbl+'" onclick="twCrewBoard._done()">'+doneLbl+'</button>'+xT
           +(t.done>0?'<div class="cb-hint ok wide">записано '+qtyS(t.done)+' из '+qtyS(t.qty)+' шт'+(t.rate?' · '+money(t.done*t.rate*(t.koef!=null?t.koef:1))+' ₽'+(t.koef!=null&&t.koef!==1?' (коэф. '+numS(t.koef)+')':''):'')+(t.wait==='ОТК'?' · ждёт: ОТК':'')+' '+undoB
             // телефон: коэффициент нужен редко — раскрывается по нажатию, окно короче (владелец 01.12.2026)
             +(S.d.can&&S.d.can.approve?'<button class="gho sm cb-tg" data-open="cbKoefBox">коэф. '+numS(t.koef!=null?t.koef:1)+'</button>':'')+'</div>':'')
@@ -1505,7 +1506,7 @@
     var fTime='<div class="cb-fl"><label for="cbFrom">Время</label><span class="cb-tm"><input type="time" id="cbFrom" step="900" value="'+hm2(t.start)+'"><span>—</span><input type="time" id="cbTo" step="900" value="'+hm2(t.start+t.dur)+'"></span></div>';
     var fWho='<div class="cb-fl who"><label for="cbwq">Кому</label>'+(pk?pkHtml('cbw','🔎 имя или фамилия',f.p.name):'<select id="cbWho">'+opts+'</select>')+'<span class="cb-hint" id="cbWhoTip"></span></div>';
     // параллельная работа (владелец 29.11.2026): станок режет сам — блок встаёт полосой над остальными, их не сдвигает и часы человека не занимает
-    var fOv='<label class="cb-ck" title="станок работает сам, а человек в это время делает другое: блок встанет полосой над остальными работами, не сдвинет их и не займёт часы человека"><input type="checkbox" id="cbOv"'+(t.ov?' checked':'')+'><span>Параллельно с другой работой<small>станок работает сам — блок не сдвигает остальные</small></span></label>';
+    var fOv='<label class="cb-ck" title="станок работает сам, а человек в это время делает другое: блок встанет полосой над остальными работами, не сдвинет их и не займёт часы человека"><input type="checkbox" id="cbOv"'+(t.ov?' checked':'')+'><span>Параллельно с другой работой</span></label>';
     // «вне плана» — уже сданная работа: параллельность ей ни к чему; остальным работам она не положена — только раскрою на ЧПУ (владелец 01.12.2026)
     if(t.unplanned||!t.cnc) fOv='';
     // «вне плана» — заказ из наряда сразу под названием: по нему видно, не ошибся ли сотрудник
@@ -1525,9 +1526,10 @@
         :('<div class="cb-fl"><label for="cbQty">Количество, шт</label><input id="cbQty" inputmode="decimal" value="'+String(t.qty).replace('.',',')+'"></div>'+fTime
           +'<div class="cb-fl wide" id="cbColBox" hidden><label>Цвет</label><div class="cb-cols" id="cbCols"></div></div>'
           // план раскроя листами (владелец 11.12.2026): лист и листов — детали посчитаются по карте раскроя
-          +(t.cut&&t.cnc?'<div class="cb-fl wide cb-plsh"><label for="cbPMat">План листами</label><span class="cb-tm"><select id="cbPMat"><option value="">— в деталях —</option></select><input id="cbPSh" inputmode="decimal" autocomplete="off" placeholder="листов" value="'+(t.planSheets?numS(t.planSheets):'')+'"></span><span class="cb-hint" id="cbPShTip"></span></div>':'')
+          +(t.cut&&t.cnc?'<div class="cb-fl wide cb-plsh'+(canDone&&!t.planSheets?' cb-fold':'')+'" id="cbPlBox"><label for="cbPMat">План листами <span id="cbPShTip"></span></label><span class="cb-tm"><select id="cbPMat"><option value="">— в деталях —</option></select><input id="cbPSh" inputmode="decimal" autocomplete="off" placeholder="листов" value="'+(t.planSheets?numS(t.planSheets):'')+'"></span></div>':'')
           +(canM&&!canDone?'<div class="cb-fl wide"><label>Как делать</label>'+machSeg('cbMachP')+'</div>':'')
           +'<div class="cb-calc"><span id="cbDur"></span><button class="gho sm" id="cbAuto" title="поставить длину по расчёту из количества и расценки">↺ поставить</button>'
+          +(t.cut&&t.cnc&&canDone&&!t.planSheets?'<button class="gho sm cb-tg" data-open="cbPlBox">＋ план листами</button>':'')
           +(t.title?'':'<button class="gho sm cb-tg" data-open="cbNoteBox">＋ примечание</button>')+'</div>'
           +fWho
           +'<div class="cb-fl wide'+(t.title?'':' cb-fold')+'" id="cbNoteBox"><label for="cbNote">Примечание</label><textarea id="cbNote" rows="1" placeholder="необязательно: что учесть">'+esc(t.title||'')+'</textarea></div>'+fOv))
@@ -1572,7 +1574,7 @@
       // «хватит ли» — пересчёт при правке количества
       if($('cbSupply')){ var h0=hintOf(t); qi.addEventListener('input',function(){ var v=num(qi.value); if(v>0){ var w=$('cbSupply').getElementsByTagName('details')[0]; $('cbSupply').innerHTML=supplyHtml(t,h0,v,w?w.open:!narrow()); } }); } $('cbDur').innerHTML='по расчёту '+durS(t.calc);
       // раскрой «за лист»: в план идут листы, а не детали (владелец 30.11.2026)
-      if(t.planRub!=null&&t.sheets!=null) $('cbDur').innerHTML+=' · оплата за лист: ≈ '+numS(t.sheets)+' лист. → в плане '+money(t.planRub)+' ₽';
+      if(t.planRub!=null&&t.sheets!=null) $('cbDur').innerHTML+=' · '+(t.planSheets?'':'≈ '+numS(t.sheets)+' лист. · ')+money(t.planRub)+' ₽';
       $('cbAuto').addEventListener('click',function(){ S.dlg.auto=true; setEnd(calcDur(num(qi.value),rate())); });
       // заменить работу: тот же поиск, что при добавлении; в поле сразу стоит операция — дописать деталь
       var q2=$('cbQ2'), swapList=function(keep){ var d=S.dlg; if(!keep){ d.list=matches(q2.value,f.p); d.sel=-1; }
@@ -1760,6 +1762,9 @@
     remember();
     send({ vapi:'crewtask', date:S.date, id:id, worker:f.p.name, patch:JSON.stringify(patch) },function(r){ merge(r.rows); });
   }
+  // лист и листов спрашиваем, только когда есть что дописать: сданное рабочим уже записано вместе с его листами, сервер их при приёмке не меняет
+  // (12.12.2026: окно требовало вписать листы, чтобы принять, а вписанное никуда не шло)
+  function cutAdds(t){ var e=$('cbDone'); return !(t.done>0)||(!!e&&num(e.value)>t.done); }
   // раскрой в окне блока: список листов ЧПУ с ценой (один запрос на сеанс), выбранный лист помним по детали
   function cutFill(t){
     var sel=$('cbMat'), byLeaf=t.pay==='за лист', keep=t.planMat||store('tw_cb_mat|'+t.detail)||'';
@@ -1777,15 +1782,17 @@
     var tip=function(){
       var m=sel.value, n=num($('cbSh').value), r=0, i, sh=S.cutSheets||[], tx='';
       for(i=0;i<sh.length;i++) if(sh[i].name===m) r=sh[i].rate;
-      $('cbShW').hidden=!m||m==='-';
-      if(m==='-') tx='без оплаты: листы оплачены в другом блоке';
-      else if(!m) tx=byLeaf?'деталь оплачивается за лист — выберите лист':'';
-      else if(t.pay==='за деталь') tx='деталь — за штуку; лист только для учёта';
-      else tx=(n>0?'= '+qtyS(n*r)+' ₽ за листы':qtyS(r)+' ₽ за лист')+(t.pay==='за лист и деталь'?' + детали за штуку':'')+'; общие с другими деталями листы — только в одном блоке';
+      var add=cutAdds(t); $('cbCutBox').hidden=!add; $('cbShW').hidden=!add||!m||m==='-';
+      if(!add) tx='';
+      else if(m==='-') tx='без оплаты: листы оплачены в другом блоке';
+      else if(!m) tx='';
+      else if(t.pay==='за деталь') tx='деталь — за штуку, лист только для учёта';
+      else tx=(n>0?qtyS(n*r)+' ₽ за листы':qtyS(r)+' ₽ за лист')+(t.pay==='за лист и деталь'?' + детали за штуку':'');
+      if(add&&t.done>0) tx='лист и листов — на добавленные '+qtyS(r2(num($('cbDone').value)-t.done))+' шт'+(tx?' · '+tx:'');
       $('cbCutTip').textContent=tx;
     };
     sel.addEventListener('change',function(){ dlgErr(''); tip(); if(!$('cbShW').hidden&&!narrow()) $('cbSh').focus(); });
-    $('cbSh').addEventListener('input',tip);
+    $('cbSh').addEventListener('input',tip); if($('cbDone')) $('cbDone').addEventListener('input',tip);
     fill();
     if(!S.cutSheets&&!S.cutLoad){ S.cutLoad=true;
       S.o.api({ vapi:'crewcut' }).then(function(r){ S.cutLoad=false; if(r&&r.ok){ S.cutSheets=r.sheets||[]; fill(); } }).catch(function(){ S.cutLoad=false; }); }
@@ -1810,7 +1817,7 @@
     if(acc&&noWork()) return rejectSend(t,f);
     if($('cbDCols')){ if(!d.dcol){ dlgErr('Выберите цвет, в который сделано'); return; } p.colour=d.dcol; }
     if(t.op){ var q=num($('cbDone').value); if(!(q>0)&&!(mn&&+mn>0&&String($('cbDone').value).trim()==='0')){ dlgErr('Укажите, сколько сделано всего'+(t.board?' (убрать запись совсем — «снять отметку»)':'')); return; } p.total=String(q>0?q:0); what=qtyS(q>0?q:0)+' шт'+(mn&&+mn>0?' · ⚙ '+mn+' мин':'');
-      if($('cbMat')){ var m=$('cbMat').value;
+      if($('cbMat')&&cutAdds(t)){ var m=$('cbMat').value;
         if(m==='-') p.nosheet='1';
         else if(m){ var ns=num($('cbSh').value); if(!(ns>0)){ dlgErr('Укажите, сколько листов раскроили'); return; } p.mat=m; p.sheets=String(ns); what+=' · листов '+qtyS(ns); }
         else if(t.pay==='за лист'){ dlgErr('Эта деталь оплачивается за лист — выберите лист ЧПУ'); return; }
@@ -1848,9 +1855,9 @@
   function planSheetsWire(t,qi){
     var sel=$('cbPMat'), sh=$('cbPSh'), per={}, sheets=[];
     var tip=function(set){ var m=sel.value, n=num(sh.value)||0, k=per[m]||0, tx='';
-      if(!m) tx='план в деталях — листы посчитаются по карте';
-      else if(!(k>0)) tx='для этого листа карты раскроя нет — количество деталей впишите сами';
-      else { tx='по карте '+qtyS(k)+' шт с листа'+(n>0?' → '+qtyS(Math.round(n*k))+' шт':'');
+      if(!m) tx='';
+      else if(!(k>0)) tx='· карты нет, детали впишите сами';
+      else { tx='· '+qtyS(k)+' шт с листа'+(n>0?' → '+qtyS(Math.round(n*k))+' шт':'');
         if(set&&n>0&&qi){ qi.value=String(Math.round(n*k)); try{ qi.dispatchEvent(new Event('input')); }catch(e){ var ev=document.createEvent('Event'); ev.initEvent('input',true,true); qi.dispatchEvent(ev); } } }
       $('cbPShTip').textContent=tx; };
     sel.addEventListener('change',function(){ dlgErr(''); tip(true); if(sel.value&&!sh.value) sh.focus(); });
@@ -1864,7 +1871,7 @@
     var d=S.dlg, f=d&&taskBy(d.id); if(!f) return closeDlg(); var t=f.t, patch={}, a=tm($('cbFrom').value), b=tm($('cbTo').value);
     // лист ЧПУ и число листов — поля отметки «✓ Выполнено», «Сохранить» их не пишет (бригадир 11.12.2026: «ставлю 15 мм и листы, жму сохранить — не сохраняет»)
     // листы подставлены из плана — не мешают; вписаны руками в отметку — подсказываем, где план
-    if($('cbSh')&&!$('cbShW').hidden&&num($('cbSh').value)>0&&num($('cbSh').value)!==(t.planSheets||0)){ dlgErr('Число листов в зелёном блоке записывается кнопкой «✓ Выполнено» — когда раскрой сделан. План — в поле «План листами» ниже.'); return; }
+    if($('cbSh')&&!$('cbShW').hidden&&num($('cbSh').value)>0&&num($('cbSh').value)!==(t.planSheets||0)){ if($('cbPlBox')) $('cbPlBox').className+=' open'; dlgErr('Число листов в зелёном блоке записывается кнопкой «✓ Выполнено» — когда раскрой сделан. План — в поле «План листами» ниже.'); return; }
     if(a==null||b==null){ dlgErr('Укажите время начала и конца'); return; }
     if(b<=a) b+=1440;   // конец после полуночи
     if($('cbTitle')){ var v=line($('cbTitle').value); if(!v){ dlgErr('Напишите, что делать'); return; } if(v!==t.title) patch.title=v; }
