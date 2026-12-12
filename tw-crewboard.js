@@ -1079,7 +1079,7 @@
   /* ── окна ── */
   function openDlg(kind,html,st){
     closeDlg();
-    var bg=document.createElement('div'); bg.className='dlg-bg cb-dlg'; bg.innerHTML='<div class="dlg sm'+(kind==='edit'?' cb-ed':kind==='split'?' cb-spl':'')+'">'+html+'</div>';
+    var bg=document.createElement('div'); bg.className='dlg-bg cb-dlg'; bg.innerHTML='<div class="dlg sm'+(kind==='edit'?' cb-ed':kind==='split'?' cb-spl':kind==='person'?' cb-prs':'')+'">'+html+'</div>';
     bg.addEventListener('mousedown',function(e){ if(e.target===bg) closeDlg(); });
     document.body.appendChild(bg); S.dlg=st||{}; S.dlg.kind=kind; S.dlg.bg=bg;
   }
@@ -1947,15 +1947,21 @@
       var st=stateOf(t), on=cur&&cur.id===t.id;
       // владелец 01.12.2026: «не вмещается всё описание» — время ушло из отдельной колонки в мелкую строку, названию — вся ширина
       rows+='<div class="cb-pt'+(on?' cur':'')+'" data-id="'+esc(t.id)+'"><span class="cb-ptg">'+(glyph(st)||(t.group?'<span class="cb-dot'+colorOf(t.group)+'"></span>':''))+'</span>'
-        +'<span class="cb-ptl">'+(t.op?'<b>'+(isM(t)?'⚙ ':'')+esc(t.op)+'</b>'+esc((dName(t)?' · '+dName(t):'')+(t.qty&&!mMany(t)?' · '+qtyS(t.qty)+'\u00a0шт':''))+(t.colour?' · '+colT(t.colour):''):esc(t.title))+'<i>'+[hm(t.start)+'–'+hm(t.start+t.dur),isM(t)&&t.items.length>1?mList(t,1):'',on?'идёт сейчас':'',t.ov?'параллельно':'',st.k==='part'&&!mMany(t)?'осталось '+qtyS(st.left)+' из '+qtyS(t.qty):'',st.k==='done'||st.k==='over'?(t.op&&!mMany(t)?'сделано '+qtyS(t.done):'сделано'):'',t.order].filter(Boolean).map(esc).join(' · ')+'</i></span></div>';
+        +'<span class="cb-ptl"><span class="cb-ptn">'+(t.op?'<b>'+(isM(t)?'⚙ ':'')+esc(t.op)+'</b>'+esc(dName(t)?' · '+dName(t):''):'<b>'+esc(t.title)+'</b>')+'</span>'
+        +'<i>'+hm(t.start)+'–'+hm(t.start+t.dur)+(t.order?' · <span class="cb-o">'+esc(t.order)+'</span>':'')+(t.colour?' · '+colT(t.colour):'')+(isM(t)&&t.items.length>1?' · '+esc(mList(t,1)):'')+(t.ov?' · параллельно':'')
+          +(st.k==='done'||st.k==='over'?(t.op&&!mMany(t)&&t.done!==t.qty?' · сделано '+qtyS(t.done):' · сделано'):st.k==='part'&&!mMany(t)?' · осталось '+qtyS(st.left):'')+(on?' · идёт сейчас':'')+'</i></span>'
+        // число — справа от названия, мелкая строка идёт под ними во всю ширину (12.12.2026)
+        +(t.op&&t.qty&&!mMany(t)?'<b class="cb-ptr">'+qtyS(t.qty)+' шт</b>':'')+'</div>';
     });
     if(!put&&now<c.to+240&&p.tasks.length) rows+=nowL;
     var sh=[['день','☀️ 1-я'],['2 смена','🌇 2-я'],['ночь','🌙 ночь']].map(function(x){ return '<button class="chip'+(p.shift===x[0]?' on':'')+'" onclick="twCrewBoard._shift(\''+x[0]+'\')">'+x[1]+'</button>'; }).join('');
-    openDlg('person','<div class="cb-dh"><b>'+esc(nm2(name))+'</b>'+(p.home?' · '+esc(p.home):'')+'</div><div class="cb-when">'+sh+'</div>'
-      +'<div class="cb-plist">'+(rows||'<div class="muted cb-li0">заданий на этот день нет</div>')+'</div>'
-      +(p.tasks.length?'<div class="cb-hint">занят до <b>'+hm(end)+'</b> · смена до '+hm(c.to)+(end>c.to?' · <span class="err">не влезает на '+durS(end-c.to)+'</span>':'')+'</div>':'')
-      +'<button class="big block" onclick="twCrewBoard._new()">＋ Новое задание</button>'
-      +'<div class="dlg-btns"><button class="sec sm" onclick="twCrewBoard._sendOne()">📨 '+(p.sent?'Отправить заново':'Отправить задание')+'</button><span class="cb-sp"></span><button class="gho sm del" id="cbRm" onclick="twCrewBoard._remove()">Убрать с доски</button></div><div id="cbErr"></div>',{ name:name, sure:false });
+    openDlg('person','<div class="cb-dh"><span><b>'+esc(nm2(name))+'</b><span class="cb-hm">'+(p.home?'<span>'+esc(p.home)+'</span>':'')
+        +(p.tasks.length?'<span>занят до <b>'+hm(end)+'</b> · смена до '+hm(c.to)+'</span>'+(end>c.to?'<span class="err">не влезает '+durS(end-c.to)+'</span>':''):'<span>смена до '+hm(c.to)+'</span>')+'</span></span>'+xBtn()+'</div>'
+      +'<div class="cb-when">'+sh+'</div>'
+      +'<div class="cb-plist" id="cbPList">'+(rows||'<div class="muted cb-li0">заданий на этот день нет</div>')+'</div><div id="cbErr"></div>'
+      +'<div class="dlg-btns"><button class="gho del" id="cbRm" onclick="twCrewBoard._remove()">Убрать с доски</button><button class="sec" onclick="twCrewBoard._sendOne()">'+(p.sent?'Отправить заново':'Отправить')+'</button><button id="cbPNew" onclick="twCrewBoard._new()">＋ Задание</button></div>',{ name:name, sure:false });
+    // длинный день открывается на «сейчас», а не на утренних, уже сделанных работах
+    var pl=$('cbPList'), nw=today&&(pl.querySelector('.cb-pt.cur')||pl.querySelector('.cb-pnow')); if(nw) pl.scrollTop=nw.getBoundingClientRect().top-pl.getBoundingClientRect().top-48;
     var li=S.dlg.bg.querySelectorAll('.cb-pt'); for(var i=0;i<li.length;i++) li[i].addEventListener('click',function(){ openEdit(this.getAttribute('data-id')); });
     var pi=S.dlg.bg.querySelectorAll('.cb-pins'), insGo=function(){ openAdd(name,+this.getAttribute('data-at'),this.getAttribute('data-ctx')); };
     for(var k=0;k<pi.length;k++){ pi[k].addEventListener('click',insGo); pi[k].addEventListener('keydown',function(e){ if(e.key==='Enter'||e.key===' '){ e.preventDefault(); insGo.call(this); } }); }
@@ -1963,7 +1969,7 @@
   function setShift(v){ var d=S.dlg; if(!d) return; var n=d.name; closeDlg(); send({ vapi:'planset', date:ruD(S.date), worker:n, patch:JSON.stringify({ shift:v }) },function(){ load(true); }); }
   function removePerson(){
     var d=S.dlg; if(!d) return; var p=person(d.name);
-    if(!d.sure&&p&&p.tasks.length){ d.sure=true; $('cbRm').textContent='Точно убрать? Смена и '+p.tasks.length+' блок(ов) удалятся'; return; }
+    if(!d.sure&&p&&p.tasks.length){ d.sure=true; $('cbRm').textContent='Точно? Удалятся смена и работы: '+p.tasks.length; return; }
     setShift('');
   }
   function sendOne(){ var d=S.dlg; if(!d) return; var n=d.name; closeDlg(); send({ vapi:'plantasks', date:ruD(S.date), worker:n },function(r){ say(r.sent?'Задание отправлено: '+esc(shortName(n)):'Не отправлено: у человека нет задания или не привязан Telegram',!r.sent); load(true); }); }
