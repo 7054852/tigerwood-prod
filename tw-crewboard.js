@@ -1079,7 +1079,7 @@
   /* ── окна ── */
   function openDlg(kind,html,st){
     closeDlg();
-    var bg=document.createElement('div'); bg.className='dlg-bg cb-dlg'; bg.innerHTML='<div class="dlg sm'+(kind==='edit'?' cb-ed':kind==='split'?' cb-spl':kind==='person'?' cb-prs':'')+'">'+html+'</div>';
+    var bg=document.createElement('div'); bg.className='dlg-bg cb-dlg'; bg.innerHTML='<div class="dlg sm'+(kind==='edit'?' cb-ed':kind==='split'?' cb-spl':kind==='person'?' cb-prs':kind==='addp'?' cb-adp':'')+'">'+html+'</div>';
     bg.addEventListener('mousedown',function(e){ if(e.target===bg) closeDlg(); });
     document.body.appendChild(bg); S.dlg=st||{}; S.dlg.kind=kind; S.dlg.bg=bg;
   }
@@ -1976,14 +1976,17 @@
   function sendAll(){ send({ vapi:'plantasks', date:ruD(S.date), worker:'' },function(r){ say('Отправлено: '+(r.sent||0)+(r.noTg?' · без Telegram: '+r.noTg:'')+(r.skipped?' · без задания: '+r.skipped:'')); load(true); }); }
   function addPerson(){
     // окно не закрывается после каждого: утром на доску ставят сразу всех
-    openDlg('addp','<div class="cb-dh"><b>Добавить на '+dmy(S.date)+'</b> · поставит 1-ю смену в табеле</div><input id="cbPQ" autocomplete="off" placeholder="фамилия и имя"><div class="cb-list" id="cbPL"></div>'
-      +'<div id="cbErr"></div><div class="dlg-btns"><span class="cb-sp"></span><button onclick="twCrewBoard._close()">Готово</button></div>',{ added:{} });
-    var q=$('cbPQ'), note=function(t){ var m=$('cbErr'); if(m) m.innerHTML=t?'<span class="ok">'+t+'</span>':''; },
-      put=function(n){ var d=S.dlg; if(d&&d.kind==='addp'){ d.added[n]=1; q.value=''; drawL(); q.focus(); }
-        send({ vapi:'planset', date:ruD(S.date), worker:n, patch:JSON.stringify({ shift:'день' }) },function(){ load(true); }); },
+    openDlg('addp','<div class="cb-dh"><span><b>Добавить на '+dmy(S.date)+'</b><span class="cb-hint">в 1-ю смену</span></span>'+xBtn()+'</div>'
+      +'<input id="cbPQ" type="search" autocomplete="off" placeholder="фамилия или имя"><div class="cb-list" id="cbPL"></div>'
+      +'<div id="cbErr"></div><div class="cb-adf"><span class="cb-hint" id="cbPAdd"></span><button onclick="twCrewBoard._close()">Готово</button></div>',{ added:{}, rest:((S.d&&S.d.rest)||[]).slice() });
+    // на телефоне поле само не открываем: клавиатура закрыла бы список имён
+    var q=$('cbPQ'), foc=function(){ if(!narrow()) q.focus(); }, note=function(t){ var m=$('cbErr'); if(m) m.innerHTML=t?'<span class="ok">'+t+'</span>':''; },
+      put=function(n){ var d=S.dlg; if(d&&d.kind==='addp'){ d.added[n]=1; q.value=''; drawL(); foc(); }
+        send({ vapi:'planset', date:ruD(S.date), worker:n, patch:JSON.stringify({ shift:'день' }) },function(){ load(true); },
+          function(e){ var d=S.dlg; if(d&&d.kind==='addp'){ delete d.added[n]; drawL(); dlgErr(shortName(n)+': '+e); } else say(esc(e),1); }); },
       // кого нет в обычном списке: сотрудник не из цеха (директор, менеджер…) встаёт на доску на этот день; кого нет нигде (новенький, помощник
       // на день) — заводится рабочим без Telegram, как «Сотрудник без телефона» в «Доступах». Оба случая — маршрут crewperson (владелец 25.11.2026)
-      mk=function(nm){ dlgErr(''); note(''); send({ vapi:'crewperson', date:S.date, name:nm },function(r){ var d=S.dlg; if(d&&d.kind==='addp'){ d.added[r.name]=1; q.value=''; drawL(); q.focus(); }
+      mk=function(nm){ dlgErr(''); note(''); send({ vapi:'crewperson', date:S.date, name:nm },function(r){ var d=S.dlg; if(d&&d.kind==='addp'){ d.added[r.name]=1; q.value=''; drawL(); foc(); }
           note(r.existed?'«'+esc(r.name)+'»'+(r.role?' ('+esc(r.role)+')':'')+' поставлен на доску на '+dmy(S.date)+'.'
             :'«'+esc(r.name)+'» заведён рабочим без Telegram и поставлен на доску. '+(r.proxyName?'Наряды за него вносит '+esc(r.proxyName)+' — поменять можно в «Доступах».':'Кто вносит за него наряды — назначьте в «Доступах».')); load(true); },
         function(e){ dlgErr(/нет прав/.test(e)?'Нового человека заводит админ, директор или мастер — у вас такого права нет':e); }); },
@@ -1991,18 +1994,23 @@
       wkey=function(n){ return lc(n).split(/\s+/).filter(Boolean).sort().join(' '); },
       drawL=function(){ var d=S.dlg; if(!d||d.kind!=='addp') return;
         var nm=q.value.replace(/\s+/g,' ').trim(), ws=lc(nm).split(' ').filter(Boolean), k=wkey(nm), same=function(n){ return wkey(n)===k; },
-          hit=function(n){ var x=lc(n); return !d.added[n]&&ws.every(function(w){ return x.indexOf(w)>=0; }); },
-          l=((S.d&&S.d.rest)||[]).filter(hit), o=nm.length>1?((S.d&&S.d.others)||[]).filter(function(p){ return hit(p.name); }):[],
+          hit=function(n){ var x=lc(n); return ws.every(function(w){ return x.indexOf(w)>=0; }); },
+          l=d.rest.filter(hit), o=nm.length>1?((S.d&&S.d.others)||[]).filter(function(p){ return !d.added[p.name]&&hit(p.name); }):[],
           on=people().some(function(p){ return same(p.name); })||Object.keys(d.added).some(same);
-        $('cbPL').innerHTML=l.map(function(n){ return '<div class="cb-li" data-n="'+esc(n)+'"><span class="cb-lt"><b>'+esc(n)+'</b></span><span class="cb-ln">＋</span></div>'; }).join('')
-          +o.map(function(p){ return '<div class="cb-li" data-o="'+esc(p.name)+'"><span class="cb-lt"><b>'+esc(p.name)+'</b><i>'+esc(p.role||'без роли в сервисе')+' · не из цеха — поставить на доску на этот день</i></span><span class="cb-ln">＋</span></div>'; }).join('')
-          +(nm&&!on&&!l.some(same)&&!o.some(function(p){ return same(p.name); })?'<div class="cb-li" data-new="1"><span class="cb-lt"><b>＋ Новый человек: '+esc(nm)+'</b><i>его нет в «Доступах» — заведём рабочим без Telegram и поставим на доску</i></span></div>'
-            :l.length||o.length?'':'<div class="muted cb-li0">'+(on?'уже на доске':'все уже на доске — впишите фамилию и имя, чтобы добавить другого сотрудника или нового человека')+'</div>');
+        $('cbPL').innerHTML=l.map(function(n){ return '<div class="cb-li'+(d.added[n]?' ok':'')+'" data-n="'+esc(n)+'"><span class="cb-lt">'+esc(n)+'</span></div>'; }).join('')
+          +o.map(function(p){ return '<div class="cb-li wide" data-o="'+esc(p.name)+'"><span class="cb-lt">'+esc(p.name)+'<i>'+esc(p.role||'без роли в сервисе')+' · не из цеха, только на этот день</i></span></div>'; }).join('')
+          +(nm&&!on&&!l.some(same)&&!o.some(function(p){ return same(p.name); })?'<div class="cb-li wide" data-new="1"><span class="cb-lt">Новый человек: <b>'+esc(nm)+'</b><i>нет в «Доступах» — заведём рабочим без Telegram</i></span></div>'
+            :l.length||o.length?'':'<div class="muted cb-li0">'+(on?'уже на доске':'Все из цеха на доске. Другого сотрудника или нового человека — впишите фамилию и имя.')+'</div>');
+        // поставленный остаётся на месте с галочкой: список не сдвигается, второе нажатие не ставит соседа
+        var ad=Object.keys(d.added); $('cbPAdd').innerHTML=ad.length?'поставлено <b>'+ad.length+'</b>: '+esc(ad.map(shortName).join(', ')):'';
         var li=$('cbPL').querySelectorAll('.cb-li'); for(var i=0;i<li.length;i++) li[i].addEventListener('click',function(){
-          if(this.getAttribute('data-new')) mk(nm); else if(this.getAttribute('data-o')) mk(this.getAttribute('data-o')); else { note(''); dlgErr(''); put(this.getAttribute('data-n')); } }); };
+          if(this.getAttribute('data-new')) mk(nm); else if(this.getAttribute('data-o')) mk(this.getAttribute('data-o')); else if(!d.added[this.getAttribute('data-n')]){ note(''); dlgErr(''); put(this.getAttribute('data-n')); } }); };
     q.addEventListener('input',drawL);
-    q.addEventListener('keydown',function(e){ var f=e.key==='Enter'&&$('cbPL').querySelector('.cb-li'); if(f) f.click(); });
-    drawL(); q.focus();
+    q.addEventListener('keydown',function(e){ if(e.key!=='Enter') return;
+      // Enter не заводит однофамильца: «жук», когда Жук уже поставлен, — это тот же человек, а не новый
+      var L=$('cbPL'), f=L.querySelector('.cb-li[data-n]:not(.ok),.cb-li[data-o]')||L.querySelector('.cb-li'); if(f) f.click(); });
+    // окно держит первую высоту: список короче от поиска — поле не прыгает
+    drawL(); $('cbPL').style.minHeight=$('cbPL').offsetHeight+'px'; foc();
   }
   // «Недоделанное» (владелец 29.11.2026): перед переносом — список с галочками, что нести на этот день. Раньше всё вставало разом,
   // а несделанное за последний день человека — это десятки блоков (на понедельник 30.11 выходил 51).
