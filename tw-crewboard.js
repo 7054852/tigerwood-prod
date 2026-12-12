@@ -366,8 +366,9 @@
     return '<div class="cb-colcan" title="загрунтовано и лежит перед покраской — можно красить в любой цвет; что уже стоит на доске в этот день, вычтено">можно красить <b>'+qtyS(can)+'</b></div><div class="cb-coltb"><span></span><span>нужно</span><span>покрыто</span><span>осталось</span>'+b.map(function(c){ var on=c.id===sel?' class="on"':'';
       return '<span'+on+'>'+cdot(c.hex)+esc(colN(c))+'</span><span'+on+'>'+qtyS(c.need)+'</span><span'+on+'>'+qtyS(c.done)+'</span><span'+on+'><b>'+qtyS(c.left)+'</b></span>'; }).join('')
       +(r.noCol>0?'<span class="cb-colw">покрыто без цвета '+qtyS(r.noCol)+'</span>':'')+'</div>'; }
-  // выбрали цвет — количество становится «осталось покрыть» в этом цвете (не больше лежащего перед покраской), если его не меняли руками
-  function colQty(r,id,can){ var c=colBy(r,id); return c&&c.left>0?(can>0?Math.min(can,c.left):c.left):null; }
+  // выбрали цвет — количество становится «осталось покрыть» в этом цвете, но не больше «можно красить», если его не меняли руками.
+  // Красить нечего (всё загрунтованное уже стоит на доске) — количество не трогаем: «осталось 452» при 0 готовых давало план, который не из чего сделать (12.12.2026)
+  function colQty(r,id,can){ var c=colBy(r,id); return c&&c.left>0&&can>0?Math.min(can,c.left):null; }
   function machSeg(id){ return '<span class="tabs seg cb-mseg" id="'+id+'"><button type="button" data-m="0">✋ руками</button><button type="button" data-m="1">⚙ на станке</button></span>'; }
   // блок станка (владелец 10.12.2026: «добавляешь, сколько каких деталей сделали, — и работнику считается общее время»):
   // один блок на отрезок времени, внутри детали (t.items) — у каждой план и сделано; оплата — минуты блока, один раз
