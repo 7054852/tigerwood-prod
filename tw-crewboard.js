@@ -354,6 +354,8 @@
   // на блоке и в строках — коротко, без кода краски: «ММ15 — фиолетовый» → «фиолетовый» (полное имя — на кнопках выбора и в подсказке)
   function colN(c){ return String(c.name).split(' — ').pop(); }
   function colT(c){ return c?'<span class="cb-col" title="'+esc(c.name)+'">'+cdot(c.hex)+esc(colN(c))+'</span>':''; }
+  // цвет в строке блока; сдано, а цвет не назвали — «цвет?» (владелец 12.12.2026: «покрашено, но не вижу, в какой цвет»)
+  function colS(t){ return t.colour?' · '+colT(t.colour):(t.cols&&t.done>0?' · <b class="cb-left" title="цвет не указан — откройте блок и выберите">цвет?</b>':''); }
   function colId(t){ return t&&t.colour?t.colour.id:''; }
   // кнопки цветов; повторное нажатие снимает выбор (цвет решат позже); k — какой строке окна принадлежат
   function colBtns(cols,sel,k){ return cols.map(function(c){ return '<button type="button" class="chip'+(c.id===sel?' on':'')+'" data-col="'+esc(c.id)+'" data-ck="'+(k||0)+'" aria-pressed="'+(c.id===sel)+'">'+cdot(c.hex)+esc(c.name)+'</button>'; }).join(''); }
@@ -392,10 +394,10 @@
     var l=(t.start-sc.from)/sc.span*100, w=t.dur/sc.span*100;
     // сделанная часть блока — спокойнее, остаток в цвете участка; состояние — знаком в начале строки (stateOf)
     var st=stateOf(t), pct=st.pct, left=st.left, over=st.over, g=glyph(st);
-    var noted=!free&&!!t.title, so=free?'':shortOp(t.op), ord=(t.colour&&!mb?' · '+colT(t.colour):'')+(t.order?' · '+esc(t.order):'');
+    var noted=!free&&!!t.title, so=free?'':shortOp(t.op), ord=(mb?'':colS(t))+(t.order?' · '+esc(t.order):'');
     // вторая строка — главное первым (режется с конца): остаток у частичной работы, «+N» у перевыполненной, спор — словами рабочего
     // «вне плана» — заказ первым и жирным (владелец 30.11.2026: сразу видно, по какой партии сдали — сотрудник мог ошибиться)
-    var s2=free?'':mb?((st.k==='chk'?'<b class="cb-left">ждёт приёмки</b> · ':'')+mList(t)+(t.items.length>1?'':' шт')+' · '+(t.mins>0?'на станке '+qtyS(t.mins):qtyS(t.dur))+' мин'+ord):t.unplanned&&!t.nack?((t.order?'<b class="cb-left">'+esc(t.order)+'</b>':'<b class="cb-left">без заказа</b>')+' · '+qtyS(t.done||t.qty)+' шт'+(t.colour?' · '+colT(t.colour):'')+(t.koef!=null&&t.koef!==1?' · <b class="cb-left">×'+numS(t.koef)+'</b>':'')):(t.nack?('записано '+qtyS(t.done)+(t.nackNote?', он пишет: «'+esc(t.nackNote)+'»':' — рабочий не согласен')+ord)
+    var s2=free?'':mb?((st.k==='chk'?'<b class="cb-left">ждёт приёмки</b> · ':'')+mList(t)+(t.items.length>1?'':' шт')+' · '+(t.mins>0?'на станке '+qtyS(t.mins):qtyS(t.dur))+' мин'+ord):t.unplanned&&!t.nack?((t.order?'<b class="cb-left">'+esc(t.order)+'</b>':'<b class="cb-left">без заказа</b>')+' · '+qtyS(t.done||t.qty)+' шт'+colS(t)+(t.koef!=null&&t.koef!==1?' · <b class="cb-left">×'+numS(t.koef)+'</b>':'')):(t.nack?('записано '+qtyS(t.done)+(t.nackNote?', он пишет: «'+esc(t.nackNote)+'»':' — рабочий не согласен')+ord)
       :(st.k==='chk'?('<b class="cb-left">сдано '+qtyS(t.done)+'</b>'+(t.done<t.qty?' из '+qtyS(t.qty):' шт')+' · ждёт приёмки'+ord)
       :(st.k==='part'?('<b class="cb-left">ост. '+qtyS(left)+'</b> из '+qtyS(t.qty)+ord)
       :(qtyS(t.qty)+' шт'+(over?' <b class="cb-left">+'+qtyS(over)+'</b>':'')+ord))))+(t.koef!=null&&t.koef!==1?' · <b class="cb-left">×'+numS(t.koef)+'</b>':'')+(t.planSheets?' · '+qtyS(t.planSheets)+' л.':'');
@@ -1385,7 +1387,9 @@
     // станок — отметка работы (владелец 10.12.2026): операция одна, «руками / на станке» видно и меняется при планировании, отметке и приёмке
     var canM=!free&&!!t.canMachine;
     // доп. поля отметки: как резали (раскрой), руками или на станке, возвраты приёмки покраски — одни и те же в обычной отметке и в приёмке
-    var xF=''
+    // цвет не назван — спрашиваем здесь же, до записи
+    var askC=!free&&!t.colour&&!isM(t)&&((t.cols&&t.cols.length)||((refOf(t)||{}).cols||[]).length);
+    var xF=(askC?'<div class="cb-cut wide"><label>Какой цвет</label><div class="cb-cols" id="cbDCols"></div></div>':'')
           +(t.cut?'<div class="cb-cut wide"><label for="cbMat">Как резали</label><select id="cbMat"></select>'
             +'<span id="cbShW" hidden><label for="cbSh">Листов</label><input id="cbSh" inputmode="decimal" autocomplete="off"></span><div class="cb-hint" id="cbCutTip"></div></div>':'')
           // станок (08.12.2026): оплата по времени — минуты (по умолчанию длина блока; уже записанные не повторять); приёмка покраски — возвраты
@@ -1468,7 +1472,7 @@
       +(t.unplanned||t.ov?'':'<div class="cb-insb"><button class="sec sm" id="cbInsB">＋ работу перед</button><button class="sec sm" id="cbInsA">＋ работу после</button></div>')
       +(simple?'<div id="cbErrSlot"></div>':'<div id="cbErr"></div>')+'<div class="dlg-btns cb-eb">'+(t.unplanned?'':'<button class="gho sm del" onclick="twCrewBoard._del()">Удалить</button>')+'<button class="gho sm" onclick="twCrewBoard._copy()" title="скопировать блок, чтобы вставить его в другом месте: у другого человека, на другое время или в другом дне">⧉<span class="cb-bx"> Копировать</span></button>'+(people().length>1?'<button class="gho sm" id="cbSplitBtn" title="отдать часть работы другому человеку: выберите, кому и сколько штук">✂<span class="cb-bx"> Разделить</span></button>':'')+'<span class="cb-sp"></span>'
       +'<button class="sec" onclick="twCrewBoard._close()">Отмена</button><button onclick="twCrewBoard._save()">Сохранить</button></div></div>',{ id:id, auto:false, ref:null, list:[], sel:-1, col:colId(t) });
-    colDraw(t);
+    colDraw(t); colAsk(t);
     if(simple){ S.dlg.bg.firstChild.className+=' simple';
       $('cbMoreBtn').addEventListener('click',function(){ $('cbMore').hidden=false; $('cbMoreBar').hidden=true; $('cbActs').hidden=true; $('cbSwapGo').hidden=true; S.dlg.bg.firstChild.className+=' more';
         var er=$('cbErr'), sl=$('cbErrSlot'); if(er&&sl){ er.innerHTML=''; sl.parentNode.replaceChild(er,sl); } }); }
@@ -1559,6 +1563,13 @@
       // блок без сданного: количество — сколько этого цвета осталось покрыть
       var cq=d.col&&!(t.done>0)&&colQty(r,d.col,colCan(r,t.id)); if(cq&&qi&&num(qi.value)!==cq){ qi.value=String(cq).replace('.',','); var ev=document.createEvent('Event'); ev.initEvent('input',true,true); qi.dispatchEvent(ev); }
       colDraw(t); });
+  }
+  // цвет сделанного в отметке «Выполнено» / «Принять»: кнопки цветов детали и «не знаю»
+  function colAsk(t){
+    var d=S.dlg, e=$('cbDCols'); if(!d||!e) return;
+    var cs=(t.cols&&t.cols.length?t.cols:(refOf(t)||{}).cols||[]).concat([{id:'-',name:'не знаю',hex:''}]);
+    e.innerHTML=colBtns(cs,d.dcol||'');
+    var bs=e.getElementsByTagName('button'); for(var i=0;i<bs.length;i++) bs[i].addEventListener('click',function(){ dlgErr(''); d.dcol=this.getAttribute('data-col'); colAsk(t); });
   }
   // Окно блока станка (владелец 10.12.2026): детали списком — у каждой штуки, время одно на блок, оплата по времени.
   // Два вида, на экране всегда одно поле минут: «сделано» (сегодня и прошлые дни — штуки по деталям и время на станке, одна кнопка)
@@ -1716,6 +1727,7 @@
     if(mn!==null&&+mn>1440){ dlgErr('Минуты — не больше 1440'); return; }
     if(mn!==null) p.minutes=mn;
     if($('cbRws')){ var a1=num($('cbRws').value)||0, a2=num($('cbRwp').value)||0; if(a1<0||a2<0){ dlgErr('Возврат не может быть меньше нуля'); return; } if(a1) p.rws=String(a1); if(a2) p.rwp=String(a2); }
+    if($('cbDCols')){ if(!d.dcol){ dlgErr('Выберите цвет, в который сделано'); return; } p.colour=d.dcol; }
     if(t.op){ var q=num($('cbDone').value); if(!(q>0)&&!(mn&&+mn>0&&String($('cbDone').value).trim()==='0')){ dlgErr('Укажите, сколько сделано всего'+(t.board?' (убрать запись совсем — «снять отметку»)':'')); return; } p.total=String(q>0?q:0); what=qtyS(q>0?q:0)+' шт'+(mn&&+mn>0?' · ⚙ '+mn+' мин':'');
       if($('cbMat')){ var m=$('cbMat').value;
         if(m==='-') p.nosheet='1';
@@ -1728,7 +1740,7 @@
       closeDlg(); merge(r.rows);
       if(acc){ say('✓ Принято '+esc(what)+': '+esc(nm2(f.p.name))+' · '+esc(t.op+((t.model||t.detail)?' · '+(t.model||t.detail):''))+(r.was!=null?' — рабочий сдал '+qtyS(r.was)+', исправлено':'')
         +((r.warnings||[]).length?'<br><span class="err">'+esc(r.warnings.join(' · '))+'</span>':'')); return; }
-      if(r.same){ say(esc(nm2(f.p.name))+': '+esc(t.op)+' — уже записано '+esc(what)+(r.cleared?'. Пометка «не согласен» снята — рабочий подтвердит запись заново':', без изменений')); return; }
+      if(r.same){ say(esc(nm2(f.p.name))+': '+esc(t.op)+' — уже записано '+esc(what)+(p.colour&&p.colour!=='-'?'. Цвет записан':'')+(r.cleared?'. Пометка «не согласен» снята — рабочий подтвердит запись заново':(p.colour&&p.colour!=='-'?'':', без изменений'))); return; }
       say('✓ '+esc(nm2(f.p.name))+': '+esc(t.op?(t.op+' — '+(r.fixed?'исправлено: было '+qtyS(r.was)+' → стало ':(r.was>0?'было '+qtyS(r.was)+' → всего ':''))+what):what)+(r.sum?' · '+qtyS(r.sum)+' р.':'')
         +(r.dup?' — уже записано, повтор пропущен':r.status==='qc_wait'?' — ждёт приёмку ОТК':r.status==='pending'?' — на проверке у мастера':'')
         +((r.warnings||[]).length?'<br><span class="err">'+esc(r.warnings.join(' · '))+'</span>':''));

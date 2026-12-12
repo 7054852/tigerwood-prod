@@ -990,6 +990,24 @@ function colDraw(){ var s=document.getElementById('colq'); if(!s) return;
     return '<button type="button" class="sm'+(COLSEL===c.id?'':' sec')+'" style="width:auto" onclick="colPick(\''+esc(c.id)+'\')">'+cdot(c.hex)+esc(c.name)+'</button>'; }).join(''); }
 function colPick(id){ COLSEL=id; colDraw(); }
 function selCols(sel){ var out=[], seen={}; sel.forEach(function(o){ (o.cols||[]).forEach(function(c){ if(!seen[c.id]){ seen[c.id]=1; out.push(c); } }); }); return out; }
+// цвета работы по составу: чтобы спросить цвет и у того, что взято из задания или из черновика (12.12.2026)
+function colsOf(x){
+  if(x.dev||x.level==='изделие') return [];
+  // общий состав, а не COMP: в нём только заказ, выбранный в форме, а задание бывает по другому
+  var all=(DATA&&DATA.comp)||{}, es=all[x.equip]?[x.equip]:Object.keys(all), i, j, d;
+  for(j=0;j<es.length;j++){ d=((all[es[j]]||{}).details||{})[x.detail]||[];
+    for(i=0;i<d.length;i++) if(d[i].op===x.op&&(d[i].cols||[]).length) return d[i].cols; }
+  return [];
+}
+function needCol(x){ return !x.colour&&!x.nocol&&colsOf(x).length>0; }
+function cartCol(i,id){
+  var x=CART[i], cs, k; if(!x) return; cs=colsOf(x);
+  if(id==='-') x.nocol=1;
+  for(k=0;k<cs.length;k++) if(cs[k].id===id){ x.colour=id; x.label=(x.label||x.detail)+' · '+cs[k].name; }
+  wmsg(''); renderCart(); saveDraft();
+}
+function cartCols(x,i){ return !needCol(x)?'':'<div id="cc-'+i+'" style="padding-bottom:var(--s-2)"><b>Какой цвет?</b><div style="display:flex;flex-wrap:wrap;gap:var(--s-1);margin-top:var(--s-1)">'
+  +colsOf(x).concat([{id:'-',name:'другой цвет (не из списка)',hex:''}]).map(function(c){ return '<button type="button" class="sm sec" style="width:auto" onclick="cartCol('+i+',\''+esc(c.id)+'\')">'+cdot(c.hex)+esc(c.name)+'</button>'; }).join('')+'</div></div>'; }
 function colFill(cols){
   var b=document.getElementById('colbox'), s=document.getElementById('colq'); if(!b||!s) return;
   b.style.display=cols.length?'':'none';
@@ -1104,6 +1122,7 @@ function addToCart(){
     var it={equip:equip,detail:detail,op:o.op,qty:qty,rate:o.rate,paid:pd,sum:pd?(Math.round(qty*o.rate*100)/100):0,batch:batch,batchName:batchName};
     if(o.fin){ it.fin=o.fin; it.label=detail+' ('+(o.finName||o.fin)+')'; }
     if(colName&&(o.cols||[]).some(function(c){ return c.id===col; })){ it.colour=col; it.label=(it.label||detail)+' · '+colName; }
+    else if(col==='-') it.nocol=1;
     // на станке: строка встаёт в группу этой операции (если она в наряде уже есть), время группы — одно, вписывается в наряде
     if(machOn(o)){ var g0=machGroups().filter(function(G){ return G.op===o.op; }); it.timeOp=1; it.machine=1; it.minutes=null; it.paid=true; it.sum=0; it.mkey=g0.length?g0[g0.length-1].key:('o:'+o.op); }
     else if(isTime(o)){ it.timeOp=1; it.minutes=mins; it.paid=true; it.sum=Math.round(mins*hr/60*100)/100; }
@@ -1160,11 +1179,11 @@ function renderCart(){
   c.innerHTML='<div class="card"><div class="row"><b>Операции: '+CART.length+'</b><span class="muted">'+esc(shLbl(SHIFT))+'</span></div>'
     +CART.map(function(x,i){ if(x.machine&&x.timeOp) return ''; if(x.dev) return '<div class="row" style="border-top:1px solid var(--line);padding-top:var(--s-1)"><span>'+esc(x.label)+' · '+devMin(x.minutes)+' → '+x.sum+' р. <span class="muted" style="font:var(--t-tiny)">без надбавок</span></span><button class="sm sec" onclick="rmCart('+i+')">✕</button></div>';
       return '<div class="row" style="border-top:1px solid var(--line);padding-top:var(--s-1)"><span>'+esc(x.label||x.detail)+' · '+esc(x.op)+' · '+x.qty+' шт'+(x.timeOp?(' · ⚙ на станке '+devMin(x.minutes||0)):'')+((x.rws||x.rwp)?(/^склад шлифовки$/i.test(String(x.op).trim())?(' · доработка '+(x.rws||0)):(' · вернул: шлифовка '+(x.rws||0)+', маляру '+(x.rwp||0))):'')+(x.none?(/^склад шлифовки$/i.test(String(x.op).trim())?' · принята':' · оклад'):'')+' → '+(x.paid===false?'<span class="muted">0 р. · оплата за лист — подайте во вкладке «🪚 Раскрой» вместе с листом</span>':(x.sum+' р.'))
-      +' <span class="muted" style="font:var(--t-tiny)">'+esc(x.batchName||'')+'</span></span><button class="sm sec" onclick="rmCart('+i+')">✕</button></div>'; }).join('')
+      +' <span class="muted" style="font:var(--t-tiny)">'+esc(x.batchName||'')+'</span></span><button class="sm sec" onclick="rmCart('+i+')">✕</button></div>'+cartCols(x,i); }).join('')
     // станок: детали группы и одно поле «Время на станке» на все
     +machGroups().map(function(G,k){ var hr=machHr();
       return '<div style="border-top:1px solid var(--line);padding-top:var(--s-1)"><div class="row"><b>⚙ '+esc(G.op)+' — на станке</b><span class="muted" style="font:var(--t-tiny)">'+esc(G.when)+'</span></div>'
-        +G.idx.map(function(i){ var x=CART[i]; return '<div class="row" style="flex-wrap:nowrap;align-items:center"><span style="flex:1;min-width:0">'+esc(x.label||x.detail)+' · '+x.qty+' шт <span class="muted" style="font:var(--t-tiny)">'+esc(x.batchName||'')+'</span></span><button class="sm sec" onclick="rmCart('+i+')" aria-label="убрать деталь из наряда">✕</button></div>'; }).join('')
+        +G.idx.map(function(i){ var x=CART[i]; return '<div class="row" style="flex-wrap:nowrap;align-items:center"><span style="flex:1;min-width:0">'+esc(x.label||x.detail)+' · '+x.qty+' шт <span class="muted" style="font:var(--t-tiny)">'+esc(x.batchName||'')+'</span></span><button class="sm sec" onclick="rmCart('+i+')" aria-label="убрать деталь из наряда">✕</button></div>'+cartCols(x,i); }).join('')
         +'<div class="row" style="flex-wrap:nowrap;align-items:center;gap:var(--s-2)"><label for="mg-'+k+'" style="flex:1;min-width:0;margin:0"><b>Время на станке, мин</b><br><span class="muted" style="font:var(--t-tiny)">одно на все эти детали · 0 — время записал напарник</span></label>'
         +'<input class="kin" id="mg-'+k+'" type="number" inputmode="numeric" min="0" max="1440" step="1" value="'+(G.min===null?'':G.min)+'" oninput="machMin('+k+',this.value)" placeholder="мин" aria-label="время на станке, минут">'
         +'<span id="mgs-'+k+'" style="min-width:64px;text-align:right">'+(G.min===null?'':('→ '+(Math.round(G.min*hr/60*100)/100)+' р.'))+'</span></div></div>'; }).join('')
@@ -1300,6 +1319,10 @@ function sendWork(){
   twSay('Отправляю наряд мастеру…');
   var worker=curWorker();
   if(!worker){ wmsg('<span class="err">Не выбран рабочий</span>'); return; }
+  // цвет не выбран (взято из задания без цвета) — спрашиваем до отправки: после покраски по нему считают, сколько какого цвета готово
+  for(var nc=0;nc<CART.length;nc++) if(needCol(CART[nc])){ twSay('');
+    wmsg('<span class="err">Выберите цвет: «'+esc(CART[nc].detail)+' · '+esc(CART[nc].op)+'»</span>');
+    var nce=document.getElementById('cc-'+nc); if(nce&&nce.scrollIntoView) nce.scrollIntoView({block:'center'}); return; }
   var mgs=machGroups(), mgi;
   for(mgi=0;mgi<mgs.length;mgi++) if(mgs[mgi].min===null){ twSay('');
     wmsg('<span class="err">Впишите время на станке: «'+esc(mgs[mgi].op)+'» — сколько минут ушло на все детали (0 — если время записал напарник)</span>');
