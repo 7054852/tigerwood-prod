@@ -1654,43 +1654,46 @@
     var acc=t.chk>0&&!!(can&&can.approve), any=t.done>0||t.chk>0||t.mins>0, pk=!!(window.pkHtml&&window.TWPICK);
     var lbl=acc?'✓ Принять':(any?'✓ Записать':'✓ Выполнено');
     var hand='<button class="'+(fact?'sec':'gho sm')+'" id="cbHand" title="эти детали сделали не на станке, а руками: оплата станет сдельной, по расценке каждой детали">'+ico('hand')+'Руками</button>';
-    // партия в шапке — если она у блока одна; разные — видны у каждой детали
-    var ord1=t.items.every(function(x){ return x.order===t.items[0].order; })?t.items[0].order:'';
-    var head='<div class="cb-picked cb-ttl"><span class="cb-dot'+colorOf(t.group)+'" title="'+esc(t.group||'')+'"></span><span id="cbHead">'
-      +headT(t.op,'на станке',ord1,esc([nm2(f.p.name),hm(t.start)+'–'+hm(t.start+t.dur)].join(' · '))+(t.unplanned?' · <i class="cb-new">вне плана</i>':''))+'</span>'+(fact?xBtn():'')+'</div>';
+    // шапка: работа и деталь (несколько — «3 детали»); партия — если она у блока одна, разные видны у каждой детали
+    var hd=function(its){ var o=its.every(function(x){ return x.order===its[0].order; })?its[0].order:'';
+      return headT(t.op,its.length>1?detN(its.length):its[0].detail,o,esc(['на станке',narrow()?shortName(f.p.name):nm2(f.p.name),hm(t.start)+'–'+hm(t.start+t.dur)].join(' · '))+(t.unplanned?' · <i class="cb-new">вне плана</i>':'')); };
+    var head='<div class="cb-picked cb-ttl"><span class="cb-dot'+colorOf(t.group)+'" title="'+esc(t.group||'')+'"></span><span id="cbHead">'+hd(t.items)+'</span>'+(fact?xBtn():'')+'</div>';
     var body;
     if(fact) body='<div class="cb-donebox cb-mbox">'
-        +(t.chk>0?'<div class="cb-hint warn wide">рабочий сдал — ждёт приёмки'+(acc?'':' · принимает бригадир')+'</div>':'')
-        +'<div class="cb-bag cb-mi wide" id="cbMI"></div>'
-        +'<label for="cbMin">Время на станке, мин</label><input id="cbMin" inputmode="numeric" autocomplete="off" value="'+(t.mins>0?t.mins:t.dur)+'"><span class="cb-hint" id="cbMinTip"></span>'
-        +'<button class="green" id="cbDoneBtn" data-l="'+lbl+'">'+lbl+'</button>'
         +(t.nack?'<div class="cb-hint bad wide">рабочий не согласен'+(t.nackNote?': «'+esc(t.nackNote)+'»':'')+'. Впишите верные числа и нажмите «Записать»</div>':'')
-        +'</div><div id="cbErr"></div>'
+        +'<div id="cbMI"></div>'
+        +'<label for="cbMin" id="cbMinL"></label><input id="cbMin" inputmode="numeric" autocomplete="off" aria-label="время на станке, мин" value="'+(t.mins>0?t.mins:t.dur)+'"><span class="cb-bagu">мин</span><b class="cb-mp" id="cbMinTip"></b>'
+        +'<button class="green" id="cbDoneBtn" data-l="'+lbl+'">'+lbl+'</button></div><div id="cbErr"></div>'
         +'<div class="cb-acts">'+hand+(t.board?'<button class="sec" onclick="twCrewBoard._undone()" title="убрать последнюю запись, сделанную с доски">'+ico('undo')+'Снять отметку</button>':'')
         +'<button class="sec" id="cbMoreBtn" title="изменить задание: детали, время, кому, примечание">'+ico('set')+'Задание</button></div>';
     else { if(pk) TWPICK.cbw={ val:'cbWho', must:true, rows:function(){ return pickNames(); } };
-      body='<div class="cb-bag cb-mi" id="cbMI"></div>'
-        +'<input id="cbQ2" autocomplete="off" placeholder="＋ деталь: название или заказ"><div class="cb-list" id="cbList2" hidden></div>'
-        +'<div class="cb-fs"><div class="cb-fl"><label for="cbFrom">Начало</label><input type="time" id="cbFrom" step="60" value="'+hm2(t.start)+'"></div>'
-        +'<div class="cb-fl"><label for="cbMin">'+(any?'По плану, мин':'Время на станке, мин')+'</label><input id="cbMin" inputmode="numeric" autocomplete="off" value="'+t.dur+'"><span class="cb-hint" id="cbMinTip"></span></div>'
-        +'<div class="cb-fl who"><label for="cbwq">Кому</label>'+(pk?pkHtml('cbw','🔎 имя или фамилия',f.p.name):'<select id="cbWho">'+people().map(function(p){ return '<option value="'+esc(p.name)+'"'+(p.name===f.p.name?' selected':'')+'>'+esc(nm2(p.name))+'</option>'; }).join('')+'</select>')+'</div>'
-        +'<div class="cb-fl wide"><label for="cbNote">Примечание</label><textarea id="cbNote" rows="1" placeholder="необязательно: что учесть">'+esc(t.title||'')+'</textarea></div></div>'
+      body='<div class="cb-fs cb-mfs"><div id="cbMI"></div>'
+        +'<div class="cb-fl"><label for="cbMin">'+(any?'По плану, мин':'На станке, мин')+' <span id="cbMinTip"></span></label><input id="cbMin" inputmode="numeric" autocomplete="off" value="'+t.dur+'"></div>'
+        +'<div class="cb-fl"><label for="cbFrom">Начало</label><input type="time" id="cbFrom" step="60" value="'+hm2(t.start)+'"></div>'
+        +'<div class="cb-fl cb-mw"><label for="cbwq">Кому</label>'+(pk?pkHtml('cbw','🔎 имя или фамилия',f.p.name):'<select id="cbWho">'+people().map(function(p){ return '<option value="'+esc(p.name)+'"'+(p.name===f.p.name?' selected':'')+'>'+esc(nm2(p.name))+'</option>'; }).join('')+'</select>')+'</div>'
+        +'<div class="cb-fl wide" id="cbMNote"'+(t.title?'':' hidden')+'><label for="cbNote">Примечание</label><textarea id="cbNote" rows="1" placeholder="что учесть">'+esc(t.title||'')+'</textarea></div></div>'
+        +'<div id="cbMAdd" hidden><input id="cbQ2" autocomplete="off" aria-label="добавить деталь" placeholder="деталь: название или заказ"><div class="cb-list" id="cbList2" hidden></div></div>'
         +(any?'<div class="cb-hint ok">записано: '+esc(mList(t,1))+(t.items.length>1?'':' шт')+(t.mins>0?' · на станке '+qtyS(t.mins)+' мин':'')+'</div>':'')
+        +'<div class="cb-mtg"><button type="button" class="gho sm" data-mo="cbMAdd" data-mf="cbQ2" title="добавить в блок ещё одну деталь той же работы">＋ деталь</button>'+(t.title?'':'<button type="button" class="gho sm" data-mo="cbMNote" data-mf="cbNote">＋ примечание</button>')+(canDone?'':hand)+'</div>'
         +'<div id="cbErr"></div><div class="dlg-btns cb-eb">'+(t.unplanned?'':'<button class="gho sm del" onclick="twCrewBoard._del()">Удалить</button>')
         +'<button class="gho sm" onclick="twCrewBoard._copy()" title="скопировать блок, чтобы вставить его в другом месте: у другого человека, на другое время или в другом дне">⧉<span class="cb-bx"> Копировать</span></button>'
         +(t.items.length===1&&people().length>1?'<button class="gho sm" id="cbSplitBtn" title="отдать часть работы другому человеку: выберите, кому и сколько штук">✂<span class="cb-bx"> Разделить</span></button>':'')
-        +(canDone?'':hand)+'<span class="cb-sp"></span><button class="sec" onclick="twCrewBoard._close()">Отмена</button><button id="cbMSave">Сохранить</button></div>'; }
+        +'<span class="cb-sp"></span><button class="sec" onclick="twCrewBoard._close()">Отмена</button><button id="cbMSave">Сохранить</button></div>'; }
     // «сделано» подставляем: по блоку уже есть запись — её (иначе «Записать» молча дописало бы несделанное до плана); записи нет — план
-    openDlg('edit',head+body,{ id:id, fact:fact, chk:t.chk>0, list:[], sel:-1, items:t.items.map(function(x){
+    openDlg('edit',head+body,{ id:id, fact:fact, chk:t.chk>0, any:any, acc:acc, head:hd, list:[], sel:-1, items:t.items.map(function(x){
       return { id:x.id, detail:x.detail, order:x.order, eq:x.eq, rate:x.rate, qty:x.qty, done:x.done, colour:x.colour, v:String(fact&&any?x.done:x.qty).replace('.',',') }; }) });
-    if(fact) S.dlg.bg.firstChild.className+=' simple';
-    var tip=function(){ var v=String($('cbMin').value).trim(); $('cbMinTip').textContent=/^\d{1,4}$/.test(v)&&+v>0?'= '+money(mPay(+v))+' р.':''; };
+    S.dlg.bg.firstChild.className+=' cb-mch'+(fact?' simple':'');
+    var tip=function(){ var v=String($('cbMin').value).trim(), b=$('cbDoneBtn'); $('cbMinTip').textContent=/^\d{1,4}$/.test(v)&&+v>0?money(mPay(+v))+' ₽':'';
+      // всё по нулям при приёмке — это отказ: кнопка так и называется
+      if(fact&&acc&&!S.dlg.sending){ var no=!(+v>0)&&S.dlg.items.every(function(x){ return !(num(x.v)>0); }); b.className=no?'red':'green'; b.textContent=no?'✕ Не принимать':lbl; b.setAttribute('data-l',b.textContent); } };
+    S.dlg.upd=tip;
     $('cbMin').addEventListener('input',tip); tip();
     mRows();
     $('cbHand')&&$('cbHand').addEventListener('click',machHand);
     if(fact){ $('cbDoneBtn').addEventListener('click',function(){ machSend(acc); }); $('cbMoreBtn').addEventListener('click',function(){ openMach(id,1); }); }
     else {
       $('cbMSave').addEventListener('click',machSave); grow($('cbNote'));
+      var mo=S.dlg.bg.querySelectorAll('[data-mo]'); for(var mi=0;mi<mo.length;mi++) mo[mi].addEventListener('click',function(){ if(this.getAttribute('data-mo')==='cbMAdd') S.dlg.bg.firstChild.className+=' lng'; $(this.getAttribute('data-mo')).hidden=false; this.style.display='none'; $(this.getAttribute('data-mf')).focus(); });
       if($('cbSplitBtn')) $('cbSplitBtn').addEventListener('click',function(){ openSplit(id); });
       // «＋ деталь»: детали той же операции из открытых заказов, которых в блоке ещё нет
       var q2=$('cbQ2'), L=$('cbList2'), cand=function(){ var d=S.dlg, words=lc(q2.value).split(/[\s,.]+/).filter(Boolean);
@@ -1710,14 +1713,22 @@
   function mCols(x){ var f=S.dlg&&taskBy(S.dlg.id), r=f&&refOf({ op:f.t.op, order:x.order, detail:x.detail }); return (r&&r.cols)||(x.colour?[x.colour]:[]); }
   function mRows(){
     var d=S.dlg, el=$('cbMI'); if(!d||!el) return; var fact=d.fact;
-    el.innerHTML='<div class="cb-bagh"><b>'+(fact?'Сделано, шт':'Детали блока')+'</b><span>'+(fact?'по каждой детали — сколько сделано всего; не делали — 0':'сколько сделать; время на станке — одно на все')+'</span></div>'
-      +d.items.map(function(x,i){
-        return '<div class="cb-bagr"><span class="cb-bagl"><b>'+esc(x.detail)+'</b>'+(x.colour?(fact&&x.done>0&&S.d.can&&S.d.can.approve?'<button type="button" class="chip cb-recol" data-rc="'+i+'" title="сдано в другом цвете — выбрать верный">'+cdot(x.colour.hex)+esc(colN(x.colour))+' ✎</button>':' · '+colT(x.colour)):'')+'<i>'+esc([x.order,fact?'в плане '+qtyS(x.qty):'',fact&&x.done>0?(d.chk?'сдано ':'записано ')+qtyS(x.done):'',!fact&&x.done>0?'сделано '+qtyS(x.done):''].filter(Boolean).join(' · '))+'</i></span>'
-          +'<input class="cb-bagq" data-b="'+i+'" inputmode="decimal" autocomplete="off" aria-label="'+(fact?'сделано, шт: ':'количество, шт: ')+esc(x.detail)+'" value="'+esc(x.v)+'"><span class="cb-bagu">шт</span>'
-          +(!fact&&d.items.length>1?(x.done>0?'<button class="gho sm" style="visibility:hidden" tabindex="-1" aria-hidden="true">✕</button>':'<button class="gho sm" data-x="'+i+'" aria-label="убрать деталь из блока">✕</button>'):'')+'</div>'+(!fact&&mCols(x).length?'<div class="cb-cols" role="group" aria-label="цвет">'+colBtns(mCols(x),colId(x),i)+'</div>':'')+(fact?'<div class="cb-colpick" data-rp="'+i+'" hidden></div>':''); }).join('');
+    // одна деталь (так почти всегда): она названа в шапке, здесь — только число в одном ряду со временем; несколько — список
+    var one=d.items.length===1, recol=function(x,i){ return fact&&x.done>0&&S.d.can&&S.d.can.approve?'<button type="button" class="chip cb-recol" data-rc="'+i+'" title="сдано в другом цвете — выбрать верный">'+cdot(x.colour.hex)+esc(colN(x.colour))+' ✎</button>':colT(x.colour); },
+      inp=function(x,i){ return '<input class="cb-bagq"'+(one?' id="cbMQ"':'')+' data-b="'+i+'" inputmode="decimal" autocomplete="off" aria-label="'+(fact?'сделано, шт: ':'количество, шт: ')+esc(x.detail)+'" value="'+esc(x.v)+'">'; },
+      cols=function(x,i){ return !fact&&mCols(x).length?'<div class="cb-cols wide" role="group" aria-label="цвет">'+colBtns(mCols(x),colId(x),i)+'</div>':''; },
+      st=d.chk?'Сдано рабочим'+(d.acc?'':', принимает бригадир'):d.any?'Записано':'Сделано всего', x0=d.items[0];
+    $('cbHead').innerHTML=d.head(d.items);
+    if($('cbMinL')) $('cbMinL').textContent=one?'за':'На станке';
+    el.className=one?'cb-m1':'cb-bag cb-mi wide'; el.parentNode.className=el.parentNode.className.replace(/ many\b/,'')+(one?'':' many');
+    el.innerHTML=one?(fact?'<div class="cb-accl wide'+(d.chk?' chk':'')+'">'+st+' · в плане '+qtyS(x0.qty)+(x0.colour?(/^<button/.test(recol(x0,0))?' ':' · ')+recol(x0,0):'')+'</div>'+inp(x0,0)+'<span class="cb-bagu">шт</span><div class="cb-colpick wide" data-rp="0" hidden></div>'
+        :'<div class="cb-fl"><label for="cbMQ">Количество, шт</label>'+inp(x0,0)+'</div>'+cols(x0,0))
+      :(fact?'<div class="cb-accl'+(d.chk?' chk':'')+'">'+st+', шт</div>':'')+d.items.map(function(x,i){
+        return '<div class="cb-bagr"><span class="cb-bagl">'+esc(x.detail)+'<i>'+[esc(x.order),fact?'в плане '+qtyS(x.qty):'',!fact&&x.done>0?'сделано '+qtyS(x.done):'',x.colour?recol(x,i):''].filter(Boolean).join(' · ')+'</i></span>'
+          +inp(x,i)+(fact?'':x.done>0?'<button class="gho sm" style="visibility:hidden" tabindex="-1" aria-hidden="true">✕</button>':'<button class="gho sm" data-x="'+i+'" aria-label="убрать деталь из блока">✕</button>')+'</div>'+cols(x,i)+(fact?'<div class="cb-colpick" data-rp="'+i+'" hidden></div>':''); }).join('');
     var rc=el.querySelectorAll('[data-rc]'); for(i=0;i<rc.length;i++) rc[i].addEventListener('click',function(){ var n=+this.getAttribute('data-rc'), f=taskBy(d.id); if(f) colPick(el.querySelector('[data-rp="'+n+'"]'),f,d.items[n],f.t.op); });
     var qs=el.querySelectorAll('.cb-bagq'), xs=el.querySelectorAll('[data-x]'), i;
-    for(i=0;i<qs.length;i++) qs[i].addEventListener('input',function(){ var x=d.items[+this.getAttribute('data-b')]; if(x) x.v=this.value; });
+    for(i=0;i<qs.length;i++) qs[i].addEventListener('input',function(){ var x=d.items[+this.getAttribute('data-b')]; if(x) x.v=this.value; if(d.upd) d.upd(); });
     var cb=el.querySelectorAll('[data-col]');
     for(i=0;i<cb.length;i++) cb[i].addEventListener('click',function(){ var x=d.items[+this.getAttribute('data-ck')], v=this.getAttribute('data-col'); if(!x) return; dlgErr('');
       x.colour=colId(x)===v?null:mCols(x).filter(function(c){ return c.id===v; })[0]; mRows(); });
