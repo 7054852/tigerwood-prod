@@ -836,7 +836,7 @@
     a.innerHTML=(n?'':viewSeg(det))
       +'<button class="sec sm" onclick="twCrewBoard.addPerson()" title="добавить человека на этот день">'+(n?'＋👤':'＋ Человек')+'</button>'
       +'<button class="sec sm" onclick="twCrewBoard.carry()" title="показать, что не доделали в прошлый раз, и выбрать, что перенести на этот день'+(S.carryN?': '+S.carryN+(S.carryFrom?' — с '+dmy(S.carryFrom):''):'')+'">'+(n?'↪':'↪ Недоделанное')+(S.carryN?'<b class="cb-cn">'+S.carryN+'</b>':'')+'</button>'
-      +'<button class="sec sm" onclick="twCrewBoard.sendAll()" title="разослать задания в Telegram">'+(n?'📨':'📨 Разослать')+'</button>'
+      +'<button class="sec sm" onclick="twCrewBoard.sendAll()" title="задания в Telegram: выбрать, кому отправить">'+(n?'📨':'📨 Разослать')+'</button>'
       +(n?'':'<button class="sec sm" onclick="twCrewBoard.print()" title="печать: подробный вид на один альбомный лист A4">🖨</button>')
       +'<button class="sec sm" onclick="twCrewBoard.undo()"'+(S.undo.length?'':' disabled')+' title="отменить последнее действие (Ctrl+Z)">↶</button>'
       +(n?'':'<button class="sec sm" onclick="twCrewBoard._help()" title="как пользоваться доской">?</button>');
@@ -1079,7 +1079,7 @@
   /* ── окна ── */
   function openDlg(kind,html,st){
     closeDlg();
-    var bg=document.createElement('div'); bg.className='dlg-bg cb-dlg'; bg.innerHTML='<div class="dlg sm'+(kind==='edit'?' cb-ed':kind==='split'?' cb-spl':kind==='person'?' cb-prs':kind==='addp'?' cb-adp':kind==='carry'?' cb-car':'')+'">'+html+'</div>';
+    var bg=document.createElement('div'); bg.className='dlg-bg cb-dlg'; bg.innerHTML='<div class="dlg sm'+(kind==='edit'?' cb-ed':kind==='split'?' cb-spl':kind==='person'?' cb-prs':kind==='addp'?' cb-adp':kind==='carry'?' cb-car':kind==='send'?' cb-snd':'')+'">'+html+'</div>';
     bg.addEventListener('mousedown',function(e){ if(e.target===bg) closeDlg(); });
     document.body.appendChild(bg); S.dlg=st||{}; S.dlg.kind=kind; S.dlg.bg=bg;
   }
@@ -1983,7 +1983,39 @@
     setShift('');
   }
   function sendOne(){ var d=S.dlg; if(!d) return; var n=d.name; closeDlg(); send({ vapi:'plantasks', date:ruD(S.date), worker:n },function(r){ say(r.sent?'Задание отправлено: '+esc(shortName(n)):'Не отправлено: у человека нет задания или не привязан Telegram',!r.sent); load(true); }); }
-  function sendAll(){ send({ vapi:'plantasks', date:ruD(S.date), worker:'' },function(r){ say('Отправлено: '+(r.sent||0)+(r.noTg?' · без Telegram: '+r.noTg:'')+(r.skipped?' · без задания: '+r.skipped:'')); load(true); }); }
+  // «Разослать» (владелец 12.12.2026): раньше нажатие сразу уходило всем, и повторно тем, у кого задание уже есть. Теперь — список: отмечены те,
+  // кто задания ещё не получал или кому план после отправки меняли; остальным — если отметить. Прошедший день сам никого не отмечает
+  function sendAll(){
+    if(!S.d) return;   // доска ещё не загрузилась
+    var past=S.d&&S.date<S.d.today, go=[], no={}, W=function(p){ return p.tasks.filter(function(t){ return !t.unplanned; }).length; };
+    people().forEach(function(p){ var w=p.status==='не вышел'?'не вышел':!W(p)?'нет работ':p.tg===false?'нет Telegram, передайте сами':'';
+      if(w) (no[w]=no[w]||[]).push(shortName(p.name)); else go.push(p); });
+    var old=function(p){ return p.sent&&!p.stale; }, l=go.filter(function(p){ return !old(p); }).concat(go.filter(old));
+    openDlg('send','<div class="cb-dh"><span><b>Разослать задания</b><span class="cb-hint">в Telegram на <b>'+dmy(S.date)+'</b>'+(past?' · день прошёл':'')+'</span></span>'+xBtn()+'</div>'
+      +(l.length?'<div class="cb-sl">'+l.map(function(p){ var n=W(p);
+        return '<label class="cb-si"><input type="checkbox"'+(past||old(p)?'':' checked')+' data-n="'+esc(p.name)+'"><span>'+(shIco(p.shift)?shIco(p.shift)+' ':'')+esc(narrow()?shortName(p.name):nm2(p.name))+'</span><i title="работ на этот день">'+n+'</i>'
+          +(p.sent?'<small class="'+(p.stale?'ch">план меняли':'ok">✓ отправлено')+'</small>':'')+'</label>'; }).join('')+'</div>'
+        :'<div class="cb-hint">Отправлять некому.</div>')
+      +(Object.keys(no).length?'<div class="cb-hint cb-sno">'+Object.keys(no).map(function(w){ return '<div><b>'+esc(w.charAt(0).toUpperCase()+w.slice(1))+':</b> '+esc(no[w].join(', '))+'</div>'; }).join('')+'</div>':'')
+      +'<div id="cbErr"></div>'+(l.length?'<div class="cb-adf"><span class="cb-hint"><button class="gho sm" id="cbSAll"></button></span><button id="cbSGo" onclick="twCrewBoard._sendGo()"></button></div>':''),{});
+    if(!l.length) return;
+    var bx=S.dlg.bg.querySelectorAll('.cb-si input'), upd=function(){ var n=S.dlg.bg.querySelectorAll('.cb-si input:checked').length, b=$('cbSGo');
+      b.textContent=n?'Отправить '+n:'Выберите, кому'; b.disabled=!n; $('cbSAll').textContent=n===bx.length?'снять всех':'отметить всех'; };
+    S.dlg.bg.addEventListener('change',upd);
+    $('cbSAll').addEventListener('click',function(){ var on=S.dlg.bg.querySelectorAll('.cb-si input:checked').length<bx.length; for(var i=0;i<bx.length;i++) bx[i].checked=on; upd(); });
+    upd();
+  }
+  function sendGo(){
+    var bx=S.dlg&&S.dlg.kind==='send'?S.dlg.bg.querySelectorAll('.cb-si input:checked'):[], l=[], i; if(!bx.length||S.dlg.busy) return;
+    for(i=0;i<bx.length;i++) l.push(bx[i].getAttribute('data-n'));
+    S.dlg.busy=true; $('cbSGo').disabled=true; dlgErr('');   // второе нажатие не шлёт людям второе сообщение
+    send({ vapi:'plantasks', date:ruD(S.date), workers:JSON.stringify(l) },function(r){ closeDlg();
+      var k=l.length-(r.sent||0); say('Отправлено: '+(r.sent||0)+(k>0?' · не ушло: '+k+' (нет работ, смены или Telegram)':''),!r.sent); load(true); },
+      function(e){
+        // ответ не дошёл, а задания могли уйти: окно закрываем, чтобы не отправить людям второй раз
+        if(/^Связь/.test(e)){ closeDlg(); say('Связь оборвалась. Откройте «Разослать» ещё раз: у кого задание ушло, там отмечено',1); return; }
+        if(S.dlg&&S.dlg.kind==='send'){ S.dlg.busy=false; $('cbSGo').disabled=false; dlgErr(e); } else say(esc(e),1); });
+  }
   function addPerson(){
     // окно не закрывается после каждого: утром на доску ставят сразу всех
     openDlg('addp','<div class="cb-dh"><span><b>Добавить на '+dmy(S.date)+'</b><span class="cb-hint">в 1-ю смену</span></span>'+xBtn()+'</div>'
@@ -2098,7 +2130,7 @@
     reload:function(){ return load(true); },
     // оболочка просит обновиться при возврате на вкладку: день подтягиваем на месте (прокрутка и «↶» остаются), а не собираем доску заново
     refresh:function(){ if(S.d&&S.el.querySelector('.cb')) poll(); else load(true); },
-    undo:undo, addPerson:addPerson, carry:carry, _carryGo:carryGo, sendAll:sendAll, print:print, _printOn:printOn, _printOff:printOff,
+    undo:undo, addPerson:addPerson, carry:carry, _carryGo:carryGo, sendAll:sendAll, _sendGo:sendGo, print:print, _printOn:printOn, _printOff:printOff,
     _help:function(){ S.help=!S.help; draw(); }, _det:function(){ setView(!isDet()); }, _back:back, _addPicked:addPicked, _save:saveEdit, _edit:openEdit, _done:function(){ doneSend(false); }, _undone:doneUndo, _accept:function(){ doneSend(true); }, _koef:koefSend, _del:delEdit, _copy:function(){ var d=S.dlg; if(!d) return; var id=d.id; closeDlg(); copyBlk(id); }, _clipOff:clipOff, _rebase:rebase, _close:closeDlg, _shift:setShift, _remove:removePerson, _sendOne:sendOne, _new:newTask, _mvOff:mvOff, _zoom:zoom, _view:setView
   };
 })();
