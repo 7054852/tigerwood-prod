@@ -285,6 +285,13 @@
   table.floor.mx td .sub{ display:inline-block; font:var(--t-tiny); line-height:16px; color:var(--muted); white-space:nowrap; margin:0 0 0 4px; vertical-align:top; }   /* в одну строку с главной цифрой, чтобы не наезжать на полоску; margin целиком: у темы .sub имеет отступ снизу 24 px */
   table.floor.mx td .chk{ vertical-align:top; line-height:16px; }
   table.floor.mx td .sub.q{ color:var(--green); font-weight:600; }
+  /* «можно упаковать» (13.12.2026): сетка, а не таблица внутри таблицы — на телефоне вложенная таблица рассыпалась по карточкам */
+  .pkw{ display:flex; flex-wrap:wrap; gap:var(--s-2) var(--s-6); align-items:flex-start; } .pkw>div{ min-width:0; }
+  .pkg{ display:grid; grid-template-columns:auto repeat(3, auto); gap:2px var(--s-4); align-items:baseline; font:var(--t-small); } .pkg>b, .pkk>b{ font:var(--t-body); font-weight:600; }
+  .pkg>.n, .pkk>.n{ text-align:right; font-variant-numeric:tabular-nums; } .pkg>.h, .pkk>.h{ color:var(--muted); font:var(--t-small); } .hold{ color:var(--amber); font-weight:700; }
+  .pkk{ white-space:normal; display:grid; grid-template-columns:minmax(0, 1fr) repeat(7, 90px); align-items:baseline; } .pkk>*{ padding:var(--s-1) var(--s-2); border-bottom:1px solid var(--line); min-width:0; } .pkk>.all{ grid-column:1 / -1; } .pkk>.c{ padding-left:var(--s-5); }
+  @media (max-width:640px){ table.mob td.pkt{ display:block; text-align:left; } table.mob td.pkt::before{ display:block; margin-bottom:var(--s-1); } .pkg{ grid-template-columns:minmax(0, 1fr) repeat(3, auto); gap:var(--s-1) var(--s-2); } .pkg>.h{ font:var(--t-tiny); }
+    table.mob td.pkx{ display:block; padding:0; } .pkk{ grid-template-columns:repeat(3, minmax(0, 1fr)); text-align:left; } .pkk>.d, .pkk>.h:not(.n){ display:none; } .pkk>:not(.n){ grid-column:1 / -1; border-bottom:0; } .pkk>.n{ padding-top:0; } .pkk>.all{ border-bottom:1px solid var(--line); } .pkk>.h{ font:var(--t-tiny); } .pkk>.c{ padding-left:var(--s-2); } }
   table.floor.mx td .sub.pk{ display:block; color:var(--muted); font-weight:600; } table.floor.mx td .sub.pk.ok{ color:var(--green); }   /* можно упаковать (11.12.2026) */
   table.floor.mx td .dm{ display:inline-block; font:var(--t-tiny); line-height:16px; padding:0 5px; margin:0 0 0 4px; border-radius:8px; white-space:nowrap; vertical-align:top; font-weight:600; background:var(--green-bg); color:var(--green); }   /* сдвиг за день (10.12.2026) */
   table.floor.mx td .dm.up{ background:var(--amber-bg); color:var(--amber); }
@@ -928,12 +935,32 @@ function packKey(p){ return p.sku||(p.eq+'|'+p.model); }
 function packWhy(k){ return k.before>0?'осталась «'+esc(k.lastOp)+'», перед ней лежит '+r1(k.before):'готовых нет'; }
 // кружок цвета (10.12.2026): примерный цвет краски приходит с сервера; нет — только название
 function cdot(h){ return /^#[0-9a-fA-F]{6}$/.test(h||'')?'<span style="display:inline-block;width:1.1em;height:1.1em;border-radius:50%;border:1px solid var(--line);vertical-align:-.2em;margin-right:.35em;background:'+h+'"></span>':''; }
-// цвета детали комплекта (10.12.2026): сколько каждого цвета готово из нужного на весь остаток и сколько докрасить
-function packCols(k){ if(!k.colours||!k.colours.length) return '';
-  return k.colours.map(function(c){ return '<span class="sub2">'+cdot(c.hex)+esc(c.name)+': готово '+r1(c.ready)+' из '+r1(c.need)+(c.wait>0?' · покрашено, ждёт приёмки '+r1(c.wait):'')+(c.toPaint>0?' · <b>докрасить '+r1(c.toPaint)+'</b>':'')+'</span>'; }).join('')
-    +(k.noColour>0?'<span class="sub2">цвет не указан: '+r1(k.noColour)+' — пока засчитаны в недостающие цвета</span>':''); }
-function packPaint(p){ return (p.kit||[]).map(function(k){ var t=(k.colours||[]).filter(function(c){ return c.toPaint>0; });
-  return t.length?'<div>'+esc(k.detail)+' <span class="muted">— докрасить: '+t.map(function(c){ return cdot(c.hex)+esc(c.name)+' '+r1(c.toPaint); }).join(', ')+'</span></div>':''; }).join(''); }
+// чего не хватает (13.12.2026, владелец: «по черенкам не видно»): у каждого цвета — на сколько товаров хватит и что сделать: принять покрашенное, докрасить
+// на сколько товаров хватит этого цвета; «цвет не указан» закрывает любой, поэтому не меньше, чем у детали целиком
+function packColKits(k,c){ var n=c.per>0?Math.floor(c.ready/c.per+0.001):0; return k.noColour>0?Math.max(n,k.kits):n; }
+// кружок не отрывается от названия, код краски может уйти на вторую строку
+function packColNm(c){ var i=String(c.name).indexOf(' '), w=i<0?c.name:c.name.slice(0,i); return '<span style="white-space:nowrap">'+cdot(c.hex)+esc(w)+'</span>'+esc(i<0?'':c.name.slice(i)); }
+function packLackCols(k){ return (k.colours||[]).filter(function(c){ return c.need-c.ready>0.05; }).sort(function(a,b){ return packColKits(k,a)-packColKits(k,b); }); }
+function packWaitT(c){ return 'покрашено, ждёт приёмки: '+r1(c.wait)+(c.check>0?' (из них '+r1(c.check)+' — наряд на покраску ещё не проверен)':''); }
+function packLack(p){
+  var tight=function(n){ return p.can>0&&n<=p.can?' hold':''; };
+  var col=(p.kit||[]).filter(function(k){ return !k.pack&&packLackCols(k).length; }).map(function(k){
+    return '<div class="pkg"><b>'+esc(k.detail)+'</b><span class="n h">хватит на</span><span class="n h">принять</span><span class="n h">докрасить</span>'
+      +packLackCols(k).map(function(c){ var n=packColKits(k,c); return '<span>'+packColNm(c)+'</span><span class="n'+tight(n)+'">'+(n||'нет')+'</span><span class="n"'+(c.wait>0?' title="'+esc(packWaitT(c))+'"':'')+'>'+(c.wait>0?r1(c.wait):'—')+'</span><span class="n">'+(c.toPaint>0?r1(c.toPaint):'—')+'</span>'; }).join('')+'</div>'; });
+  var oth=(p.kit||[]).filter(function(k){ return !k.pack&&!(k.colours||[]).length&&k.need-k.lying>0.05; }).map(function(k){
+    return '<div>'+esc(k.detail)+' <span class="muted">— '+(k.kits?'<span class="'+tight(k.kits)+'">хватит на '+k.kits+'</span>, не хватает '+r1(k.need-k.lying)+(k.before>0?' · '+packWhy(k):''):packWhy(k))+'</span></div>'; });
+  if(oth.length) col.push('<div>'+oth.slice(0,4).join('')+(oth.length>4?'<div class="muted">и ещё '+(oth.length-4)+'</div>':'')+'</div>');
+  return col.length?'<div class="pkw">'+col.join('')+'</div>':''; }
+// комплект по деталям: у цветной детали — строка на каждый цвет
+function packKit(p){
+  var num=function(v,cls,t){ return '<span class="n'+(cls||'')+'"'+(t?' title="'+esc(t)+'"':'')+'>'+(v>0.05?r1(v):'—')+'</span>'; };
+  var row=function(nm,x,kits,cls){ return '<span class="'+(cls||'')+'">'+nm+'</span>'+num(x.per,' d')+num(x.need,' d')+num(x.ready)+num(x.need-x.ready)+num(x.wait,' d',x.wait>0?packWaitT(x):'')+num(x.toPaint,' d')+'<span class="n">'+kits+'</span>'; };
+  var big=function(n){ return n?'<b class="'+(p.can<p.left&&n<=p.can?'hold':'')+'">'+n+'</b>':'—'; };
+  return (p.kit||[]).map(function(k){
+    if(!(k.colours||[]).length) return row(esc(k.detail)+(k.pack?' <span class="muted">— собирают при упаковке, в счёт не идёт</span>':k.need-k.lying>0.05&&k.before>0?' <span class="muted">— '+packWhy(k)+'</span>':''),{per:k.per,need:k.need,ready:k.lying},big(k.kits));
+    return '<div class="all"><b>'+esc(k.detail)+'</b>'+(k.noColour>0?' <span class="muted">— цвет не указан: '+r1(k.noColour)+', пока засчитаны в недостающие цвета</span>':'')+'</div>'
+      +k.colours.slice().sort(function(a,b){ return packColKits(k,a)-packColKits(k,b); }).map(function(c){
+        return row(packColNm(c),c,big(packColKits(k,c)),'c'); }).join(''); }).join(''); }
 function packToggle(i){ var p=PACKROWS[i]; if(!p) return; var k=packKey(p); PACKOPEN[k]=!PACKOPEN[k]; renderPack(); }
 function renderPack(){
   if(VIEW!=='pack'||!PACK) return; var r=PACK;
@@ -942,12 +969,9 @@ function renderPack(){
     var open=!!PACKOPEN[packKey(p)], many=(p.orders||[]).length>1;
     var ords=(p.orders||[]).map(function(o){ return esc(o.num)+(many?' — '+o.can:'')+(o.paused?' (на паузе)':''); }).join(' · ');
     var can=p.noKit?'<span class="pill warn" title="в составе товара нет деталей, входящих в сборку или упаковку — комплект не проверить">нет состава</span>':p.can>0?'<b>'+p.can+'</b>':'—';
-    var miss=(p.kit||[]).filter(function(k){ return !k.pack&&!k.kits; });
     var hold=p.noKit?'':p.can>=p.left?'<span class="muted">хватает на весь остаток</span>'
-      :p.alone>p.can?'<span class="muted">готовые детали по очереди достаются товарам выше</span>'
-      :miss.length?miss.slice(0,4).map(function(k){ return '<div>'+esc(k.detail)+' <span class="muted">— '+packWhy(k)+'</span></div>'; }).join('')+(miss.length>4?'<div class="muted">и ещё '+(miss.length-4)+'</div>':'')
-      :p.hold?esc(p.hold.detail)+'<span class="sub2">лежит '+r1(p.hold.lying)+', на штуку '+r1(p.hold.per)+'</span>':'';
-    if(!p.noKit&&p.can<p.left) hold+=packPaint(p);
+      :open&&p.hold?'<span class="muted">держит</span> '+esc(p.hold.detail)
+      :(p.alone>p.can?'<div class="muted">готовые детали по очереди достаются товарам выше</div>':'')+packLack(p);
     var kitc=p.noKit?'':'<span title="по скольким деталям комплекта есть готовые (коробка и фурнитура не в счёт — их собирают при упаковке)">'+p.ready+' из '+p.parts+'</span>';
     var h='<tr class="go" tabindex="0" onclick="packToggle('+i+')" onkeydown="if(event.key===\'Enter\')packToggle('+i+')">'
       +'<td><div style="text-align:left">'+(open?'▾ ':'▸ ')+'<b>'+esc(p.model)+'</b><span class="sub2">'+esc(p.sku||'')+(ords?' · '+ords:'')+'</span></div></td>'
@@ -956,10 +980,9 @@ function renderPack(){
       +'<td class="num" data-l="Только его">'+(p.noKit||p.alone==null?'':p.alone>0?'<b>'+p.alone+'</b>':'—')+'</td>'
       +'<td class="num" data-l="К концу дня">'+(p.noKit||p.eve==null?'':p.eve>0?'<b>'+p.eve+'</b>':'—')+'</td>'
       +'<td class="num" data-l="Готово деталей">'+kitc+'</td>'
-      +'<td data-l="Чего не хватает"><div style="white-space:normal;min-width:0">'+hold+'</div></td></tr>';
-    if(open) h+='<tr><td colspan="7"><table class="tbl sm"><thead><tr><th>Деталь комплекта</th><th class="num">На штуку</th><th class="num" title="готовые детали, которые по очереди заказов достаются этому товару">Лежит готовых</th><th class="num">Хватает на, шт</th></tr></thead><tbody>'
-      +((p.kit||[]).map(function(k){ return '<tr><td><div style="text-align:left">'+esc(k.detail)+(k.pack?' <span class="muted">— собирают при упаковке, в счёт не идёт</span>':!k.kits?' <span class="muted">— '+packWhy(k)+'</span>':'')+packCols(k)+'</div></td><td class="num" data-l="На штуку">'+r1(k.per)+'</td><td class="num" data-l="Лежит готовых">'+(k.lying?r1(k.lying):'—')+'</td><td class="num" data-l="Хватает на, шт">'+(k.kits?'<b>'+k.kits+'</b>':'—')+'</td></tr>'; }).join('')||'<tr><td colspan="4" class="muted">в составе нет деталей</td></tr>')
-      +'</tbody></table></td></tr>';
+      +'<td class="pkt" data-l="Чего не хватает"><div style="white-space:normal;min-width:0">'+hold+'</div></td></tr>';
+    if(open) h+='<tr><td colspan="7" class="pkx"><div class="pkk"><span class="h">Деталь комплекта</span><span class="n h d">На штуку</span><span class="n h d" title="на всё, что осталось упаковать">Нужно</span><span class="n h" title="готовые детали, которые по очереди заказов достаются этому товару">Готово</span><span class="n h">Не хватает</span><span class="n h d" title="уже покрашено, ждёт приёмки">Принять</span><span class="n h d">Докрасить</span><span class="n h" title="на сколько товаров хватит готовых">Хватит на</span>'
+      +(packKit(p)||'<span class="all muted">в составе нет деталей</span>')+'</div></td></tr>';
     return h; }).join('');
   var q=(r.queue||[]).map(function(o){ return esc(o.num)+(o.paused?' (на паузе)':''); }).join(' → ');
   var t=r.total||{};
