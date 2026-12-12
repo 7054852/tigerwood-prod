@@ -1490,7 +1490,7 @@
           +'<input id="cbDone" inputmode="decimal" autocomplete="off" value="'+(tot?String(tot).replace('.',','):'')+'"><button class="sec" data-st="1" aria-label="больше">＋</button></span>'
           +xF
           +'<button class="green" id="cbDoneBtn" data-l="'+doneLbl+'" onclick="twCrewBoard._done()">'+doneLbl+'</button>'+xT
-          +(t.done>0?'<div class="cb-hint ok wide">записано '+qtyS(t.done)+' из '+qtyS(t.qty)+' шт'+(t.rate?' · '+money(t.done*t.rate*(t.koef!=null?t.koef:1))+' ₽'+(t.koef!=null&&t.koef!==1?' (коэф. '+numS(t.koef)+')':''):'')+(t.wait==='ОТК'?' · ждёт: ОТК':'')+' '+undoB
+          +(t.done>0?'<div class="cb-hint ok wide">записано '+qtyS(t.done)+' из '+qtyS(t.qty)+' шт'+(t.sheetsIn?' · листов '+qtyS(t.sheetsIn.n):'')+(t.rate?' · '+money(t.done*t.rate*(t.koef!=null?t.koef:1))+' ₽'+(t.koef!=null&&t.koef!==1?' (коэф. '+numS(t.koef)+')':''):'')+(t.wait==='ОТК'?' · ждёт: ОТК':'')+' '+undoB
             // телефон: коэффициент нужен редко — раскрывается по нажатию, окно короче (владелец 01.12.2026)
             +(S.d.can&&S.d.can.approve?'<button class="gho sm cb-tg" data-open="cbKoefBox">коэф. '+numS(t.koef!=null?t.koef:1)+'</button>':'')+'</div>':'')
           // коэффициент к оплате на сделанное (владелец 30.11.2026): ставится на строки наряда блока — сумма наряда и зарплата пересчитываются
@@ -1560,7 +1560,9 @@
         b.className=no?'red':'green'; b.setAttribute('data-l',lbl); if(!S.dlg.sending) b.textContent=lbl;
         $('cbAccTip').innerHTML=(v>0&&v!==t.done?'<b>Сдано '+qtyS(t.done)+' → станет '+qtyS(v)+'</b>'
           :t.done>t.chk?'Сдано <b>'+qtyS(t.chk)+'</b> · раньше принято '+qtyS(r2(t.done-t.chk)):'Сдано рабочим')+(t.unplanned?'':' · в плане '+qtyS(t.qty));
-        $('cbAccRub').textContent=v>0&&paid?money(v*t.rate*kk)+' ₽':''; };
+        // деталь «за лист»: вместо суммы — сколько листов сдано, платится за них (владелец 12.12.2026)
+        var rb=v>0&&paid?money(v*t.rate*kk)+' ₽':'', si=t.sheetsIn; $('cbAccRub').textContent=rb||(si?'листов '+qtyS(si.n):'');
+        if(rb&&si) $('cbAccTip').innerHTML+=' · листов '+qtyS(si.n); };
       $('cbDone').addEventListener('input',S.dlg.accUpd); S.dlg.accUpd(); }
     var qi=$('cbQty');
     if($('cbPMat')) planSheetsWire(t,qi);
@@ -1783,7 +1785,8 @@
       var m=sel.value, n=num($('cbSh').value), r=0, i, sh=S.cutSheets||[], tx='';
       for(i=0;i<sh.length;i++) if(sh[i].name===m) r=sh[i].rate;
       var add=cutAdds(t); $('cbCutBox').hidden=!add; $('cbShW').hidden=!add||!m||m==='-';
-      if(!add) tx='';
+      var si=t.sheetsIn, mr=si?si.more:0;
+      if(!add) tx=si?[si.mat,mr?'с этих листов ещё '+mr+' '+(mr%10===1&&mr%100!==11?'деталь':mr%10>1&&mr%10<5&&(mr%100<10||mr%100>20)?'детали':'деталей'):''].filter(Boolean).join(' · '):'';
       else if(m==='-') tx='без оплаты: листы оплачены в другом блоке';
       else if(!m) tx='';
       else if(t.pay==='за деталь') tx='деталь — за штуку, лист только для учёта';
