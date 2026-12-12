@@ -356,6 +356,10 @@
   function colT(c){ return c?'<span class="cb-col" title="'+esc(c.name)+'">'+cdot(c.hex)+esc(colN(c))+'</span>':''; }
   // цвет в строке блока; сдано, а цвет не назвали — «цвет?» (владелец 12.12.2026: «покрашено, но не вижу, в какой цвет»)
   function colS(t){ return t.colour?' · '+colT(t.colour):(t.cols&&t.done>0?' · <b class="cb-left" title="цвет не указан — откройте блок и выберите">цвет?</b>':''); }
+  // цвет в окне наряда — полосой самой краски во всю ширину (владелец 12.12.2026: «при приёмке цвет не заметен, глазом ищу и не вижу»)
+  function colBar(c){ if(!c) return ''; var h=/^#[0-9a-fA-F]{6}$/.test(c.hex||'')?c.hex:'', n=h?parseInt(h.slice(1),16):0;
+    var lt=h&&((n>>16)*.299+((n>>8)&255)*.587+(n&255)*.114)>140;
+    return '<div class="cb-colbar'+(h?(lt?' lt':' dk'):'')+'"'+(h?' style="background:'+h+'"':'')+'>'+esc(c.name)+'</div>'; }
   function colId(t){ return t&&t.colour?t.colour.id:''; }
   // кнопки цветов; повторное нажатие снимает выбор (цвет решат позже); k — какой строке окна принадлежат
   function colBtns(cols,sel,k){ return cols.map(function(c){ return '<button type="button" class="chip'+(c.id===sel?' on':'')+'" data-col="'+esc(c.id)+'" data-ck="'+(k||0)+'" aria-pressed="'+(c.id===sel)+'">'+cdot(c.hex)+esc(c.name)+'</button>'; }).join(''); }
@@ -1436,9 +1440,9 @@
     }
     // окно (владелец 29.11.2026: «всё растянуто»): шапка работы → «сделано» одной строкой → поля в две колонки, подпись над полем → кнопки в один ряд
     var head=free?'':('<div class="cb-picked">'+(t.unplanned?'<span class="cb-xpi">вне плана</span>':'')+'<span class="cb-dot'+colorOf(t.group)+'" id="cbHeadDot"></span><span id="cbHead"><b>'+esc(t.op)+'</b>'+(t.model?' · '+esc(t.model):(t.detail?' · '+esc(t.detail):''))
-        +(t.colour?' · '+colT(t.colour):'')+'<i>'+esc([nm2(f.p.name),t.order,t.group,t.rate?String(t.rate).replace('.',',')+' ₽/шт':''].filter(Boolean).join(' · '))+'</i></span>'
+        +'<i>'+esc([nm2(f.p.name),t.order,t.group,t.rate?String(t.rate).replace('.',',')+' ₽/шт':''].filter(Boolean).join(' · '))+'</i></span>'
         +'<span class="cb-sp"></span><button class="gho sm" id="cbSwapBtn" title="назначили не ту деталь или операцию — выбрать другую, не удаляя блок: время, человек и количество останутся">✎ заменить</button></div>'
-        +'<div id="cbSwap" hidden><input id="cbQ2" autocomplete="off" placeholder="деталь, операция, заказ"><div class="cb-list" id="cbList2"></div></div>');
+        +'<div id="cbSwap" hidden><input id="cbQ2" autocomplete="off" placeholder="деталь, операция, заказ"><div class="cb-list" id="cbList2"></div></div>'+colBar(t.colour));
     var fTime='<div class="cb-fl"><label for="cbFrom">Время</label><span class="cb-tm"><input type="time" id="cbFrom" step="900" value="'+hm2(t.start)+'"><span>—</span><input type="time" id="cbTo" step="900" value="'+hm2(t.start+t.dur)+'"></span></div>';
     var fWho='<div class="cb-fl who"><label for="cbwq">Кому</label>'+(pk?pkHtml('cbw','🔎 имя или фамилия',f.p.name):'<select id="cbWho">'+opts+'</select>')+'<span class="cb-hint" id="cbWhoTip"></span></div>';
     // параллельная работа (владелец 29.11.2026): станок режет сам — блок встаёт полосой над остальными, их не сдвигает и часы человека не занимает
