@@ -1079,7 +1079,7 @@
   /* ── окна ── */
   function openDlg(kind,html,st){
     closeDlg();
-    var bg=document.createElement('div'); bg.className='dlg-bg cb-dlg'; bg.innerHTML='<div class="dlg sm'+(kind==='edit'?' cb-ed':kind==='split'?' cb-spl':kind==='person'?' cb-prs':kind==='addp'?' cb-adp':'')+'">'+html+'</div>';
+    var bg=document.createElement('div'); bg.className='dlg-bg cb-dlg'; bg.innerHTML='<div class="dlg sm'+(kind==='edit'?' cb-ed':kind==='split'?' cb-spl':kind==='person'?' cb-prs':kind==='addp'?' cb-adp':kind==='carry'?' cb-car':'')+'">'+html+'</div>';
     bg.addEventListener('mousedown',function(e){ if(e.target===bg) closeDlg(); });
     document.body.appendChild(bg); S.dlg=st||{}; S.dlg.kind=kind; S.dlg.bg=bg;
   }
@@ -2026,18 +2026,22 @@
     var by={}, names=[];
     r.items.forEach(function(it){ if(!by[it.name]){ by[it.name]=[]; names.push(it.name); } by[it.name].push(it); });
     var h=names.map(function(n){
-      return '<div class="cb-cp" data-n="'+esc(n)+'" title="нажмите — отметить или снять все работы человека"><b>'+esc(shortName(n))+'</b><i>'+by[n].length+'</i></div>'
-        +by[n].map(function(it){ var part=!!it.op&&it.qty<it.of;
-          return '<label class="cb-ci"><input type="checkbox" checked data-id="'+esc(it.id)+'" data-n="'+esc(n)+'" data-p="'+(part?1:0)+'"><span><b>'+esc(it.op||it.title)+'</b>'+(it.op&&it.detail?' · '+esc(it.detail):'')+(it.colour?' · '+colT(it.colour):'')
-            +'<small>'+(it.op?(part?'ост. '+qtyS(it.qty)+' из '+qtyS(it.of):qtyS(it.qty)+' шт · не начато'):'работа текстом')+(it.order?' · '+esc(it.order):'')+(it.from!==r.from?' · с '+dmy(it.from):'')+'</small></span></label>'; }).join('');
+      return '<div class="cb-cp" data-n="'+esc(n)+'" title="нажмите — отметить или снять все работы человека"><input type="checkbox" data-g="'+esc(n)+'" aria-label="все работы: '+esc(shortName(n))+'"><b>'+esc(nm2(n))+'</b><i></i></div>'
+        // как в окне человека: название и число — в одну строку, под ними партия, цвет и сколько было (12.12.2026)
+        +by[n].map(function(it){ var part=!!it.op&&it.qty<it.of, sm=[it.order?'<span class="cb-o">'+esc(it.order)+'</span>':'',it.colour?colT(it.colour):'',it.op&&!part?'не начато':'',it.from!==r.from?'с '+dmy(it.from):''].filter(Boolean).join(' · ');
+          return '<label class="cb-ci"><input type="checkbox" checked data-id="'+esc(it.id)+'" data-n="'+esc(n)+'" data-p="'+(part?1:0)+'"><span class="cb-ptn"><b>'+esc(it.op||it.title)+'</b>'+(it.op&&it.detail?' · '+esc(it.detail):'')+'</span>'
+            +(it.op?'<span class="cb-ptr">'+(part?'<b>'+qtyS(it.qty)+'</b> из '+qtyS(it.of):'<b>'+qtyS(it.qty)+'</b> шт')+'</span>':'')+(sm?'<small>'+sm+'</small>':'')+'</label>'; }).join('');
     }).join('');
-    openDlg('carry','<div class="cb-dh"><b>Недоделанное — на '+dmy(S.date)+'</b> · с '+dmy(r.from)+'</div>'
+    openDlg('carry','<div class="cb-dh"><span><b>Недоделанное</b><span class="cb-hint">с '+dmy(r.from)+' на <b>'+dmy(S.date)+'</b></span></span>'+xBtn()+'</div>'
       +'<div class="cb-cf"><button class="sec sm" data-set="all">Все</button><button class="sec sm" data-set="part">Только начатые</button><button class="sec sm" data-set="none">Ничего</button></div>'
-      +'<div class="cb-cl">'+h+'</div>'
-      +(r.noShift?'<div class="cb-hint">Ещё '+r.noShift+' в списке нет: человек в этот день не в смене.</div>':'')
-      +'<div class="dlg-btns"><button class="sec" onclick="twCrewBoard._close()">Отмена</button><button id="cbCGo" onclick="twCrewBoard._carryGo()"></button></div><div id="cbErr"></div>',{});
+      +'<div class="cb-cl">'+h+'</div><div id="cbErr"></div>'
+      +'<div class="cb-adf"><span class="cb-hint">'+(r.noShift?'ещё '+r.noShift+' — у тех, кто в этот день не в смене':'')+'</span><button id="cbCGo" onclick="twCrewBoard._carryGo()"></button></div>',{});
     var bg=S.dlg.bg;
-    var upd=function(){ var n=bg.querySelectorAll('.cb-ci input:checked').length, b=$('cbCGo'); b.textContent=n?'Перенести '+n:'Выберите работы'; b.disabled=!n; };
+    // у человека — своя галочка: все работы, часть или ни одной; рядом «2 из 5»
+    var upd=function(){ var n=bg.querySelectorAll('.cb-ci input:checked').length, b=$('cbCGo'), g=bg.querySelectorAll('.cb-cp input'), bx=bg.querySelectorAll('.cb-ci input'), i, j, k;
+      b.textContent=n?'Перенести '+n:'Выберите работы'; b.disabled=!n;
+      for(i=0;i<g.length;i++){ for(j=0,k=0;j<bx.length;j++) if(bx[j].checked&&bx[j].getAttribute('data-n')===g[i].getAttribute('data-g')) k++;
+        n=by[g[i].getAttribute('data-g')].length; g[i].checked=k===n; g[i].indeterminate=k>0&&k<n; g[i].parentNode.lastChild.textContent=k&&k<n?k+' из '+n:n; } };
     bg.addEventListener('change',upd);
     bg.addEventListener('click',function(e){
       var set=e.target.getAttribute&&e.target.getAttribute('data-set'), p=closest(e.target,'cb-cp'), bx=bg.querySelectorAll('.cb-ci input'), i, n, mine=[], on=false;
