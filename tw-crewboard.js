@@ -1079,7 +1079,7 @@
   /* ── окна ── */
   function openDlg(kind,html,st){
     closeDlg();
-    var bg=document.createElement('div'); bg.className='dlg-bg cb-dlg'; bg.innerHTML='<div class="dlg sm'+(kind==='edit'?' cb-ed':'')+'">'+html+'</div>';
+    var bg=document.createElement('div'); bg.className='dlg-bg cb-dlg'; bg.innerHTML='<div class="dlg sm'+(kind==='edit'?' cb-ed':kind==='split'?' cb-spl':'')+'">'+html+'</div>';
     bg.addEventListener('mousedown',function(e){ if(e.target===bg) closeDlg(); });
     document.body.appendChild(bg); S.dlg=st||{}; S.dlg.kind=kind; S.dlg.bg=bg;
   }
@@ -1898,11 +1898,15 @@
     var f=taskBy(id); if(!f) return; var t=f.t, pk=!!(window.pkHtml&&window.TWPICK);
     var def=t.done>0&&t.done<t.qty?r2(t.qty-t.done):(Math.round(t.qty)===t.qty?Math.floor(t.qty/2):r2(t.qty/2));
     if(pk) TWPICK.cbs={ val:'cbSplitTo', must:true, rows:function(){ return pickNames(f.p.name); }, done:splitTip };
-    openDlg('split','<div class="cb-picked"><span class="cb-dot'+colorOf(t.group)+'"></span><span><b>✂ Разделить: '+esc(t.op?t.op+((t.model||t.detail)?' · '+(t.model||t.detail):''):t.title)+'</b><i>сейчас: '+esc(shortName(f.p.name))+(t.op?' · '+qtyS(t.qty)+' шт'+(t.colour?' · '+colT(t.colour):'')+(t.done>0?', сдано '+qtyS(t.done):''):'')+'</i></span></div>'
-      +'<div class="cb-fs"><div class="cb-fl who"><label for="cbsq">Кому отдать часть</label>'+(pk?pkHtml('cbs','🔎 имя или фамилия',''):'<select id="cbSplitTo"><option value="">— выберите —</option>'+pickNames(f.p.name).map(function(x){ return '<option>'+esc(x.name)+'</option>'; }).join('')+'</select>')+'</div>'
-      +(t.op?'<div class="cb-fl"><label for="cbSplitQ">Сколько штук отдать</label><input id="cbSplitQ" inputmode="decimal" autocomplete="off" value="'+String(def).replace('.',',')+'"></div>':'')+'</div>'
+    // та же шапка, что у карточки работы: что делим и какая партия; поля — в один ряд, под ними сразу видно, у кого сколько станет (12.12.2026)
+    openDlg('split','<div class="cb-picked cb-ttl"><span class="cb-dot'+colorOf(t.group)+'" title="'+esc(t.group||'')+'"></span><span id="cbHead">'
+        +headT(t.op||t.title,t.op?dName(t):'',t.order||(isM(t)?t.items[0].order:''),'<span>у '+esc(shortName(f.p.name))+(t.op?' '+qtyS(t.qty)+' шт'+(t.done>0?', сдано '+qtyS(t.done):''):'')+'</span>'+(t.colour?colT(t.colour):''))+'</span>'+xBtn()+'</div>'
+      +'<div class="cb-sprow"><div class="cb-fl who"><label for="cbsq">Кому</label>'+(pk?pkHtml('cbs','имя или фамилия',''):'<select id="cbSplitTo"><option value="">— выберите —</option>'+pickNames(f.p.name).map(function(x){ return '<option>'+esc(x.name)+'</option>'; }).join('')+'</select>')+'</div>'
+      +(t.op?'<div class="cb-fl"><label for="cbSplitQ">Отдать, шт</label><span class="cb-step"><button class="sec" data-st="-1" aria-label="меньше">−</button><input id="cbSplitQ" inputmode="decimal" autocomplete="off" value="'+String(def).replace('.',',')+'"><button class="sec" data-st="1" aria-label="больше">＋</button></span></div>':'')+'</div>'
       +'<div class="cb-hint" id="cbSplitTip"></div><div id="cbErr"></div>'
-      +'<div class="dlg-btns"><button class="sec" id="cbSplitBack">← Назад</button><button id="cbSplitGo">✂ Разделить</button></div>',{ id:id });
+      +'<div class="dlg-btns"><button class="sec" id="cbSplitBack">← Назад</button><button id="cbSplitGo">'+ico('split')+'Разделить</button></div>',{ id:id });
+    var st=S.dlg.bg.querySelectorAll('.cb-step button'); for(var i=0;i<st.length;i++) st[i].addEventListener('click',function(){ var e=$('cbSplitQ'), v=num(e.value);
+      e.value=String(Math.max(0,r2((v>0?v:0)+(+this.getAttribute('data-st'))))).replace('.',','); dlgErr(''); splitTip(); });
     $('cbSplitBack').addEventListener('click',function(){ openEdit(id); });
     $('cbSplitGo').addEventListener('click',doSplit);
     if($('cbSplitQ')) $('cbSplitQ').addEventListener('input',splitTip);
@@ -1913,7 +1917,8 @@
     var d=S.dlg, f=d&&taskBy(d.id), e=$('cbSplitTip'); if(!f||!e) return; var t=f.t, to=$('cbSplitTo').value;
     if(!t.op){ e.className='cb-hint'; e.textContent='каждому '+durS(shareOf(t,2).dur)+' — время делится поровну'; return; }
     var g=num($('cbSplitQ').value), ok=g>0&&g<t.qty; e.className='cb-hint'+(ok?'':' bad');
-    e.textContent=!ok?'отдать можно от 1 до '+qtyS(t.qty-1)+' шт':(to?shortName(to):'другому')+': '+qtyS(g)+' шт · '+shortName(f.p.name)+': '+qtyS(r2(t.qty-g))+' шт';
+    if(!ok) e.textContent='отдать можно от 1 до '+qtyS(t.qty-1)+' шт';
+    else e.innerHTML=esc(to?shortName(to):'другому')+' <b>'+qtyS(g)+'</b> · '+esc(shortName(f.p.name))+' <b>'+qtyS(r2(t.qty-g))+'</b>';
   }
   function doSplit(){
     var d=S.dlg, f=d&&taskBy(d.id); if(!f) return closeDlg(); var t=f.t, to=$('cbSplitTo').value, q={ vapi:'crewsplit', date:S.date, id:t.id, to:JSON.stringify([to]) };
