@@ -1314,8 +1314,10 @@ function sendWork(){
   if(SENDING) return;                    // уже отправляем — повторное нажатие игнорируем
   // повтор после вопроса «мастер уже записал»: подтверждения уже даны
   var again=BOARDOK; BOARDOK=false;
+  // повтор после вопроса про вкладыши
+  var insOk=INSETOK; INSETOK=false;
   // повтор после ввода времени прихода: «вне заказа» и «за лист» уже подтвердили, второй раз не спрашиваем
-  var asked=again||TIMEOK; TIMEOK=false;
+  var asked=again||insOk||TIMEOK; TIMEOK=false;
   twSay('Отправляю наряд мастеру…');
   var worker=curWorker();
   if(!worker){ wmsg('<span class="err">Не выбран рабочий</span>'); return; }
@@ -1369,9 +1371,11 @@ function sendWork(){
          items:JSON.stringify(items), sheets:JSON.stringify(sheets), saw:JSON.stringify(saw)};
   if(ADDTO) p.addto=ADDTO;
   if(again) p.boardok='1';
+  p.insetask='1'; if(insOk) p.insetok='1';
   apiPost(p).then(function(r){
     sendLock(false);
     if(r&&r.needBoard&&(r.board||[]).length){ wmsg(''); askBoard(r.board); return; }
+    if(r&&r.needInset&&(r.inset||[]).length){ wmsg(''); askInset(r.inset, again); return; }
     if(r&&r.dup){ wmsg('<span class="ok">✅ Этот наряд уже отправлен — повтор пропущен</span>');
       CART=[]; ADDTO=''; clearDraft(); cutReset();
       renderAddBanner(); renderCart(); try{ loadPending(); }catch(e){} return; }
@@ -1425,6 +1429,38 @@ function askBoard(hits){
     var cp=cutPayload();
     if(!CART.length && !(cp.sheets||[]).length && !(cp.saw||[]).length){ wmsg('<span class="ok">✅ Всё это уже записал мастер — отправлять нечего</span>'); return; }
     BOARDOK=true; sendWork();
+  };
+}
+// Сдают упаковку, а вкладыши под неё не сданы (владелец 13.12.2026): вкладыш — своя оплачиваемая работа, и пока она не сдана, барашки из него
+// числятся на участке. Спрашиваем до записи: собрал сам — вкладыши встают в этот же наряд; собирал другой — он сдаст их своим нарядом.
+var INSETOK=false;
+function askInset(hits, again){
+  var old=document.getElementById('askbox'); if(old) old.parentNode.removeChild(old);
+  var n2=function(v){ return Math.round(v*100)/100; }, pick=hits.map(function(){ return -1; });
+  var d=document.createElement('div'); d.id='askbox';
+  d.innerHTML='<div class="ab card"><div class="abt">Вкладыши не сданы</div>'
+    +hits.map(function(h,n){
+      return '<div class="bdl"><div><b>'+esc(h.model)+'</b> · упаковка '+n2(h.qty)+' шт</div>'
+        +'<div class="muted">не хватает собранных вкладышей: '+n2(h.miss)+' шт</div>'
+        +'<button class="sec bdo" id="ins-'+n+'-1">Собирали вы — добавить '+n2(h.miss)+' шт'+(h.rate>0?', +'+String(n2(h.miss*h.rate)).replace('.',',')+' р.':'')+'</button>'
+        +'<button class="sec bdo" id="ins-'+n+'-0">Собирал другой — сдаст сам</button></div>';
+    }).join('')
+    +'<div class="msg err" id="bdmsg"></div><div class="row" style="margin-top:var(--s-3)"><button id="askok">Отправить наряд</button><button class="sec" id="askno">Отмена</button></div></div>';
+  document.body.appendChild(d);
+  function close(){ if(d.parentNode) d.parentNode.removeChild(d); }
+  hits.forEach(function(h,n){ [0,1].forEach(function(v){
+    document.getElementById('ins-'+n+'-'+v).onclick=function(){ pick[n]=v; document.getElementById('bdmsg').textContent='';
+      document.getElementById('ins-'+n+'-0').className='sec bdo'+(v===0?' on':''); document.getElementById('ins-'+n+'-1').className='sec bdo'+(v===1?' on':''); };
+  }); });
+  document.getElementById('askno').onclick=function(){ close(); wmsg('Наряд не отправлен — строки остались в списке'); };
+  document.getElementById('askok').onclick=function(){
+    if(pick.indexOf(-1)>=0){ document.getElementById('bdmsg').textContent='Выберите, кто собирал вкладыши'; return; }
+    close();
+    hits.forEach(function(h,n){ if(pick[n]!==1) return;
+      var bn=''; CART.forEach(function(x){ if(x.batch===h.batch&&x.batchName) bn=x.batchName; });
+      CART.push({equip:h.eq,detail:h.box,op:h.boxOp,qty:h.miss,rate:h.rate||0,paid:true,sum:n2(h.miss*(h.rate||0)),batch:h.batch,batchName:bn}); });
+    renderCart(); saveDraft();
+    BOARDOK=!!again; INSETOK=true; sendWork();
   };
 }
 // ⚠ системный диалог ввода в Telegram WebView на телефоне работает ненадёжно (у директора «замирал»
@@ -1712,6 +1748,7 @@ function renderPending0(r){
         }
         // подрядчик привёз эту операцию «предварительно» (заказ не двигал) — рабочий доделывает, диспетчер ставит ×0,75/×0,5 (владелец 02.10.2026)
         if(master&&l.afterSub>0) note.push('<span class="pill warn" title="по этой детали и операции подрядчик привёз '+l.afterSub+' шт предварительно: заказ не двигал, рабочий доделывает — снижайте только выплату">после подрядчика · предв. '+l.afterSub+' шт — поставьте коэффициент</span>');
+        if(master&&l.noInset>0) note.push('<span class="pill warn" title="товар упакован, а «Сборку вкладыша» никто не сдал: она оплачивается отдельно, и детали вкладыша числятся на участке">⚠ вкладыши не сданы: '+l.noInset+' шт</span>');
         if(noSheet) note.push('<span class="warn">⚠ '+payNote(l)+(master?' — добавьте лист в наряд или нажмите 💸 «платить за деталь»':'')+'</span>');
         if(master && l.targets && l.targets.length>1){   // деталь есть в нескольких изделиях/цветах — мастер может закрепить вручную
           var cur=l.curTarget||'';
