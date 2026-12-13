@@ -6,7 +6,7 @@
 <script src="tw-theme.js"></script>
 <script src="tw-config.js"></script>
 <script src="tw-shape.js?v=5"></script>
-<script src="tw-detcard.js?v=14"></script>
+<script src="tw-detcard.js?v=15"></script>
 <title>Тигервуд — Товары</title>
 <style>
   .card{ margin-bottom:var(--s-4); } .card + .card{ margin-top:0; }
@@ -1345,6 +1345,9 @@ function pkCardHtml(b,kind){
   var dup=(box&&b.pack.dup)||[];
   if(dup.length) h+='<div class="note warn" style="margin-top:var(--s-2)"><div>'+dup.map(function(x){ return '«'+esc(x)+'»'; }).join(', ')+' — '+(dup.length>1?'стоят':'стоит')
     +' ещё и в «Работе над товаром» выше: считается дважды. <button class="btn sm" onclick="pkDupFix()">Убрать оттуда</button></div></div>';
+  // что вкручивают в детали в цехе — в пакет не кладётся: видно, куда делись винты и втулки
+  if(!box){ var om={}, ol=[]; (b.details||[]).concat(b.components||[]).forEach(function(d){ (d.opMats||[]).forEach(function(x){ if(!om[x.name]){ om[x.name]={q:0}; ol.push(x.name); } om[x.name].q+=x.qty*(Number(d.qty)||0); }); });
+    if(ol.length) h+='<div class="muted" style="font:var(--t-small);margin-top:var(--s-2)">Ставим в детали на работе, в пакет не кладём: '+ol.map(function(n){ return esc(n)+' × '+pkNum(om[n].q); }).join(', ')+'</div>'; }
   var ki=-1; if(rec) kits.forEach(function(k,i){ if(pkey(k.name)===pkey(rec.name)) ki=i; });
   if(ki>=0&&(ownBox||!box||(kits[ki].parts||[]).length)){ var k=kits[ki], np=(k.parts||[]).length;
     h+='<details class="dsum'+(!np||k.gap?' gaprow':'')+'"'+(PKOPEN[kind]?' open':'')+' ontoggle="PKOPEN.'+kind+'=this.open"><summary>'+(box?'Что включает упаковка':'Что включает фурнитура')+': '
@@ -1842,6 +1845,7 @@ function editHtml(){
       +'<button class="dchev" onclick="emOpen('+di+')" title="'+(open?'свернуть':'из чего деталь и её операции')+'">'+(open?'▾':'▸')+'</button>'
       +'<span class="dname">'+esc(d.detail)+(pk==='product'?' <span class="pill mute" title="строка товара целиком: упаковано штук, отгрузка, склад">изделие</span>':'')
         +(comp?' <span class="pill mute" title="собирается из нескольких частей">комплектующее</span>':'')
+        +((b&&b.opMats||[]).length?'<div class="sub2">ставим: '+esc(b.opMats.map(function(x){ return x.name+(x.qty===1?'':' × '+String(x.qty).replace('.',',')); }).join(', '))+'</div>':'')
         +'<div class="sub2">'+(dim?esc(dim)+' мм · ':'')+(b&&b.areaCalc?bomNum(b.areaCalc,3)+' м²'+(b.fill>0&&b.fill<1?' по картинке':'')+' · ':'')+(coatBy?'<span id="edCoat_'+di+'" title="по операциям покрытия этой детали — откройте деталь и отметьте нужные">'+esc(coatOf(d))+'</span> · ':'')+'операций: <span id="edOps_'+di+'">'+nOn+'</span>'+(/^node:/.test(d.into||'')?' · входит в «'+esc(String(d.into).slice(5)).replace('|','» на «')+'»':'')+'</div>'+(b&&b.sheetWarn?'<div class="sub2 warn">⚠ '+esc(b.sheetWarn)+'</div>':'')+'</span>'
       +'<span class="num"><input type="number" min="0" value="'+esc(d.qty)+'" style="width:64px" title="штук в одном товаре" oninput="EM['+di+'].qty=this.value;emRecalc();emDirty()"></span>'
       +'<span class="dx">'+from+'</span><span class="num dx">'+norm+'</span>'
@@ -1878,7 +1882,7 @@ function emPanel(d,di,b,pk){
   var h='<div class="dpanel" id="dp_'+di+'"><div class="dcol"><div class="dttl">Из чего <span class="muted">материал и размеры этой детали — свои у каждой; общие для всех товаров с ней</span>'
     +(b&&!b.isNew?' <a onclick="detCardFrom('+di+')" title="расценки детали, все товары с ней и картинка — одно окно, то же, что в «Реестре деталей»">карточка детали →</a>':'')+'</div>';
   if(!b) h+='<div class="muted" style="font:var(--t-small)">загружаю…</div>';
-  else if(b.isNew) h+='<div class="muted" style="font:var(--t-small)">Новая деталь. Нажмите «Сохранить состав» — она появится в реестре, и здесь можно будет указать материал и размеры.</div>';
+  else if(b.isNew) h+='<div class="muted" style="font:var(--t-small)">Новая деталь. Нажмите «Сохранить состав» — она появится в реестре, и здесь можно будет указать материал, размеры и что в неё ставим на работе.</div>';
   else if(b.kind==='component'||(b.parts&&b.parts.length)) h+=(b.parts.length
       ?'<table class="tbl sm"><tbody>'+b.parts.map(function(x){ return '<tr><td>'+esc(x.name)+(x.gap?' <span class="warn">'+esc(x.gap)+'</span>':'')+'</td><td class="num">'+String(x.qty).replace('.',',')+' '+esc(x.unit)+'</td><td class="num">'+(x.sum?bomNum(x.sum):'—')+'</td></tr>'; }).join('')+'</tbody></table>'
       :'<div class="warn" style="font:var(--t-small)">Состав комплектующего не заполнен.</div>')
@@ -1901,6 +1905,9 @@ function emPanel(d,di,b,pk){
     +'</div><div class="'+(needDim?'warn':'muted')+'" style="font:var(--t-small);margin-top:var(--s-2)">'+(needDim?'Нет размеров — лак и краска на эту деталь не посчитаны. Плоская: длина, ширина, толщина. Круглая: длина и диаметр.':'Материал и сколько деталей из него выходит — для стоимости детали. Размеры — для лака и краски: плоская — длина, ширина, толщина; круглая — только длина и диаметр.')+'</div>'
     +'<div class="row" style="margin-top:var(--s-2)"><button class="btn sm pri" onclick="bomEditSave('+di+')">Сохранить «из чего»</button><span class="msg" id="be_msg_'+di+'"></span></div>'
     +'<div class="dimg" id="be_img_'+di+'">'+emImgHtml(di,b)+'</div>';
+  // что ставят в деталь на работе (винт, втулка) — запись одна на все товары, правится в карточке детали
+  if(b&&!b.isNew) h+='<div style="font:var(--t-small);margin-top:var(--s-2)">'+(b.opMats||[]).map(function(x){ return '<div>На работе ставим: <b>'+esc(x.name)+'</b> — '+String(x.qty).replace('.',',')+' '+esc(x.unit||'шт')+', «'+esc(x.op)+'»</div>'; }).join('')
+    +'<a href="#" onclick="detCardFrom('+di+',1);return false" title="винт, втулка — то, что вкручивают или вклеивают в эту деталь">＋ что ставим на работе</a></div>';
   h+='</div><div class="dcol"><div class="dttl">Операции <span class="muted">галочка — входит в товар; стрелки — порядок</span></div>';
   d.ops.forEach(function(o,oi){
     h+='<div class="dop'+(o.on?'':' off')+'">'
@@ -2095,8 +2102,8 @@ function emImgEdit(di){
   draw();
 }
 // карточка детали — общий модуль tw-detcard.js (тот же, что в «Реестре деталей»); после правок в ней товар перечитывается
-function detCardFrom(di){ var d=EM[di]; if(!d) return;
-  twDetCard.open(d.detail,{ api:api, post:apiPost, openProduct:detCardGo, onChange:function(n){ DRREG=null; delete DIMG[pkey(n)]; delete DIMGNEW[pkey(n)]; cardRefresh(); } }); }
+function detCardFrom(di,om){ var d=EM[di]; if(!d) return;
+  twDetCard.open(d.detail,{ startOm:!!om, api:api, post:apiPost, openProduct:detCardGo, onChange:function(n){ DRREG=null; delete DIMG[pkey(n)]; delete DIMGNEW[pkey(n)]; cardRefresh(); } }); }
 // из карточки детали — в другой товар; этот же товар — просто показать деталь в составе
 function detCardGo(sku, det){
   if(pkey(sku)===pkey(CARD)){ gapDet(det); return; }
