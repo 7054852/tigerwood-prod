@@ -5,6 +5,8 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <script src="tw-theme.js"></script>
 <script src="tw-config.js"></script>
+<script src="tw-shape.js?v=5"></script>
+<script src="tw-detcard.js?v=14"></script>
 <title>Тигервуд — материалы</title>
 <style>
   input.search{ flex:1; min-width:160px; }
@@ -28,6 +30,18 @@
   .spk{ width:150px; height:34px; display:block; } .spk polyline{ fill:none; stroke:var(--muted); stroke-width:1.75; stroke-linejoin:round; }
   .spk circle{ fill:var(--muted); } .spk circle.up{ fill:var(--red); } .spk circle.down{ fill:var(--green); }
   td .tr{ font:var(--t-small); white-space:nowrap; }
+  /* склад: остаток крупно, переучёт — поля прямо в строке */
+  .stk td{ vertical-align:middle; } .stk .q{ font:var(--t-strong); white-space:nowrap; } .stk .q.neg, .bigq.neg{ color:var(--red); }
+  .stk tr.mg td{ background:var(--card2); font:var(--t-small); font-weight:600; color:var(--muted); }
+  .stk .inv{ display:flex; gap:var(--s-2); align-items:center; flex-wrap:wrap; } .stk .inv input{ width:64px; text-align:right; } .stk .inv .u{ width:auto; color:var(--muted); font:var(--t-small); }
+  .stk tr.done td:first-child{ box-shadow:inset 3px 0 0 var(--green); }
+  .bigq{ font:var(--t-title); } .slog{ display:flex; flex-direction:column; } .slog>div{ display:flex; gap:var(--s-3); align-items:baseline; padding:var(--s-2) 0; border-bottom:1px solid var(--line); }
+  .slog .d{ flex:none; width:84px; color:var(--muted); font:var(--t-small); } .slog .t{ flex:1; min-width:0; } .slog .n{ flex:none; white-space:nowrap; font-weight:600; } .slog .skip{ opacity:.55; } .slog .plus{ color:var(--green); }
+  /* телефон: верх в две строки, вкладки и фильтры листаются вбок, таблица не прокручивается внутри страницы */
+  @media (max-width:640px){ #views, #sF{ flex-wrap:nowrap; overflow-x:auto; scrollbar-width:none; } #views::-webkit-scrollbar, #sF::-webkit-scrollbar{ display:none; } #views .chip, #sF .chip{ flex:none; }
+    #stkView .toolbar{ gap:var(--s-2); } #stkView .search{ flex:1 1 55%; min-width:0; } #stkView #sRole{ flex:1 1 30%; min-width:0; } #stkView .end{ margin-left:auto; flex-wrap:nowrap; } #stkView .end button{ min-height:var(--h-sm); padding:0 var(--s-2); }
+    #stkView .tbl-wrap{ max-height:none; overflow:visible; } .stk td.cd{ display:none; } .stk td.iv::before{ display:none; } .stk td.iv>div{ width:100%; } .stk td.iv .sub2{ text-align:right; } }
+  @media (max-width:640px){ .stk .inv{ justify-content:flex-end; } .stk .inv{ gap:6px; } .stk .inv input{ width:52px; padding-left:4px; padding-right:6px; } .stk .inv button{ padding:0 10px; } .stk tr.mg{ border:0; padding:var(--s-2) 0 0; background:transparent; } .stk tr.mg td{ background:transparent; justify-content:flex-start; } .stk td.h{ display:block; text-align:left; } .stk td.h .nm{ min-width:0; } .slog .d{ width:64px; } }
   /* названия 1С: строка сопоставления */
   #oTb td{ vertical-align:top; } #oTb input.m{ width:100%; min-width:190px; } #oTb input.k{ width:76px; text-align:right; } #oTb select{ max-width:150px; }
   #oTb .cd{ display:flex; gap:var(--s-1); flex-wrap:wrap; margin-top:var(--s-1); } #oTb .cd .chip{ font:var(--t-small); padding:2px 8px; }
@@ -60,7 +74,7 @@
 <div class="hi">🧱 Материалы</div>
 <!-- документы живут в своём разделе: здесь остаётся справочник материалов и ручной приход.
      Раньше накладную можно было разнести из двух мест, и каждое открытие заново оплачивало распознавание. -->
-<div class="chips" id="views"><span class="chip on" id="vReg" onclick="setView('reg')">Реестр материалов</span><span class="chip" id="vRec" onclick="setView('rec')">Поступления за период</span><span class="chip" id="vPrc" onclick="setView('prc')">📈 Динамика цен</span><span class="chip" id="vOnec" onclick="setView('onec')">Названия 1С</span></div>
+<div class="chips" id="views"><span class="chip on" id="vReg" onclick="setView('reg')">Реестр материалов</span><span class="chip" id="vStk" onclick="setView('stk')">📦 Склад</span><span class="chip" id="vRec" onclick="setView('rec')">Поступления за период</span><span class="chip" id="vPrc" onclick="setView('prc')">📈 Динамика цен</span><span class="chip" id="vOnec" onclick="setView('onec')">Названия 1С</span></div>
 <div id="regView">
 <div class="note info"><div>Накладные и акты поставщиков — в разделе
   <a href="javascript:void(0)" onclick="goDocs()"><b>📑 Входящие документы</b></a>: там загрузка, распознавание и разнесение по материалам.</div></div>
@@ -99,6 +113,16 @@
 </div>
 <div class="box tbl-wrap"><table class="tbl"><thead><tr><th style="width:26px"><input type="checkbox" id="chkAll" onclick="selAll(this.checked)" title="выбрать всё, что сейчас в списке"></th><th>Материал</th><th>Ед</th><th>Роль</th><th class="num" title="для листовых — считается расценка за раскрой">Толщина</th><th title="напр. 1525x1525">Размер листа</th><th class="num">Последняя цена</th><th class="num">Для расчёта</th><th>Комментарий</th><th></th></tr></thead><tbody id="tb"><tr><td colspan=9 class="center muted">Загрузка…</td></tr></tbody></table></div>
 </div>
+<div id="stkView" style="display:none">
+  <div class="toolbar">
+    <input type="search" class="search" id="sQ" placeholder="материал…" oninput="drawStk()">
+    <select id="sRole" onchange="drawStk()"></select>
+    <span class="meta" id="sCnt"></span>
+    <div class="end"><button class="sec" id="sGap" style="display:none" onclick="openGaps()"></button><button id="sInv" onclick="invToggle()">📋 Переучёт</button></div>
+  </div>
+  <div class="chips" id="sF"></div>
+  <div class="box tbl-wrap"><table class="tbl mob stk"><thead><tr><th>Материал</th><th class="num">На складе</th><th id="sTh">Пересчитан</th></tr></thead><tbody id="sTb"></tbody></table></div>
+</div>
 <div id="recView" style="display:none">
   <div class="toolbar">
     <span class="muted">с</span><input type="date" id="rFrom" onchange="loadRec()">
@@ -107,7 +131,7 @@
     <select id="rRole" onchange="drawRec()"></select>
     <div class="end"><button class="sec" onclick="recCsv()" title="таблица за выбранный период — файлом для Excel">⬇️ В Excel</button></div>
   </div>
-  <div class="note hint">Сколько какого материала получено по проведённым документам и закупкам за период. Это не остаток склада: расход материалов здесь не учитывается. Количество — в наших единицах учёта (фанера в листах), сумма и цена — с НДС в BYN.</div>
+  <div class="note hint">Сколько какого материала получено по проведённым документам и закупкам за период. Сколько лежит сейчас — на вкладке «Склад». Количество — в наших единицах учёта (фанера в листах), сумма и цена — с НДС в BYN.</div>
   <div class="kpis" id="rKpi"></div>
   <div class="box tbl-wrap"><table class="tbl"><thead><tr><th>Материал</th><th class="num">Получено</th><th class="num">Сумма, BYN</th><th class="num" title="сумма ÷ количество за период">Средняя цена</th><th class="num">Документов</th><th>Поставщики</th><th>Последний приход</th></tr></thead><tbody id="rTb"><tr><td colspan=7 class="center muted">Загрузка…</td></tr></tbody></table></div>
 </div>
@@ -720,13 +744,113 @@ function chartSvg(b,u){
 var REC=null;
 var VIEW='reg';
 function setView(v){
-  VIEW=v; var ids={reg:['vReg','regView'], rec:['vRec','recView'], prc:['vPrc','prcView'], onec:['vOnec','onecView']};
+  VIEW=v; var ids={reg:['vReg','regView'], stk:['vStk','stkView'], rec:['vRec','recView'], prc:['vPrc','prcView'], onec:['vOnec','onecView']};
   for(var k in ids){ $(ids[k][0]).className='chip'+(v===k?' on':''); $(ids[k][1]).style.display=v===k?'':'none'; }
   var iso=function(d){ return d.toISOString().slice(0,10); }, t=new Date();
   if(v==='rec'){ if(!$('rFrom').value){ $('rFrom').value=iso(new Date(t.getTime()-90*86400000)); $('rTo').value=iso(t); } loadRec(); }
   if(v==='prc'){ if(!$('cFrom').value){ $('cFrom').value=t.getFullYear()+'-01-01'; $('cTo').value=iso(t); } loadPrc(); }
   if(v==='onec') loadOnec();
+  if(v==='stk') loadStk();
 }
+// ── склад материалов: последний переучёт + накладные − работа ──
+// остаток считает сервер (matstock); материал, который ни разу не считали, числа не имеет
+var STK=null, SF='', INV=false, INVDONE={}, SORD=['перерабатываемый','заготовка','покрытие','фурнитура и крепёж','упаковка','инструкция'];
+function jq(s){ return esc(String(s)).replace(/\x27/g,"\\x27"); }
+// «64 лист · 1 пачка и 37»: упаковками считают в цехе, единицами — в составе
+function packs(q,x){ if(!(x.per>1)||!(q>=x.per)) return ''; var n=Math.floor(q/x.per+1e-9), rest=Math.round((q-n*x.per)*1000)/1000; return esc(x.packUnit||'уп')+' × '+n+(rest>0?' и '+qf(rest):''); }
+function stkQ(x){ return x.stock==null?'<span class="muted">не пересчитан</span>':'<span class="q'+(x.stock<0?' neg':'')+'">'+qf(x.stock)+' '+esc(x.unit)+'</span>'+(packs(x.stock,x)?'<div class="sub2 muted">'+packs(x.stock,x)+'</div>':''); }
+function loadStk(){
+  if(!STK) $('sTb').innerHTML='<tr><td colspan=3 class="center muted">Загрузка…</td></tr>';
+  api({vapi:'matstock'}).then(function(r){
+    if(!r||!r.ok){ $('sTb').innerHTML='<tr><td colspan=3 class="center err">'+esc((r&&r.error)||'нет прав')+'</td></tr>'; return; }
+    // пока человек вписывает числа, строки под ним не перерисовываем
+    STK=r; var a=document.activeElement; if(INV&&a&&a.closest&&a.closest('#sTb')&&a.value) return stkHead(); drawStk();
+  }).catch(function(){ $('sTb').innerHTML='<tr><td colspan=3 class="center err">связь оборвалась</td></tr>'; });
+}
+function stkIs(x,f){ return f==='low'?x.low&&x.stock>=0:f==='neg'?x.stock!=null&&x.stock<0:f==='no'?x.stock==null&&x.need:(x.need||x.stock!=null); }
+function stkHead(){
+  var n=function(f){ return STK.rows.filter(function(x){ return stkIs(x,f); }).length; }, all=n(''), no=n('no'), cur=$('sRole').value, roles=[];
+  STK.rows.forEach(function(x){ if(stkIs(x,'')&&x.role&&roles.indexOf(x.role)<0) roles.push(x.role); });
+  $('sRole').innerHTML='<option value="">все роли</option>'+roles.map(function(x){ return '<option'+(x===cur?' selected':'')+'>'+esc(x)+'</option>'; }).join('');
+  $('sF').innerHTML=[['','все — '+all],['low','мало — '+n('low')],['neg','минус — '+n('neg')],['no','не пересчитан — '+no]].map(function(f){ return '<span class="chip'+(SF===f[0]?' on':'')+'" onclick="SF=\''+f[0]+'\';drawStk()">'+f[1]+'</span>'; }).join('');
+  $('sCnt').textContent='пересчитано '+(all-no)+' из '+all;
+  $('sGap').style.display=STK.gaps?'':'none'; $('sGap').textContent='⚠ Не списано — '+STK.gaps;
+  $('sInv').className=INV?'':'sec'; $('sInv').textContent=INV?'✓ Готово':'📋 Переучёт'; $('sTh').textContent=INV?'Сколько лежит':'Пересчитан';
+}
+function drawStk(){
+  if(!STK) return; stkHead();
+  var q=$('sQ').value.trim().toLowerCase(), role=$('sRole').value, ord=function(x){ var i=SORD.indexOf(x.role); return i<0?99:i; };
+  // поиск идёт по всему реестру: впервые привезённый материал тоже можно посчитать
+  var list=STK.rows.filter(function(x){ if(role&&x.role!==role) return false; if(q) return x.name.toLowerCase().indexOf(q)>=0&&(!SF||stkIs(x,SF)); return stkIs(x,SF)||(INV&&INVDONE[x.name]); })
+    .sort(function(a,b){ return ord(a)-ord(b)||a.name.localeCompare(b.name,'ru'); });
+  var g=null;
+  $('sTb').innerHTML=list.map(function(x){ var i=STK.rows.indexOf(x), h='', r=x.role||'прочее'; if(r!==g){ g=r; h='<tr class="mg"><td colspan=3>'+esc(r)+'</td></tr>'; }
+    return h+'<tr id="s_'+i+'"'+(INVDONE[x.name]&&INV?' class="done"':'')+'>'+stkRow(x,i)+'</tr>'; }).join('')||'<tr><td colspan=3 class="center muted">ничего не найдено</td></tr>';
+}
+function stkRow(x,i){
+  return '<td class="h"><span class="nm" onclick="openStk(\''+jq(x.name)+'\')">'+esc(x.name)+'</span>'+(x.low&&x.stock>=0?' <span class="pill warn" title="минимум '+qf(x.min)+'">мало</span>':'')+'</td>'
+    +'<td class="num" data-l="На складе"><div>'+stkQ(x)+'</div></td>'
+    +(INV?'<td class="iv" data-l="Сколько лежит"><div>'+invCell(x,i)+'</div></td>':'<td class="muted cd" data-l="Пересчитан"><div>'+(x.counted?esc(x.counted)+'<div class="sub2">'+esc(x.by)+'</div>':'—')+'</div></td>');
+}
+function invToggle(){ INV=!INV; if(!INV) INVDONE={}; drawStk(); }
+function invCell(x,i){
+  var p=x.per>1, key=' onkeydown="if(event.key===\'Enter\')invSave('+i+')" inputmode="decimal" autocomplete="off"';
+  return '<div class="inv">'+(p?'<input id="ip_'+i+'" aria-label="упаковок"'+key+'><span class="u">× '+esc(x.packUnit||'уп')+' по '+qf(x.per)+'</span>':'')
+    +'<input id="iu_'+i+'" aria-label="штук"'+key+'><span class="u">'+esc(x.unit)+'</span><button class="sm" id="ib_'+i+'" onclick="invSave('+i+')">✓</button></div><div class="sub2" id="im_'+i+'">'+(INVDONE[x.name]||'')+'</div>';
+}
+function nm1(v){ return Number(String(v||'').replace(/\s/g,'').replace(',','.')); }
+function invSave(i){
+  var x=STK.rows[i], p=$('ip_'+i), u=$('iu_'+i), b=$('ib_'+i), m=$('im_'+i), a=p?p.value.trim():'', c=u.value.trim();
+  if(b.disabled) return; if(!a&&!c){ m.className='sub2 err'; m.textContent='впишите число, ноль тоже можно'; return; }
+  var q=nm1(a)*(x.per||0)+nm1(c); if(!(q>=0)||nm1(a)<0||nm1(c)<0){ m.className='sub2 err'; m.textContent='здесь нужно число'; return; }
+  b.disabled=true; m.className='sub2'; m.textContent='записываю…';
+  apiPost({vapi:'matcount', material:x.name, qty:String(Math.round(q*1000)/1000)}).then(function(r){
+    b.disabled=false; if(!r||!r.ok){ m.className='sub2 err'; m.textContent=(r&&r.error)||'не записалось'; return; }
+    x.stock=r.stock; x.counted=r.counted; x.by=r.by; x.low=x.min>0&&x.stock<x.min;
+    INVDONE[x.name]='✓ '+qf(r.stock)+' '+esc(x.unit)+(r.was==null?'':r.diff?' · числилось '+qf(r.was)+', разница '+(r.diff>0?'+':'')+qf(r.diff):' · сошлось');
+    var tr=$('s_'+i), next=tr.nextSibling; tr.className='done'; tr.innerHTML=stkRow(x,i); stkHead();
+    while(next&&next.className==='mg') next=next.nextSibling; var f=next&&next.querySelector?next.querySelector('input'):null; if(f) f.focus({preventScroll:false});
+  }).catch(function(){ b.disabled=false; m.className='sub2 err'; m.textContent='связь оборвалась — не записано'; });
+}
+// история материала: переучёты, накладные, работа; бледные — до последнего переучёта, остаток не меняют
+function openStk(name){ $('ov').className='ov on'; $('modal').innerHTML='<div class="center muted">Загрузка…</div>'; stkCard(name); }
+function stkCard(name,msg){
+  api({vapi:'matstockcard', material:name}).then(function(r){
+    if(!r||!r.ok){ $('modal').innerHTML='<div class="err">'+esc((r&&r.error)||'не загрузилось')+'</div><button class="sec" onclick="closeOv()">Закрыть</button>'; return; }
+    var e=jq(r.name), sg=function(q){ return (q>0?'+':'')+qf(q); };
+    $('modal').innerHTML='<div class="toolbar"><h3 style="flex:1">'+esc(r.name)+'</h3><button class="x" onclick="closeOv()" title="закрыть">✕</button></div>'
+      +'<div class="bigq'+(r.stock<0?' neg':'')+'">'+(r.stock==null?'не пересчитан':qf(r.stock)+' '+esc(r.unit))+(r.stock!=null&&packs(r.stock,r)?' <span class="muted" style="font:var(--t-small)">'+packs(r.stock,r)+'</span>':'')+'</div>'
+      +(r.counted?'<div class="muted">пересчитан '+esc(r.counted)+(r.by?', '+esc(r.by):'')+' · <a href="javascript:void(0)" onclick="stkUndo(\''+e+'\')">отменить переучёт</a></div>':'')
+      +'<div class="lbl">Пересчитать</div><div class="frm"><input class="s" id="k_q" inputmode="decimal" autocomplete="off" onkeydown="if(event.key===\'Enter\')stkDo(\''+e+'\',\'matcount\')"><span class="muted">'+esc(r.unit)+' лежит сейчас</span><button class="sm" onclick="stkDo(\''+e+'\',\'matcount\')">Записать</button></div>'
+      +(r.stock==null?'':'<div class="lbl">Прибавить или убрать</div><div class="frm"><input class="s" id="k_f" placeholder="−2" autocomplete="off"><input id="k_n" placeholder="причина: привезли позже, испортили…" style="flex:1;min-width:160px"><button class="sm sec" onclick="stkDo(\''+e+'\',\'matfix\')">Записать</button></div>')
+      +'<div class="lbl">Минимум</div><div class="frm"><input class="s" id="k_m" inputmode="decimal" value="'+(r.min?qf(r.min):'')+'"><span class="muted">'+esc(r.unit)+' — меньше этого «мало»</span><button class="sm sec" onclick="stkMin(\''+e+'\')">Записать</button></div>'
+      +'<div class="msg '+(msg&&msg.bad?'err':'ok')+'" id="k_msg">'+esc(msg?msg.t:'')+'</div>'
+      +'<div class="lbl">Что происходило</div><div class="slog">'+(r.log.map(function(x){
+        if(x.type==='count') return '<div><span class="d">'+esc(x.date)+'<br>'+esc(x.time)+'</span><span class="t"><b>Переучёт</b>'+(x.by||x.note?'<div class="sub2 muted">'+esc([x.by,x.note].filter(Boolean).join(' · '))+'</div>':'')+'</span><span class="n">= '+qf(x.qty)+(x.was!=null&&x.was!==x.qty?'<div class="sub2 muted">числилось '+qf(x.was)+'</div>':'')+'</span></div>';
+        return '<div'+(x.skip?' class="skip" title="до последнего переучёта — на остаток не влияет"':'')+'><span class="d">'+esc(x.date)+'</span><span class="t">'+esc(x.title)+(x.sub?'<div class="sub2 muted">'+esc(x.sub)+'</div>':'')+'</span><span class="n'+(x.qty>0?' plus':'')+'">'+sg(x.qty)+'</span></div>'; }).join('')||'<div class="muted">пока ничего</div>')+'</div>'
+      +'<div class="frm" style="margin-top:var(--s-4)"><button class="sec sm" onclick="openCard(\''+e+'\')">Карточка материала →</button></div>';
+  }).catch(function(){ $('modal').innerHTML='<div class="err">связь оборвалась</div>'; });
+}
+function stkDo(name,v){
+  var p={vapi:v, material:name}; if(v==='matcount') p.qty=$('k_q').value.trim().replace(',','.'); else { p.qty=$('k_f').value.trim().replace(',','.').replace('−','-'); p.note=$('k_n').value.trim(); }
+  $('k_msg').className='msg'; $('k_msg').textContent='записываю…';
+  apiPost(p).then(function(r){ if(!r||!r.ok){ $('k_msg').className='msg err'; $('k_msg').textContent=(r&&r.error)||'не записалось'; return; }
+    stkCard(name,{t:'✓ теперь '+qf(r.stock)+(r.diff?' (числилось '+qf(r.was)+')':'')}); loadStk(); }).catch(function(){ $('k_msg').className='msg err'; $('k_msg').textContent='связь оборвалась — не записано'; });
+}
+function stkUndo(name){ if(!confirm('Отменить последний переучёт «'+name+'»? Остаток снова посчитается от предыдущего.')) return;
+  apiPost({vapi:'matcountundo', material:name}).then(function(r){ stkCard(name, r&&r.ok?{t:'✓ переучёт отменён'}:{t:(r&&r.error)||'не получилось',bad:1}); loadStk(); }); }
+function stkMin(name){ apiPost({vapi:'savematerial', data:JSON.stringify({name:name, minStock:String(nm1($('k_m').value)||0)})}).then(function(r){ stkCard(name, r&&r.ok?{t:'✓ минимум записан'}:{t:(r&&r.error)||'не записалось',bad:1}); loadStk(); }); }
+// «не списано» — поимённо: чего не хватило и в каких нарядах; деталь открывается здесь же, заполнили — спишется само
+function openGaps(){
+  $('ov').className='ov on'; $('modal').innerHTML='<div class="center muted">Пробую посчитать ещё раз…</div>';
+  api({vapi:'matuselist'}).then(function(r){ var rows=(r&&r.rows)||[];
+    $('modal').innerHTML='<div class="toolbar"><h3 style="flex:1">Не списано</h3><button class="x" onclick="closeOv()" title="закрыть">✕</button></div>'
+      +(rows.map(function(g){ var d=g.lines[0]&&g.lines[0].det; return '<div class="lbl" style="text-transform:none;letter-spacing:0;font:var(--t-strong);color:var(--fg)">'+esc(g.what)+(d?' <a href="javascript:void(0)" onclick="gapDet(\''+jq(d)+'\')">показать →</a>':'')+'</div><div class="slog">'
+        +g.lines.slice(0,5).map(function(l){ return '<div><span class="d">'+esc(l.date)+'</span><span class="t">'+esc([l.det,l.op].filter(Boolean).join(' · '))+'<div class="sub2 muted">'+esc([l.worker,l.num,l.ord].filter(Boolean).join(' · '))+'</div></span><span class="n">'+qf(l.qty)+' шт</span></div>'; }).join('')+(g.n>5?'<div class="muted">и ещё '+(g.n-5)+'</div>':'')+'</div>'; }).join('')||'<div class="muted">всё списано</div>');
+    loadStk();
+  }).catch(function(){ $('modal').innerHTML='<div class="err">связь оборвалась</div>'; });
+}
+function gapDet(n){ closeOv(); twDetCard.open(n,{ api:api, post:apiPost, onChange:function(){ openGaps(); } }); }
 function loadRec(){
   var d=function(v){ return v? v.split('-').reverse().join('.') : ''; };
   $('rTb').innerHTML='<tr><td colspan=7 class="center muted">Загрузка…</td></tr>';
@@ -914,14 +1038,14 @@ document.addEventListener('click',function(e){
 })();
 
 load();
-(function(){ var v=qp('view'); try{ v=v||localStorage.getItem('tw_mat_view')||''; localStorage.removeItem('tw_mat_view'); }catch(e){} if(v==='onec'||v==='prc'||v==='rec') setView(v); })();
+(function(){ var v=qp('view'); try{ v=v||localStorage.getItem('tw_mat_view')||''; localStorage.removeItem('tw_mat_view'); }catch(e){} if(v==='onec'||v==='prc'||v==='rec'||v==='stk') setView(v); })();
 
 // авто-обновление: оболочка шлёт «refresh» при возврате на раздел — перечитываем данные без перезагрузки страницы
 (function(){
   try{ var m=/[?&]twsec=([^&]+)/.exec(location.search); window.top.postMessage({tw:'hello',sec:m?decodeURIComponent(m[1]):''},'*'); }catch(e){}
   window.addEventListener('message',function(e){ var d=e&&e.data; if(d&&d.tw==='refresh'){ try{
     var v=''; try{ v=localStorage.getItem('tw_mat_view')||''; localStorage.removeItem('tw_mat_view'); }catch(err){}
-    if(v) setView(v); else if(VIEW==='onec') loadOnec(); else if(VIEW==='prc') loadPrc(); else if(VIEW==='rec') loadRec(); else load();
+    if(v) setView(v); else if(VIEW==='stk') loadStk(); else if(VIEW==='onec') loadOnec(); else if(VIEW==='prc') loadPrc(); else if(VIEW==='rec') loadRec(); else load();
   }catch(err){} } });
 })();
 </script>

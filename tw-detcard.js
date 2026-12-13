@@ -77,7 +77,7 @@
         r.ops.sort(function(a,b){ return (pos[a.op]==null?999:pos[a.op])-(pos[b.op]==null?999:pos[b.op]); }); }
       // строки таблицы привязаны к номеру операции: если состав или порядок на сервере другой, чем на экране, — перерисовываем
       var was=D?D.ops.map(function(o){ return o.op; }).join('|'):'', now=r.ops.map(function(o){ return o.op; }).join('|');
-      D=r; if(first){ draw(); if(ADD) addOp(); else if(MEAS) measShow(); } else { refresh(); if(ops||was!==now) opsDraw(); }
+      D=r; if(first){ OMADD=false; draw(); if(ADD) addOp(); else if(MEAS) measShow(); } else { refresh(); if(ops||was!==now) opsDraw(); }
     }).catch(function(){ if(first&&BG) BG.firstChild.innerHTML='<span class="x" onclick="twDetCard.close()">✕</span><h3>'+esc(nm)+'</h3><div class="msg err">нет связи — закройте и откройте ещё раз</div>'; });
     if(first) O.api({vapi:'detimg',detail:nm}).then(function(r){ if(nm!==NAME||!BG) return; IMG=(r&&r.ok&&r.data)?r:{none:true}; drawImg(); }).catch(function(){ IMG={none:true}; drawImg(); });
   }
@@ -111,8 +111,25 @@
       +fld('Цена покупки, ₽','buyPrice',v(d.buyPrice),'','за шт')
       +fld('Длина, мм','L',v(d.L))+fld('Ширина, мм','B',v(d.B))+fld('Толщина, мм','h',v(d.h))+fld('⌀, мм','D',v(d.D))
       +'</div><datalist id="dc_mats">'+(D.materials||[]).map(function(m){ return '<option value="'+esc(m.name)+'">'+esc((m.unit||'')+(m.price?' · '+v(m.price)+' ₽':' · без цены'))+'</option>'; }).join('')+'</datalist>'
-      +'<div id="dc_nest">'+nestHtml()+'</div><div id="dc_cost">'+costHtml()+'</div>';
+      +'<div id="dc_nest">'+nestHtml()+'</div><div id="dc_om">'+omHtml()+'</div><div id="dc_cost">'+costHtml()+'</div>';
   }
+  // что ставят в деталь на работе (втулка, винт): материал × штук и операция, на которой он уходит со склада
+  var OMADD=false;
+  function omHtml(){
+    var a=D.detail.opMats; if(!a) return '';
+    return '<div class="dc-om">'+a.map(function(x,i){ return '<div>На работе ставим: <b>'+esc(x.name)+'</b> — '+v(x.qty)+' '+esc(x.unit||'шт')+', «'+esc(x.op)+'» <a class="dc-put" title="убрать" onclick="twDetCard.omDel('+i+')">✕</a></div>'; }).join('')
+      +(OMADD?'<div class="dc-omf"><input id="dc_omm" list="dc_mats" placeholder="что ставим: втулка, винт…"><input id="dc_omq" inputmode="decimal" placeholder="шт" value="1"><select id="dc_omo">'+D.ops.map(function(o){ return '<option>'+esc(o.op)+'</option>'; }).join('')+'</select>'
+        +'<button class="btn sm" onclick="twDetCard.omSave()">Записать</button> <a class="dc-put" onclick="twDetCard.omAdd()">отмена</a></div>'
+        :(D.ops.length?'<a class="dc-put" onclick="twDetCard.omAdd()">＋ что ставим на работе</a>':''))+'</div>';
+  }
+  function omDraw(){ var e=q('dc_om'); if(e) e.innerHTML=omHtml(); }
+  function omAdd(){ OMADD=!OMADD; omDraw(); var e=q('dc_omm'); if(e) e.focus(); }
+  function omPut(op,mat,qty){ var tk=TOKEN; say('сохраняю…');
+    send({vapi:'detopmat',detail:NAME,op:op,material:mat,qty:qty}).then(function(r){ if(tk!==TOKEN) return;
+      if(!r||!r.ok){ say((r&&r.error)||'не сохранилось',1); return; } OMADD=false; CHANGED=true; say('✓ сохранено — действует во всех товарах с этой деталью'); load(false);
+    }).catch(function(){ if(tk===TOKEN) say('не сохранилось — нет связи',1); }); }
+  function omSave(){ var m=q('dc_omm').value.trim(), n=num(q('dc_omq').value); if(!m){ say('выберите материал',1); return; } if(!(n>0)){ say('сколько штук на одну деталь?',1); return; } omPut(q('dc_omo').value,m,n); }
+  function omDel(i){ var x=D.detail.opMats[i]; if(x) omPut(x.op,x.name,0); }
   // раскладка на лист: сколько штук входит по габаритам (считает сервер, nest.ts), картинка и «поставить» в «штук из листа»
   var NESTOPEN=false;
   function nestHtml(){
@@ -275,7 +292,7 @@
   // после сохранения поля окно не перерисовываем (курсор и прокрутка на месте): меняем только посчитанное
   function refresh(){
     var c=q('dc_cost'), s=q('dc_sub'), l=q('dc_psl'), p=q('dc_prods'), ne=q('dc_nest');
-    if(ne) ne.innerHTML=nestHtml(); if(c) c.innerHTML=costHtml(); if(s) s.innerHTML=subHtml(); if(l) l.innerHTML=psLabel(D.detail.unit); if(p) p.innerHTML=prodsHtml();
+    if(ne) ne.innerHTML=nestHtml(); omDraw(); if(c) c.innerHTML=costHtml(); if(s) s.innerHTML=subHtml(); if(l) l.innerHTML=psLabel(D.detail.unit); if(p) p.innerHTML=prodsHtml();
   }
   function field(name,inp){
     if(FIELDS.indexOf(name)<0) return; var data={}, tk=TOKEN, old=D.detail[name], back=function(){ inp.value=name==='material'?(old||''):v(old); };
@@ -468,7 +485,7 @@
     var z=document.createElement('div'); z.className='dlg-bg dc-zoom'; z.innerHTML='<img class="dc-full" alt="">'; z.firstChild.src=src;
     z.onclick=function(){ if(z.parentNode) z.parentNode.removeChild(z); }; document.body.appendChild(z);
   }
-  window.twDetCard={ open:open, close:close, field:field, rate:rate, undo:undo, nest:nest, nestSet:nestSet, meas:meas, confirm:confirm, reject:reject, note:note, move:move, addOp:addOp, addCancel:addCancel, addSave:addSave, ask:ask, hint:hint, askGo:askGo, askSkip:askSkip, del:del, delGo:delGo, zoom:zoom, imgSave:imgSave, imgDel:imgDel,
+  window.twDetCard={ omAdd:omAdd, omSave:omSave, omDel:omDel, open:open, close:close, field:field, rate:rate, undo:undo, nest:nest, nestSet:nestSet, meas:meas, confirm:confirm, reject:reject, note:note, move:move, addOp:addOp, addCancel:addCancel, addSave:addSave, ask:ask, hint:hint, askGo:askGo, askSkip:askSkip, del:del, delGo:delGo, zoom:zoom, imgSave:imgSave, imgDel:imgDel,
     imgCancel:function(){ NEW=null; drawImg(); }, pick:function(inp){ var f=inp.files&&inp.files[0]; if(f) file(f); },
     // переход в товар: страница сама открывает его на «Составе» с этой деталью; вернула строку — уйти нельзя, показываем почему
     go:function(i){ var p=D&&D.products[i], why; if(!p||!O.openProduct) return;

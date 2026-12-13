@@ -276,7 +276,10 @@
   .matd{ margin:var(--s-2) 0; } .matd>summary{ cursor:pointer; font:var(--t-small); font-weight:600; } .matd>summary .pill{ margin-left:var(--s-2); }
   .matd[open]>summary{ margin-bottom:var(--s-2); }
   .pbody table.matt, table.matt{ table-layout:auto; width:auto; min-width:min(100%,460px); } .matt td.num{ white-space:nowrap; }
-  .matt .mpk{ color:var(--fg); white-space:nowrap; }
+  .matt .mpk{ color:var(--fg); white-space:nowrap; } .matt .mu2{ display:none; }
+  /* телефон: все числа видны без прокрутки вбок — единица под названием, упаковки под числом */
+  @media (max-width:640px){ .pbody table.matt, table.matt{ width:100%; min-width:0; } .matt td, .matt th{ white-space:normal; padding-left:4px; padding-right:4px; } .matt td.num b{ white-space:nowrap; } .matt td.num{ white-space:normal; } .matt td:first-child{ overflow-wrap:anywhere; min-width:84px; }
+    .matt th{ font:var(--t-tiny); letter-spacing:0; text-transform:none; } .matt .mun{ display:none; } .matt .mu2{ display:inline; } .matt td.num.muted{ font:var(--t-tiny); } .matt .mpk{ display:block; white-space:normal; font:var(--t-tiny); color:var(--muted); } }
   .matt tr.mg td{ background:var(--card2); font:var(--t-small); font-weight:600; color:var(--muted); }
   .matgap{ background:var(--amber-bg); border-radius:var(--r-ctl); padding:var(--s-2) var(--s-3); margin:0 0 var(--s-2); font:var(--t-small); }
   .matgap>div{ margin:2px 0; } .matgap .mgh{ font-weight:600; color:var(--amber); cursor:pointer; } .matgap[open] .mgh{ margin-bottom:var(--s-1); }
@@ -2196,16 +2199,19 @@ function mq(x){ x=Number(x)||0; var a=Math.abs(x), v=Number(x.toFixed(a>=100?1:a
 function matTable(r,rows,total){
   if(!rows||!rows.length) return '';
   // «Осталось» (владелец 09.12.2026) — та же потребность на то, что в заказе ещё не раскроено / не покрыто / не упаковано; сервер без него — одна колонка
-  var hasLeft=rows.some(function(x){ return x.left!=null; }), span=hasLeft?4:3;
+  var hasLeft=rows.some(function(x){ return x.left!=null; }), hasStk=total&&rows.some(function(x){ return x.stock!==undefined; }), span=(hasLeft?4:3)+(hasStk?1:0);
+  // «На складе» (владелец 13.12.2026) — остаток общего склада материалов, один на все заказы; красным — меньше, чем осталось израсходовать
+  var stk=function(x){ if(x.stock==null) return '<td class="num muted">не пересчитан</td>'; var need=x.leftBuy!=null?x.leftBuy:x.buy; return '<td class="num"><b'+(x.stock<need?' style="color:var(--red)"':'')+'>'+(x.stock<0?'−':'')+mq(Math.abs(x.stock))+'</b></td>'; };
   // упаковки (пачка фанеры, рулон скотча) — только в итоге заказа: сколько заказывать у поставщика
   var cell=function(x,val,norm,pack){ var up=total&&val!=null, tip=up&&Math.abs(val-norm)>0.005?' title="'+esc('по норме '+mq(norm)+' '+x.unit+' — покупается целыми')+'"':'';
     var pk=total&&pack?' <span class="mpk" title="'+esc('в одной: '+mq(pack.per)+' '+x.unit)+'">('+esc(pack.text)+')</span>':'', v=up?val:norm;
     return '<td class="num"'+tip+'>'+(v>0?'<b>'+mq(v)+'</b>':'<span class="muted">0</span>')+pk+'</td>'; };
   var g=-1, body=rows.map(function(x){ var h='';
     if(x.g!==g){ g=x.g; h='<tr class="mg"><td colspan="'+span+'">'+esc((r.groups||[])[g]||'')+'</td></tr>'; }
-    return h+'<tr><td>'+esc(x.name)+'</td><td class="muted">'+esc(x.unit)+'</td>'+cell(x,x.buy,x.qty,x.pack)+(hasLeft?cell(x,x.leftBuy,x.left,x.leftPack):'')+'</tr>'; }).join('');
-  return '<div class="tbl-wrap"><table class="tbl sm matt"><thead><tr><th>Материал</th><th></th><th class="num">Нужно всего</th>'
+    return h+'<tr><td>'+esc(x.name)+'<span class="mu2 muted">, '+esc(x.unit)+'</span></td><td class="muted mun">'+esc(x.unit)+'</td>'+cell(x,x.buy,x.qty,x.pack)+(hasLeft?cell(x,x.leftBuy,x.left,x.leftPack):'')+(hasStk?stk(x):'')+'</tr>'; }).join('');
+  return '<div class="tbl-wrap"><table class="tbl sm matt"><thead><tr><th>Материал</th><th class="mun"></th><th class="num">Нужно всего</th>'
     +(hasLeft?'<th class="num" title="'+esc('На то, что в заказе ещё не сделано: лист — на нераскроенные детали, покрытие — на непокрытые, фурнитура и упаковка — на несобранное и неупакованное. Склад материалов не учитывается.')+'">Осталось</th>':'')
+    +(hasStk?'<th class="num" title="сколько лежит на складе материалов — он общий на все заказы">На складе</th>':'')
     +'</tr></thead><tbody>'+body+'</tbody></table></div>';
 }
 // «не посчитано» — поимённо: строка состава и чего ей не хватает; одна деталь в нескольких расцветках называется один раз
