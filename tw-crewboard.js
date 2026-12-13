@@ -127,7 +127,7 @@
     if(!keepMsg) S.msg='';
     return S.o.api({ vapi:'crewboard', date:S.date }).then(function(r){
       if(!r||!r.ok){ S.d=null; S.el.innerHTML='<div class="center err">'+esc((r&&r.error)||'Не загрузилось')+'</div>'; return; }
-      S.d=r; draw(); carryCount(); packLoad(); if(!S.refs||Date.now()-S.refsAt>90000) loadRefs();
+      S.d=r; S.gh=null; draw(); carryCount(); packLoad(); flowLoad(); if(!S.refs||Date.now()-S.refsAt>90000) loadRefs();
     }).catch(function(){ S.el.innerHTML='<div class="center err">Связь оборвалась. <a href="javascript:void(0)" onclick="twCrewBoard.reload()">Повторить</a></div>'; });
   }
   // счётчик на кнопке «Недоделанное» (владелец 29.11.2026): сколько работ ждёт переноса на этот день; в прошедших днях переносить некуда.
@@ -178,7 +178,7 @@
   function merge(rows){
     (rows||[]).forEach(function(nr){ var p=person(nr.name); if(p){ p.tasks=nr.tasks; p.sent=nr.sent; p.status=nr.status; p.shift=nr.shift; } });
     draw();
-    carryCount(); packLoad();
+    carryCount(); packLoad(); if(S.flow&&Date.now()-S.flowAt>300000) flowLoad();
   }
   /* ── чужие правки: день перечитывается раз в 3 с и перерисовывается, только если на сервере он уже другой ── */
   var POLL_MS=3000;
@@ -194,7 +194,7 @@
       S.polling=0;
       // пока шёл запрос, здесь что-то сделали сами — ответ мог быть снят до нашей записи; возьмём следующий
       if(!r||!r.ok||rev!==S.rev||date!==S.date||!idle()||dayKey(r)===dayKey(S.d)) return;
-      S.undo=rebase(S.undo,S.date,people(),r.people||[]); S.d=r; draw(); packLoad();
+      S.undo=rebase(S.undo,S.date,people(),r.people||[]); S.d=r; S.gh=null; draw(); packLoad();
     }).catch(function(){ S.polling=0; });
   }
   // «↶» приводит день к снимку. Чужую правку вносим и в снимки, иначе отмена своего действия откатила бы работу второго человека.
@@ -577,7 +577,7 @@
       +'<span class="cb-ld'+cls+(mon&&mon.show?' past':'')+(busy?'':' zero')+'" title="занято часов из '+n1(cap)+'">'+(busy?n1(busy):'—')+'<i>/'+n1(cap)+'</i></span>'
       // на телефоне «✓ отправлено» — у правого края второй строки (место задаёт тема): в строке имени оно съедало место у фамилии
       +(p.sent&&nar?'<span class="cb-sent" title="задание отправлено">📨</span>':'')+barHtml(mon)+'</div>'
-      +'<div class="cb-lane" data-w="'+esc(p.name)+'">'+hl+p.tasks.map(function(t){ return blkHtml(t,sc); }).join('')+(S.pr?'':(p.extra||[]).map(function(e,i){ return xpHtml(e,sc,i); }).join(''))+'</div></div>';
+      +'<div class="cb-lane" data-w="'+esc(p.name)+'">'+hl+p.tasks.map(function(t){ return blkHtml(t,sc); }).join('')+(S.pr?'':(p.extra||[]).map(function(e,i){ return xpHtml(e,sc,i); }).join('')+ghHtml(p,sc))+'</div></div>';
   }
   function draw(){
     if(!S.d) return;
@@ -595,7 +595,7 @@
     // телефон лёжа: «план / сделано» уходит в строку даты (S.o.sum), своей строки над доской нет (владелец 01.12.2026)
     S.low=low();
     var sumH=sumHtml(ps), sumX=!!(S.o.sum&&!S.pr&&low()); if(S.o.sum) S.o.sum.innerHTML=sumX?sumH:'';
-    var top='<div class="cb-msg" id="cbMsg">'+msgHtml()+'</div>'+nackHtml(ps)+(sumX?'':sumH)
+    var top='<div class="cb-msg" id="cbMsg">'+msgHtml()+'</div>'+nackHtml(ps)+(sumX?'':sumH)+flowHtml()
       +'<div class="note hint'+(S.help?' show':'')+'" data-hb="1">Щёлкните по пустому месту в строке — добавить работу: начните писать (деталь, операция, заказ) и выберите из списка, или просто впишите текст и нажмите Enter. '
       +'Блок тянется мышью — по времени и на другого человека; за правый край растягивается. К работе можно дописать примечание — оно видно на блоке (✎), в раскрытии при наведении и уходит рабочему вместе с заданием. Скопировать блок: наведите на него и нажмите Ctrl+C (или щёлкните по блоку → «⧉ Копировать»), затем щёлкните по месту, куда вставить, — у другого человека, на другое время или в другом дне; Esc — убрать из буфера. Назначили не ту деталь — щёлкните по блоку и нажмите «✎ заменить»: блок, время и человек останутся. Отдать часть работы другому: щёлкните по блоку → «✂ Разделить» → кому и сколько штук → «Разделить». Потяните нижний край блока на соседние строки — работа разделится между этими людьми поровну. Людей переставляют за ⋮⋮. Длина блока считается из количества и расценки; растянутый вручную блок помнит свою длину. ⚠ — перед операцией сейчас лежит меньше, чем задано (это подсказка, а не запрет). Наведите на блок — подсветится цепочка этой детали на день: номера шагов по техпорядку, синим — что делается до, серым — после, красным — шаг, стоящий по времени не на своём месте; внизу та же цепочка словами. Если текст в блок не помещается, наведите на него — блок раскроется и покажет текст целиком; кнопка «Компактно / Подробно» переносит текст задач в блоках целиком. Работа, которая идёт сама (станок режет, человек занят другим): натяните её блок мышью на другую работу человека (или откройте блок и отметьте «Параллельно с другой работой») — он встанет узкой полосой над остальными, не сдвинет их и не займёт часы человека; стянете на свободное время — снова встанет в общую очередь. Кружок в начале блока — состояние работы: пустой — день прошёл, а работа не начата; с сектором — сделана часть (в блоке написано, сколько осталось); с часами и штриховкой — рабочий сдал, работа ждёт приёмки: нажмите на блок, поправьте число, если посчитано неверно, и «Принять»; с галочкой, зелёный — принята; красный — рабочий не согласен с записью. Зелёная часть блока — то, что принято бригадиром; штриховка — сдано рабочим и ждёт приёмки. Число на кнопке «Недоделанное» — сколько работ с прошлого дня можно перенести на этот; по нажатию откроется список — отметьте, что нести. У имени — «сделано / план» в ₽: план — работа в плане по расценкам, сделано — всё сданное нарядами за день с коэффициентом мастера (до налогов и премий). Красным «−N» — не добрали, зелёным «+N» — перевыполнили, «✓» — ровно, «ещё N» — сегодня, день идёт; полоска под именем того же цвета, риска на ней — где был план. В будущих днях — только план. Переделки ставятся как обычная работа: найдите «переделка» — расценка та же, что при подаче наряда (доля от операции), рядом видно, сколько лежит на переделке. Серая работа (текстом, без расценки) оплачивается по часам: по длине блока — сумма видна на блоке; поправить её можно в окне блока. Если человек сдал нарядом работу из плана другого, она сама переходит в его план: у того, у кого стояла, остаётся несделанное (или блок убирается), у сделавшего встаёт блок на то же время, а если оно занято — сразу после его работы. Зелёный блок с пунктирной рамкой «вне плана» — сдано нарядом (штуки и ₽), а в плане ни у кого такой работы не было.</div>'
       +(ps.length?'':'<div class="empty">На '+dmy(S.d.date)+' в табеле никого нет — добавьте людей кнопкой «＋ Человек».</div>')
@@ -846,9 +846,9 @@
 
   /* ── отмена: снимок дня до действия; вернуть = привести день к снимку ── */
   function snapshot(){ return JSON.stringify({ date:S.date, people:people().map(function(p){ return { name:p.name, tasks:p.tasks }; }) }); }
-  function remember(){ S.undo.push(snapshot()); if(S.undo.length>30) S.undo.shift(); drawActions(); }
+  function remember(){ S.gh=null; S.undo.push(snapshot()); if(S.undo.length>30) S.undo.shift(); drawActions(); }
   function undo(){
-    var raw=S.undo.pop(); drawActions(); if(!raw) return;
+    var raw=S.undo.pop(); S.gh=null; drawActions(); if(!raw) return;
     var b=JSON.parse(raw); if(b.date!==S.date) return;
     // пока идёт отмена, чужие правки не подтягиваем: промежуточное состояние дня приняли бы за чужую правку
     S.busy++; S.rev++;
@@ -927,7 +927,7 @@
   function onDown(e){
     S.touch=(e.pointerType==='touch'); S.actAt=Date.now(); hideTip(); unrelate(); S.over=null;
     if(S.touch||e.button||S.dlg) return;
-    var t=e.target, add=t.getAttribute&&t.getAttribute('data-add'); if(add||closest(t,'cb-xp')) return;
+    var t=e.target, add=t.getAttribute&&t.getAttribute('data-add'); if(add||closest(t,'cb-xp')||closest(t,'cb-gh')) return;
     var grip=closest(t,'cb-grip'), blk=closest(t,'cb-blk'), lane=closest(t,'cb-lane'), sc=scale();
     if(grip){ var row=closest(grip,'cb-row'); S.drag={ mode:'row', el:row, y0:e.clientY, moved:false }; row.classList.add('drag'); }
     else if(blk){
@@ -1016,6 +1016,7 @@
       if(mb&&mb.getAttribute('data-id')===mid){ mvOff(); return; }
       if(ml&&!ml.classList.contains('cb-hours')){ var mt=mb&&taskBy(mb.getAttribute('data-id')); dropAt(mid,ml.getAttribute('data-w'),mt?mt.t.start:minAt(ml,e.clientX,scale())); }
       mvOff(); return; }
+    if(closest(t,'cb-gh')){ ghTake(); return; }
     var nm=closest(t,'cb-nm'); if(nm){ openPerson(closest(nm,'cb-row').getAttribute('data-w')); return; }
     var xp=closest(t,'cb-xp'); if(xp){ openXp(closest(xp,'cb-row').getAttribute('data-w'),+xp.getAttribute('data-xp')); return; }
     if(!S.touch) return;
@@ -1081,7 +1082,7 @@
   /* ── окна ── */
   function openDlg(kind,html,st){
     closeDlg();
-    var bg=document.createElement('div'); bg.className='dlg-bg cb-dlg'; bg.innerHTML='<div class="dlg sm'+(kind==='edit'?' cb-ed':kind==='split'?' cb-spl':kind==='person'?' cb-prs':kind==='addp'?' cb-adp':kind==='carry'?' cb-car':kind==='send'?' cb-snd':'')+'">'+html+'</div>';
+    var bg=document.createElement('div'); bg.className='dlg-bg cb-dlg'; bg.innerHTML='<div class="dlg sm'+(kind==='edit'?' cb-ed':kind==='split'?' cb-spl':kind==='person'?' cb-prs':kind==='addp'?' cb-adp':kind==='carry'?' cb-car':kind==='send'?' cb-snd':kind==='flow'||kind==='check'?' cb-hlp':'')+'">'+html+'</div>';
     bg.addEventListener('mousedown',function(e){ if(e.target===bg) closeDlg(); });
     document.body.appendChild(bg); S.dlg=st||{}; S.dlg.kind=kind; S.dlg.bg=bg;
   }
@@ -1149,7 +1150,7 @@
     else {
       // количество: у следующей операции той же детали — столько же, сколько у выбранной перед ней; иначе — что лежит перед операцией (или осталось по заказу)
       var prev=null; d.bag.forEach(function(x){ if(x.r.order===r.order&&lc(x.r.detail)===lc(r.detail)&&x.r.model===r.model&&x.r.rank<r.rank&&(!prev||x.r.rank>prev.r.rank)) prev=x; });
-      var have=r.avail>0?r.avail:r.left, q=prev&&prev.q>0?(r.left>0?Math.min(prev.q,r.left):prev.q):(have>0?have:'');
+      var have=r.avail>0?(r.left>0?Math.min(r.avail,r.left):r.avail):r.left, q=prev&&prev.q>0?(r.left>0?Math.min(prev.q,r.left):prev.q):(have>0?have:'');
       d.bag.push({ r:r, q:q, qa:q, col:r.cols&&r.cols.length===1?r.cols[0].id:'' });
     }
     dlgList(true); bagDraw();
@@ -1262,12 +1263,112 @@
     if(cur){ patch.cut=cur.id; var ci=$('cbCutN'); if(ci&&String(ci.value).trim()!==''){ cutN=num(ci.value); if(!(cutN>=0)){ dlgErr('Сколько сделано — число'); return; } } }
     if(d&&d.busy) return; if(d) d.busy=true;
     closeDlg(); remember();
-    var who=shortName(name), go=function(){ send({ vapi:'crewtask', date:S.date, worker:name, patch:JSON.stringify(patch) },function(r){ merge(r.rows);
+    var who=shortName(name), had=taskIds(name), go=function(){ send({ vapi:'crewtask', date:S.date, worker:name, patch:JSON.stringify(patch) },function(r){ merge(r.rows); ghNext(name,had);
       if(ins) say('＋ '+esc(who)+': встало в '+hm(ins.start)+(o.k==='tech'?' по техпорядку':'')+', работ сдвинулось: '+ins.push+' · «↶» вернёт');
       if(patch.at) say((cur?'⚡ '+esc(who)+': новое задание сейчас, «'+esc(tLabel(cur))+'» продолжится после него':'＋ '+esc(who)+': задание поставлено, несделанное сдвинулось')+(isToday()?' · рабочему придёт сообщение, если задание дня ему уже отправляли':'')); }); };
     if(cur&&cutN>0&&cutN!==cur.done) send({ vapi:'crewdone', date:S.date, id:cur.id, total:String(cutN) },function(r){ merge(r.rows); go(); },function(e){ say('Не записал сделанное по текущей: '+esc(e)+' — новое задание не поставлено',1); });
     else go();
   }
+
+  // ─── помощь планировать (владелец 13.12.2026: «хочу, чтобы бригадир сам научился планировать») ───
+  // Строка над доской: на сколько дней лежит работы перед каждым участком, узкое место — первым. Нажал участок — его работы, сверху то, что держит
+  // ближайший комплект; нажал работу — кому дать. «Проверить план» — замечания к уже расставленному дню. Считает сервер (crewflow, crewcheck); решает человек.
+  function flowLoad(){
+    var date=S.date; if(S.flow&&S.flow.date!==date) S.flow=null;
+    if(!S.d||S.d.date<S.d.today) return;
+    S.flowAt=Date.now();
+    S.o.api({ vapi:'crewflow', date:date }).then(function(r){ if(!r||!r.ok||date!==S.date) return; S.flow=r; flowDraw(); }).catch(function(){});
+  }
+  function flowDraw(){ var e=$('cbFlow'); if(e) e.outerHTML=flowHtml(); }
+  function flowHtml(){
+    if(S.pr||low()||!S.d||S.d.date<S.d.today||!people().length) return '';
+    var f=S.flow;
+    return '<div class="cb-flow" id="cbFlow"><span class="cb-flw">'+(narrow()?'':'<span class="cb-flk">Запас работы, дней</span>')+(f?f.sites.map(function(s,i){
+        return '<button class="cb-fst'+(s.neck?' neck':'')+(s.days<1?' lo':'')+'" onclick="twCrewBoard._flow('+i+')" title="'+(s.neck?'узкое место: ещё один человек здесь даст больше всего упакованного. ':'')+'На столько дней лежит работы перед участком. Нажмите — что там делать">'+esc(s.site)+' <b>'+n1(s.days)+'</b></button>'; }).join(''):'<span class="cb-flk">считаю…</span>')
+      +'</span><button class="sec sm" onclick="twCrewBoard._check()">✓ Проверить'+(narrow()?'':' план')+'</button></div>';
+  }
+  // сколько этой работы уже стоит на доске этого дня (несделанное)
+  function planned(key,op){ var n=0; people().forEach(function(p){ p.tasks.forEach(function(t){ if(!t.op||t.unplanned||lc(t.op)!==lc(op)) return;
+    (isM(t)?t.items:[t]).forEach(function(x){ if(lc(x.order+' · '+(t.model?t.eq+' · '+t.model:x.detail))===lc(key)) n+=Math.max(0,x.qty-(x.done||0)); }); }); }); return n; }
+  function refKey(r){ return r.order+' · '+(r.level==='изделие'?r.eq+' · '+r.model:r.detail); }
+  function refBy(key,op){ var rs=S.refs||[], i; for(i=0;i<rs.length;i++) if(rs[i].fin==null&&lc(rs[i].op)===lc(op)&&lc(refKey(rs[i]))===lc(key)) return rs[i]; return null; }
+  function skillOf(op,name){ var s=S.flow&&S.flow.skills[lc(op)]; return (s&&s[name])||0; }
+  function siteRows(s){ return s.rows.map(function(x){ var can=r2(x.can-planned(x.key,x.op)), r=can>0?refBy(x.key,x.op):null;
+    // упаковка: одни и те же детали нужны разным товарам — «можно» после всего, что уже стоит в плане (crewpack)
+    if(r&&r.pk) can=Math.min(can,r.avail);
+    return { x:x, can:can, r:can>0?r:null }; }).filter(function(y){ return y.r; }); }
+  function openFlow(i){
+    var s=S.flow&&S.flow.sites[i]; if(!s) return;
+    var rows=siteRows(s).slice(0,12);
+    openDlg('flow','<div class="cb-dh"><span><b>'+esc(s.site)+'</b><span class="cb-hint">'+(s.neck?'узкое место · ':'')+'работы на '+n1(s.days)+' дн</span></span>'+xBtn()+'</div>'
+      +'<div class="cb-list" id="cbFl">'+(!S.refs?'<div class="muted cb-li0">список работ загружается, откройте ещё раз</div>':rows.length?rows.map(function(y,n){
+        return '<div class="cb-li" role="button" tabindex="0" data-i="'+n+'"><span class="cb-dot'+colorOf(y.r.group)+'"></span><span class="cb-lt"><b>'+esc(y.x.op)+'</b> · '+esc(y.x.item)+'<i><b class="cb-o">'+esc(y.x.order)+'</b>'+(y.x.holds?' · для «'+esc(y.x.holds)+'»':'')+'</i></span>'
+          +'<span class="cb-ln">'+qtyS(y.can)+' шт<i>'+Math.round(y.can*y.r.rate)+' ₽</i></span></div>'; }).join(''):'<div class="muted cb-li0">всё, что здесь лежит, уже в плане</div>')+'</div>',{});
+    onRow('cbFl',function(n){ openWho(rows[n],i); });
+  }
+  function onRow(id,f){ var g=function(e){ var li=closest(e.target,'cb-li'), n=li&&li.getAttribute('data-i'); if(n!=null) f(+n); }, el=$(id);
+    el.addEventListener('click',g); el.addEventListener('keydown',function(e){ if(e.key==='Enter'||e.key===' '){ e.preventDefault(); g(e); } }); }
+  // кому дать: сверху те, кто эту операцию делает чаще, при равном — у кого сегодня меньше работы
+  function openWho(y,i){
+    var ps=people().filter(function(p){ return p.status!=='не вышел'; }).map(function(p){ var b=0; p.tasks.forEach(function(t){ if(!t.unplanned&&!t.ov) b+=t.dur; }); return { p:p, n:skillOf(y.x.op,p.name), b:b }; });
+    var g=function(n){ return n>=10?2:n>=2?1:0; };
+    ps.sort(function(a,b){ return g(b.n)-g(a.n)||a.b-b.b||b.n-a.n; });
+    openDlg('flow','<div class="cb-dh"><span><b>Кому</b><span class="cb-hint">'+esc(y.x.op)+' · '+esc(y.x.item)+' · '+qtyS(y.can)+' шт</span></span>'+xBtn()+'</div>'
+      +'<div class="cb-list" id="cbFl">'+ps.map(function(q,n){ return '<div class="cb-li" role="button" tabindex="0" data-i="'+n+'"><span class="cb-lt"><b>'+esc(nm2(q.p.name))+'</b><i>'+['почти не делал','делал','делает часто'][g(q.n)]+'</i></span><span class="cb-ln">'+(q.b?'занят '+durS(q.b):'свободен')+'</span></div>'; }).join('')+'</div>'
+      +'<div><button class="gho sm" id="cbFlB">← к списку работ</button></div>',{});
+    $('cbFlB').addEventListener('click',function(){ openFlow(i); });
+    onRow('cbFl',function(n){ openAdd(ps[n].p.name,null); var d=S.dlg; if(!d) return; d.list=[y.r]; pick(0); if(d.bag[0]){ d.bag[0].q=d.bag[0].qa=y.can; bagDraw(); } });
+  }
+  var ORDER=['Закрыть день: принять наряды, спросить о несданном, внести переучёт','Узкое место — первым: два человека, чтобы не встало в обед','Раскрою — работу на день: без него через два дня встанут все','Остальным — крупные партии, на весь день, сначала то, что держит ближайший комплект','Проверить план, исправить и разослать'];
+  function openCheck(){
+    openDlg('check','<div class="cb-dh"><span><b>Проверка плана</b><span class="cb-hint">на <b>'+dmy(S.date)+'</b></span></span>'+xBtn()+'</div><div id="cbCk"><div class="muted cb-li0">проверяю…</div></div>'
+      +'<details class="cb-ordr"><summary>Порядок планирования</summary><ol>'+ORDER.map(function(x){ return '<li>'+x+'</li>'; }).join('')+'</ol></details>',{});
+    var d=S.dlg, fail=function(t){ if(S.dlg===d) $('cbCk').innerHTML='<div class="err cb-li0">'+esc(t)+'</div>'; };
+    S.o.api({ vapi:'crewcheck', date:S.date }).then(function(r){ if(S.dlg!==d) return; if(!r||!r.ok){ fail((r&&r.error)||'не проверилось'); return; } d.r=r; checkDraw(); }).catch(function(){ fail('Связь оборвалась, попробуйте ещё раз'); });
+    d.bg.addEventListener('click',function(e){ var a=closest(e.target,'cb-ckr'), m=closest(e.target,'cb-ckm'); if(m){ var k=m.getAttribute('data-k'); if(k) d.open=(d.open||{}), d.open[k]=1; else d.all=1; checkDraw(); }
+      else if(a){ var p=a.getAttribute('data-i').split('.'); checkGo(d.groups[+p[0]].rows[+p[1]]); } });
+  }
+  // не больше пяти видов замечаний и четырёх строк в каждом: остальное — по нажатию, с числом
+  function checkDraw(){
+    var d=S.dlg, g=d.r.groups, cap=function(t){ return t.charAt(0).toUpperCase()+t.slice(1); }, vis=d.all?g:g.slice(0,5); d.groups=g;
+    $('cbCk').innerHTML=d.r.empty?'<div class="muted cb-li0">На этот день работ ещё не поставили.</div>':!g.length?'<div class="ok cb-li0">Замечаний нет — можно рассылать.</div>'
+      :vis.map(function(x,i){ var op=d.open&&d.open[x.kind], rs=op||x.rows.length<=5?x.rows:x.rows.slice(0,4);
+        return '<div class="cb-ckg'+(x.bad?' bad':'')+'"><b>'+esc(cap(x.title))+(x.rows.length>1?' <i>'+x.rows.length+'</i>':'')+'</b>'+rs.map(function(y,j){ return '<button class="cb-ckr" data-i="'+i+'.'+j+'">'+esc(y.what)+'</button>'; }).join('')
+          +(rs.length<x.rows.length?'<button class="cb-ckm" data-k="'+x.kind+'">ещё '+(x.rows.length-rs.length)+'</button>':'')+'</div>'; }).join('')
+        +(vis.length<g.length?'<button class="cb-ckm">ещё замечания: '+(g.length-vis.length)+'</button>':'');
+  }
+  // замечание ведёт к месту: участок — его работы, блок или человек — подсветить на доске
+  function checkGo(y){
+    if(y.site&&S.flow){ for(var i=0;i<S.flow.sites.length;i++) if(S.flow.sites[i].site===y.site){ openFlow(i); return; } }
+    closeDlg(); var ids=y.ids||[], el=[], a=S.el.querySelectorAll(ids.length?'.cb-blk':'.cb-row'), k;
+    for(k=0;k<a.length;k++) if(ids.length?ids.indexOf(a[k].getAttribute('data-id'))>=0:a[k].getAttribute('data-w')===y.who) el.push(a[k]);
+    if(!el.length) return;
+    try{ el[0].scrollIntoView({ block:'center', inline:'center' }); }catch(e){ el[0].scrollIntoView(); }
+    el.forEach(function(x){ x.classList.add('hit'); }); S.actAt=Date.now(); setTimeout(function(){ el.forEach(function(x){ x.classList.remove('hit'); }); },4000);
+  }
+  // Серая подсказка «что дальше» (идея владельца 13.12.2026): поставил работу — следом у этого же человека серым одна следующая; нажал — встала, сделал
+  // что-то другое — исчезла. Правило: следующая операция этой же детали, если человек её делает; иначе — узкое место, та же операция, ближайший комплект.
+  function taskIds(name){ var p=person(name), o={}; if(p) p.tasks.forEach(function(t){ o[t.id]=1; }); return o; }
+  function ghNext(name,had){
+    var p=person(name), c=cfg(), last=null; S.gh=null; if(!p||!S.flow||!S.refs||S.d.date<S.d.today) return;
+    p.tasks.forEach(function(t){ if(!had[t.id]&&!t.unplanned&&!t.ov) last=t; }); if(!last) return;
+    var at=Math.max(busyTo(p),isToday()?Math.ceil(mskNow()/c.snap)*c.snap:0), free=c.to-at, g=null; if(free<30) return;
+    var fit=function(r){ return Math.floor(free/60*c.hourRate*c.efficiency/r.rate); };
+    // следующая операция той же детали; учётные шаги без расценки («Приёмка покраски», «Склад шлифовки») проходим насквозь
+    if(last.op&&!mMany(last)){ var r=refOf(last), n, i, key=r&&refKey(r); for(n=0;r&&n<5;n++){ var nx=null; for(i=0;i<S.refs.length;i++) if(S.refs[i].fin==null&&S.refs[i].prev&&lc(S.refs[i].prev)===lc(r.op)&&refKey(S.refs[i])===key){ nx=S.refs[i]; break; } r=nx; if(r&&r.rate>0) break; }
+      if(r&&r.rate>0&&skillOf(r.op,name)>=2){ var q=Math.floor(Math.min(last.qty,r.left-planned(key,r.op),fit(r))); if(q>0&&q>=Math.min(20,last.qty)) g={ r:r, q:q, why:'следующая операция этой детали', col:last.colour&&(r.cols||[]).some(function(x){ return x.id===last.colour.id; })?last.colour.id:'' }; } }
+    if(!g){ var all=[]; S.flow.sites.forEach(function(s){ siteRows(s).forEach(function(y,i){ var same=last.op&&lc(y.x.op)===lc(last.op);
+        all.push({ y:y, why:s.neck?'узкое место: '+s.site:(same?'та же операция':(y.x.holds?'для «'+y.x.holds+'»':s.site)), k:(s.neck?0:same?1000:y.x.holds?2000:3000)+i }); }); });
+      all.sort(function(a,b){ return a.k-b.k; });
+      for(var j=0;j<all.length&&!g;j++){ var z=all[j], zq=Math.floor(Math.min(z.y.can,fit(z.y.r))); if(skillOf(z.y.x.op,name)<3||zq*z.y.r.rate<8||(zq<20&&z.y.can>=40)) continue; g={ r:z.y.r, q:zq, why:z.why, col:'' }; } }
+    if(!g) return; g.name=name; g.at=at; g.dur=Math.min(free,calcDur(g.q,g.r.rate)); S.gh=g; draw();
+  }
+  function ghHtml(p,sc){ var g=S.gh; if(!g||g.name!==p.name) return '';
+    var what=g.r.op+' · '+(g.r.model||g.r.detail)+' · '+qtyS(g.q)+' шт';
+    return '<button class="cb-gh" style="left:'+((g.at-sc.from)/sc.span*100).toFixed(3)+'%;width:'+(g.dur/sc.span*100).toFixed(3)+'%" title="'+esc(what+' — '+g.why)+'. Нажмите — поставить"><b>＋ '+esc(what)+'</b><i>'+esc(g.why)+'</i></button>'; }
+  function ghTake(){ var g=S.gh, r=g&&g.r; if(!r||S.busy) return; S.gh=null;
+    var np={ op:r.op, detail:r.detail, order:r.order, eq:r.eq, model:r.model, rate:r.rate, qty:g.q, title:'' }; if(r.canMachine) np.machine=r.mach?1:0; if(g.col) np.colourId=g.col;
+    create(g.name,np); }
 
   // ─── телефон бригадира (владелец 29.11.2026): день человека списком, «＋ Новое задание», «когда», частые операции квадратиками ───
   function mskNow(){ var d=new Date(); return ((d.getUTCHours()+3)%24)*60+d.getUTCMinutes(); }   // Минск, не часы телефона
@@ -2156,6 +2257,6 @@
     // оболочка просит обновиться при возврате на вкладку: день подтягиваем на месте (прокрутка и «↶» остаются), а не собираем доску заново
     refresh:function(){ if(S.d&&S.el.querySelector('.cb')) poll(); else load(true); },
     undo:undo, addPerson:addPerson, carry:carry, _carryGo:carryGo, sendAll:sendAll, _sendGo:sendGo, print:print, _printOn:printOn, _printOff:printOff,
-    _help:function(){ S.help=!S.help; draw(); }, _det:function(){ setView(!isDet()); }, _back:back, _addPicked:addPicked, _save:saveEdit, _edit:openEdit, _done:function(){ doneSend(false); }, _undone:doneUndo, _accept:function(){ doneSend(true); }, _koef:koefSend, _del:delEdit, _copy:function(){ var d=S.dlg; if(!d) return; var id=d.id; closeDlg(); copyBlk(id); }, _clipOff:clipOff, _rebase:rebase, _close:closeDlg, _shift:setShift, _remove:removePerson, _sendOne:sendOne, _new:newTask, _mvOff:mvOff, _zoom:zoom, _view:setView
+    _flow:openFlow, _check:openCheck, _help:function(){ S.help=!S.help; draw(); }, _det:function(){ setView(!isDet()); }, _back:back, _addPicked:addPicked, _save:saveEdit, _edit:openEdit, _done:function(){ doneSend(false); }, _undone:doneUndo, _accept:function(){ doneSend(true); }, _koef:koefSend, _del:delEdit, _copy:function(){ var d=S.dlg; if(!d) return; var id=d.id; closeDlg(); copyBlk(id); }, _clipOff:clipOff, _rebase:rebase, _close:closeDlg, _shift:setShift, _remove:removePerson, _sendOne:sendOne, _new:newTask, _mvOff:mvOff, _zoom:zoom, _view:setView
   };
 })();
