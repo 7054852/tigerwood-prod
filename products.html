@@ -1347,6 +1347,12 @@ function pkCardHtml(b,kind){
     +' ещё и в «Работе над товаром» выше: считается дважды. <button class="btn sm" onclick="pkDupFix()">Убрать оттуда</button></div></div>';
   // что вкручивают в детали в цехе — в пакет не кладётся: видно, куда делись винты и втулки
   if(!box){ var om={}, ol=[]; (b.details||[]).concat(b.components||[]).forEach(function(d){ (d.opMats||[]).forEach(function(x){ if(!om[x.name]){ om[x.name]={q:0}; ol.push(x.name); } om[x.name].q+=x.qty*(Number(d.qty)||0); }); });
+    // то же лежит и в пакете или коробке (деталь добавили в товар позже) — говорим прямо и даём убрать
+    kits.forEach(function(k,i){ if(k.packKind==='tare') return; (k.parts||[]).forEach(function(x,j){ if(x.type!=='material'||!om[x.name]) return; om[x.name].two=1;
+      h+='<div class="warn" style="font:var(--t-small);margin-top:var(--s-2)">«'+esc(x.name)+'» и ставим в детали ('+pkNum(om[x.name].q)+' на товар), и кладём в «'+esc(k.name)+'» ('+pkNum(x.qty)+'). <button class="btn sm" onclick="kitDel('+i+','+j+')">Убрать оттуда</button></div>'; }); });
+    (b.materials||[]).forEach(function(x){ if(!om[x.name]) return; om[x.name].two=1;
+      h+='<div class="warn" style="font:var(--t-small);margin-top:var(--s-2)">«'+esc(x.name)+'» и ставим в детали ('+pkNum(om[x.name].q)+' на товар), и стоит ниже в материалах товара ('+pkNum(x.qty)+') — считается дважды.</div>'; });
+    ol=ol.filter(function(n){ return !om[n].two; });
     if(ol.length) h+='<div class="muted" style="font:var(--t-small);margin-top:var(--s-2)">Ставим в детали на работе, в пакет не кладём: '+ol.map(function(n){ return esc(n)+' × '+pkNum(om[n].q); }).join(', ')+'</div>'; }
   var ki=-1; if(rec) kits.forEach(function(k,i){ if(pkey(k.name)===pkey(rec.name)) ki=i; });
   if(ki>=0&&(ownBox||!box||(kits[ki].parts||[]).length)){ var k=kits[ki], np=(k.parts||[]).length;
@@ -1418,10 +1424,14 @@ function pkDupFix(){ PKKIND='box'; if(pkBusy()) return; var b=BOM[pkey(CARD)], d
   if(hit) editSave(); }
 function kitOf(ki){ var b=BOM[pkey(CARD)]; return b&&b.kits&&b.kits[ki]; }
 function kitParts(k){ return (k.parts||[]).map(function(x){ return x.type==='material'?{material:x.name,qty:x.qty}:{detail:x.name,qty:x.qty}; }); }
-function kitPut(ki,parts){ var k=kitOf(ki); if(!k) return;
-  apiPost({vapi:'compsave', name:k.name, data:JSON.stringify({parts:parts}), rev:BOMREV||''}).then(function(r){
+// KITASK — кладут то, что уже ставим в деталь на работе: сервер не записал и спрашивает
+var KITASK=null;
+function kitPut(ki,parts,dup){ var k=kitOf(ki); if(!k) return; KITASK=null;
+  apiPost({vapi:'compsave', name:k.name, data:JSON.stringify({parts:parts}), rev:BOMREV||'', dup:dup?'1':''}).then(function(r){
     PKKIND=k.packKind==='furn'?'furn':'box';
     if(r&&r.stale){ cardRefresh(function(){ pkMsg(esc(r.error)+' Экран обновлён — повторите правку.'); }); return; }
+    if(r&&r.twice){ KITASK={ki:ki,parts:parts};
+      pkMsg(esc(r.error)+' <button class="btn sm pri" onclick="KITASK=null;cardRefresh()">Не класть</button> <button class="btn sm" onclick="if(KITASK)kitPut(KITASK.ki,KITASK.parts,1)">Всё равно положить</button>'); return; }
     if(!r||!r.ok){ pkMsg(esc((r&&r.error)||'не сохранилось')); return; }
     KITFOCUS=ki; cardRefresh(); });
 }
