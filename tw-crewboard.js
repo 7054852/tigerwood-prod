@@ -256,14 +256,15 @@
   }
   // операция a делается раньше b на одном пути детали
   function isBefore(a,b){ return !!ancOf(b)[lc(a.op)]; }
-  // связаны ли работы в этот день. Общий шаг двух путей («Приёмка покраски» — и после лака, и после белого) относится к работе, только если её детали
-  // до него сегодня дойдут: все оплачиваемые операции между ними тоже стоят в плане (владелец 14.12.2026: «приёмку тоже привязало к грунтовке цвета»)
-  function linked(a,b,strict){
+  // связаны ли работы в этот день: детали дойдут от одной до другой, только если все оплачиваемые операции между ними тоже стоят в плане.
+  // Разрыв — значит это разные детали: в грунтовку идут уже отшлифованные, а не те, у которых сегодня торцы (владелец 14.12.2026:
+  // «приёмку тоже привязало к грунтовке цвета», «связало операции, которые с разрывом идут»)
+  function linked(a,b){
     if(!isBefore(a,b)) return false;
-    var f=wayOf(b), pv=preds(b), i; strict=strict||pv.length>1;
+    var f=wayOf(b), pv=preds(b), i;
     for(i=0;i<pv.length;i++){ if(lc(pv[i])===lc(a.op)) return true;
-      var p=f[lc(pv[i])]; if(!p||!isBefore(a,p)||(strict&&p.rate>0&&!p.auto&&!inDay(p))) continue;
-      if(linked(a,p,strict)) return true; }
+      var p=f[lc(pv[i])]; if(!p||!isBefore(a,p)||(p.rate>0&&!p.auto&&!inDay(p))) continue;
+      if(linked(a,p)) return true; }
     return false;
   }
   function inDay(r){ return people().some(function(p){ return p.tasks.some(function(t){ return refOf(t)===r; }); }); }
