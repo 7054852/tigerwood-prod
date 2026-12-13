@@ -172,7 +172,7 @@
       +(took?'<div class="t">раньше в плане '+esc(packNames(pk.by))+', иначе было бы '+qtyS(pk.alone)+'</div>':'')+'</div>';
   }
   function loadRefs(){
-    return S.o.api({ vapi:'crewrefs' }).then(function(r){ if(r&&r.ok){ S.refs=r.rows||[]; S.freq=r.freq||{}; S.refsAt=Date.now(); packApply(); draw(); if(S.dlg&&S.dlg.kind==='add') dlgList(); } }).catch(function(){});
+    return S.o.api({ vapi:'crewrefs' }).then(function(r){ if(r&&r.ok){ S.refs=r.rows||[]; S.refIx=null; S.freq=r.freq||{}; S.refsAt=Date.now(); packApply(); draw(); if(S.dlg&&S.dlg.kind==='add') dlgList(); } }).catch(function(){});
   }
   // ответ записи несёт строки затронутых людей — подменяем их на месте, без перезагрузки дня
   function merge(rows){
@@ -242,6 +242,31 @@
       if(r.level==='изделие'?(t.model&&lc(r.model)===lc(t.model)&&lc(r.eq)===lc(t.eq)):lc(r.detail)===lc(t.detail)) return r; }
     return null;
   }
+  // Одна деталь идёт разными путями: одни стойки под лак, другие под белый. Пути не смешиваем: «до» операции — только то, что стоит перед ней
+  // в её собственном пути (14.12.2026: наведение на «Грунтовку под цвет» показывало следующей «Перетирку Лака»).
+  function preds(r){ return r.prevs||(r.prev?[r.prev]:[]); }
+  function wayOf(r){
+    if(!S.refIx){ S.refIx={}; S.refs.forEach(function(x){ if(x.fin!=null) return; var k=lc(refKey(x)); (S.refIx[k]=S.refIx[k]||{})[lc(x.op)]=x; }); }
+    return S.refIx[lc(refKey(r))]||{};
+  }
+  function ancOf(r){
+    if(r.anc) return r.anc; var f=wayOf(r), o={}, st=preds(r).slice();
+    while(st.length){ var k=lc(st.pop()); if(o[k]) continue; o[k]=1; if(f[k]) st=st.concat(preds(f[k])); }
+    delete o[lc(r.op)]; r.anc=o; return o;
+  }
+  // операция a делается раньше b на одном пути детали
+  function isBefore(a,b){ return !!ancOf(b)[lc(a.op)]; }
+  // связаны ли работы в этот день. Общий шаг двух путей («Приёмка покраски» — и после лака, и после белого) относится к работе, только если её детали
+  // до него сегодня дойдут: все оплачиваемые операции между ними тоже стоят в плане (владелец 14.12.2026: «приёмку тоже привязало к грунтовке цвета»)
+  function linked(a,b,strict){
+    if(!isBefore(a,b)) return false;
+    var f=wayOf(b), pv=preds(b), i; strict=strict||pv.length>1;
+    for(i=0;i<pv.length;i++){ if(lc(pv[i])===lc(a.op)) return true;
+      var p=f[lc(pv[i])]; if(!p||!isBefore(a,p)||(strict&&p.rate>0&&!p.auto&&!inDay(p))) continue;
+      if(linked(a,p,strict)) return true; }
+    return false;
+  }
+  function inDay(r){ return people().some(function(p){ return p.tasks.some(function(t){ return refOf(t)===r; }); }); }
   // после «Покраски в цвет» цветной блок считает только свой цвет (владелец 12.12.2026: «дойдёт 804 — но такого цвета столько не дойдёт»):
   // лежит — по цвету места (colLie), план — блоки того же цвета
   function colAfter(x,cid){ return !!(cid&&x&&x.colLie); }
@@ -251,8 +276,9 @@
     var pk=r.level==='изделие'&&S.pack&&S.pack.tasks[t.id];
     if(pk) return { ref:r, who:[], pk:pk, first:false, warn:!!pk.hold&&packNeed(t)>pk.can+0.001, over:t.qty>r.left+0.001 };
     var prevQty=0, who=[];
+    var pv=preds(r).map(lc);
     if(r.prev) people().forEach(function(p){ p.tasks.forEach(function(x){
-      if(x.id!==t.id&&x.order===t.order&&lc(x.detail)===lc(t.detail)&&lc(x.op)===lc(r.prev)&&(!colAfter(r,colId(t))||colId(x)===colId(t))){ prevQty+=x.qty; who.push(shortName(p.name)+' с '+hm(x.start)+(x.qty?' ('+qtyS(x.qty)+' шт)':'')); } }); });
+      if(x.id!==t.id&&x.order===t.order&&lc(x.detail)===lc(t.detail)&&pv.indexOf(lc(x.op))>=0&&(!colAfter(r,colId(t))||colId(x)===colId(t))){ prevQty+=x.qty; who.push(shortName(p.name)+' с '+hm(x.start)+(x.qty?' ('+qtyS(x.qty)+' шт)':'')); } }); });
     // у первой операции детали (упаковка фурнитуры, раскрой) перед ней ничего не «лежит»: ⚠ не ставим, сверх заказа — просто пометка
     return { ref:r, who:who, first:!r.prev, warn:!!r.prev&&t.qty>0&&t.qty>avOf(r,colId(t))+prevQty+0.001, over:t.qty>r.left+0.001 };
   }
@@ -262,19 +288,24 @@
      Готово = лежит после операции (avail следующего шага), в т. ч. «+N не принято» — наряд подан, мастер ещё не принял. */
   function pathOf(t,h){
     if(!h||!h.ref||h.ref.level==='изделие'||h.ref.fin!=null) return null;
-    var r=h.ref, all=(S.refs||[]).filter(function(x){ return x.order===r.order&&x.level!=='изделие'&&x.fin==null&&lc(x.detail)===lc(r.detail); });
-    var at=function(k){ for(var i=0;i<all.length;i++) if(all[i].rank===k) return all[i]; return null; };
-    var steps=all.filter(function(x){ return x.rank<r.rank; }).sort(function(a,b){ return a.rank-b.rank; }).slice(-6);
+    var r=h.ref, fam=wayOf(r), anc=ancOf(r), steps=[], fk;
+    for(fk in fam) if(anc[fk]) steps.push(fam[fk]);
+    steps=steps.sort(function(a,b){ return a.rank-b.rank; }).slice(-6);
     if(!steps.length) return null;
     // план дня на операции этой детали: остаток блоков (план − уже сдано), кроме этого блока
     var cid=colId(t), planOf=function(x){ var op=x.op, mono=!!cid&&!!(x.colLie||x.byCol), q=0, who=[]; people().forEach(function(p){ p.tasks.forEach(function(y){
       if(y.id!==t.id&&y.order===r.order&&lc(y.detail)===lc(r.detail)&&lc(y.op)===lc(op)&&(!mono||colId(y)===cid)){ var rest=Math.max(0,(y.qty||0)-(y.done||0)); if(rest>0){ q+=rest; who.push(shortName(p.name)+' '+qtyS(rest)); } } }); }); return { q:q, who:who }; };
-    var come=0, rows=steps.map(function(x){
-      var pl=planOf(x), inp=x.rank===0?Infinity:avOf(x,cid)+come, thr=Math.min(pl.q,inp), nx=at(x.rank+1)||{}, cn=colAfter(nx,cid);
-      come=thr;
-      return { op:x.op, pend:cn?0:(nx.pend||0), ok:cn?avOf(nx,cid):Math.max(0,(nx.avail||0)-(nx.pend||0)), plan:pl.q, who:pl.who, thr:thr, inp:inp };
+    // что дойдёт до операции — сумма по её предыдущим; что лежит после операции — перед следующими за ней на пути к этому блоку.
+    // ponytail: на развилке (шлифовка → лак и белый) дошедшее считается доступным обоим путям; делить — когда станет мешать
+    var thrs={}, comeTo=function(x){ return preds(x).reduce(function(a,o){ return a+(thrs[lc(o)]||0); },0); };
+    var rows=steps.map(function(x){
+      var pl=planOf(x), inp=!preds(x).length?Infinity:avOf(x,cid)+comeTo(x), thr=Math.min(pl.q,inp), cn=false, lies=0, pend=0;
+      thrs[lc(x.op)]=thr;
+      steps.concat([r]).forEach(function(nx){ if(preds(nx).map(lc).indexOf(lc(x.op))<0) return;
+        if(colAfter(nx,cid)){ cn=true; lies+=avOf(nx,cid); } else { pend+=nx.pend||0; lies+=Math.max(0,(nx.avail||0)-(nx.pend||0)); } });
+      return { op:x.op, pend:pend, ok:lies, plan:pl.q, who:pl.who, thr:thr, inp:inp };
     });
-    return { r:r, rows:rows, come:come, others:planOf(r), cid:cid };
+    return { r:r, rows:rows, come:comeTo(r), others:planOf(r), cid:cid };
   }
   function supplyHtml(t,h,qty,open){
     if(h&&h.pk) return packHtml(t,h.pk,qty);
@@ -321,7 +352,7 @@
     if(h.warn) a.push('⚠ перед операцией лежит '+qtyS(h.ref.avail)+pn+' из '+qtyS(t.qty)+' шт');
     else if(!h.first&&t.qty>h.ref.avail+0.001) a.push('лежит '+qtyS(h.ref.avail)+' шт'+pn+', остальное даст предыдущая операция');
     else if(h.ref.pend>0) a.push('лежит '+qtyS(h.ref.avail)+' шт'+pn);
-    if(h.ref.prev) a.push('предыдущая — «'+h.ref.prev+'»: '+(h.who.length?h.who.join(', '):'сегодня ни у кого не стоит'));
+    if(h.ref.prev) a.push('предыдущая — '+preds(h.ref).map(function(o){ return '«'+o+'»'; }).join(' или ')+': '+(h.who.length?h.who.join(', '):'сегодня ни у кого не стоит'));
     if(h.over) a.push(h.ref.left>0?('по заказу осталось '+qtyS(h.ref.left)+' шт'+(h.first?' — остальное сверх заказа, впрок':'')):('по заказу уже сделано '+qtyS(h.ref.done)+' из '+qtyS(h.ref.need)+' — это сверх заказа'));
     return a.join(' · ');
   }
@@ -758,10 +789,12 @@
     var g={}, keys=[], n=0; S.prCh={}; S.prChN=0;
     people().forEach(function(p){ p.tasks.forEach(function(t){
       if(!t.op||!t.detail) return; var r=refOf(t); if(!r) return;
-      var k=lc(t.order+'|'+t.detail); if(!g[k]){ g[k]=[]; keys.push(k); } g[k].push({ t:t, rank:r.rank }); }); });
-    keys.forEach(function(k){
-      var l=g[k], ranks=[]; l.forEach(function(x){ if(ranks.indexOf(x.rank)<0) ranks.push(x.rank); });
-      if(ranks.length<2) return;
+      var k=lc(t.order+'|'+t.detail); if(!g[k]){ g[k]=[]; keys.push(k); } g[k].push({ t:t, r:r }); }); });
+    // один кружок — работы, связанные одним путём: стойки под лак и под белый без общей операции в этот день получают разные буквы
+    var sets=[]; keys.forEach(function(k){ var left=g[k].slice();
+      while(left.length){ var s=[left.shift()], i, j; for(i=0;i<s.length;i++) for(j=left.length-1;j>=0;j--) if(left[j].r===s[i].r||linked(left[j].r,s[i].r)||linked(s[i].r,left[j].r)) s.push(left.splice(j,1)[0]); sets.push(s); } });
+    sets.forEach(function(l){
+      if(!l.some(function(x){ return x.r!==l[0].r; })) return;
       var ltr=CH.charAt(n%CH.length), ci=n%10; n++;
       l.forEach(function(x){ S.prCh[x.t.id]={ tag:ltr, k:ci }; });
     });
@@ -1038,16 +1071,18 @@
     var cur=f.t, list=[], known=true;
     people().forEach(function(p){ p.tasks.forEach(function(x){
       if(!x.op||x.order!==cur.order||lc(x.detail)!==lc(cur.detail)) return;
-      var r=refOf(x); if(!r) known=false; list.push({ t:x, p:p, rank:r?r.rank:0 }); }); });
+      var r=refOf(x); if(!r) known=false; list.push({ t:x, p:p, r:r, rank:r?r.rank:0 }); }); });
+    // работы другого пути той же детали (лак ↔ белый) к этому блоку не относятся
+    var mr=refOf(cur); if(known) list=list.filter(function(x){ return x.r===mr||linked(x.r,mr)||linked(mr,x.r); });
     if(list.length<2) return;
     var cb=S.el.querySelector('.cb'), el0=function(id){ return S.el.querySelector('.cb-row .cb-blk[data-id="'+id+'"]'); };
     cb.classList.add('focus');
     if(!known){ list.forEach(function(x){ var e=el0(x.t.id); if(e) e.classList.add(x.t.id===cur.id?'cur':'rel'); }); return; }   // справочник работ ещё не загрузился — просто та же деталь
     list.sort(function(a,b){ return a.rank-b.rank || a.t.start-b.t.start; });
     var ranks=[]; list.forEach(function(x){ if(ranks.indexOf(x.rank)<0) ranks.push(x.rank); });
-    var myRank=refOf(cur).rank, parts=[];
+    var parts=[];
     list.forEach(function(x){
-      var e=el0(x.t.id), step=ranks.indexOf(x.rank)+1, me=x.t.id===cur.id, side=x.rank<myRank?'before':(x.rank>myRank?'after':'');
+      var e=el0(x.t.id), step=ranks.indexOf(x.rank)+1, me=x.t.id===cur.id, side=isBefore(x.r,mr)?'before':(isBefore(mr,x.r)?'after':'');
       // не на своём месте по времени: шаг «до» начинается позже наведённого или шаг «после» — раньше
       var late=!me&&((side==='before'&&x.t.start>cur.start)||(side==='after'&&x.t.start<cur.start));
       if(e){ e.classList.add(me?'cur':'rel'); if(side) e.classList.add(side); if(late) e.classList.add('late'); e.setAttribute('data-step',step); }
@@ -1149,7 +1184,7 @@
     if(inBag(r)) d.bag=d.bag.filter(function(x){ return x.r!==r; });
     else {
       // количество: у следующей операции той же детали — столько же, сколько у выбранной перед ней; иначе — что лежит перед операцией (или осталось по заказу)
-      var prev=null; d.bag.forEach(function(x){ if(x.r.order===r.order&&lc(x.r.detail)===lc(r.detail)&&x.r.model===r.model&&x.r.rank<r.rank&&(!prev||x.r.rank>prev.r.rank)) prev=x; });
+      var prev=null; d.bag.forEach(function(x){ if(x.r.order===r.order&&lc(x.r.detail)===lc(r.detail)&&x.r.model===r.model&&isBefore(x.r,r)&&(!prev||x.r.rank>prev.r.rank)) prev=x; });
       var have=r.avail>0?(r.left>0?Math.min(r.avail,r.left):r.avail):r.left, q=prev&&prev.q>0?(r.left>0?Math.min(prev.q,r.left):prev.q):(have>0?have:'');
       d.bag.push({ r:r, q:q, qa:q, col:r.cols&&r.cols.length===1?r.cols[0].id:'' });
     }
@@ -1355,7 +1390,7 @@
     var at=Math.max(busyTo(p),isToday()?Math.ceil(mskNow()/c.snap)*c.snap:0), free=c.to-at, g=null; if(free<30) return;
     var fit=function(r){ return Math.floor(free/60*c.hourRate*c.efficiency/r.rate); };
     // следующая операция той же детали; учётные шаги без расценки («Приёмка покраски», «Склад шлифовки») проходим насквозь
-    if(last.op&&!mMany(last)){ var r=refOf(last), n, i, key=r&&refKey(r); for(n=0;r&&n<5;n++){ var nx=null; for(i=0;i<S.refs.length;i++) if(S.refs[i].fin==null&&S.refs[i].prev&&lc(S.refs[i].prev)===lc(r.op)&&refKey(S.refs[i])===key){ nx=S.refs[i]; break; } r=nx; if(r&&r.rate>0) break; }
+    if(last.op&&!mMany(last)){ var r=refOf(last), n, i, key=r&&refKey(r); for(n=0;r&&n<5;n++){ var nx=null; for(i=0;i<S.refs.length;i++) if(S.refs[i].fin==null&&preds(S.refs[i]).map(lc).indexOf(lc(r.op))>=0&&refKey(S.refs[i])===key){ nx=S.refs[i]; break; } r=nx; if(r&&r.rate>0) break; }
       if(r&&r.rate>0&&skillOf(r.op,name)>=2){ var q=Math.floor(Math.min(last.qty,r.left-planned(key,r.op),fit(r))); if(q>0&&q>=Math.min(20,last.qty)) g={ r:r, q:q, why:'следующая операция этой детали', col:last.colour&&(r.cols||[]).some(function(x){ return x.id===last.colour.id; })?last.colour.id:'' }; } }
     if(!g){ var all=[]; S.flow.sites.forEach(function(s){ siteRows(s).forEach(function(y,i){ var same=last.op&&lc(y.x.op)===lc(last.op);
         all.push({ y:y, why:s.neck?'узкое место: '+s.site:(same?'та же операция':(y.x.holds?'для «'+y.x.holds+'»':s.site)), k:(s.neck?0:same?1000:y.x.holds?2000:3000)+i }); }); });
@@ -1398,8 +1433,8 @@
     // параллельный блок (раскрой на ЧПУ) — тоже шаг цепочки
     var prev=null, next=null, pr=-1, pe=0;
     p.tasks.forEach(function(t){ if(t.unplanned) return; var x=refOf(t); if(!x||!sameItem(x,r)) return;
-      if(x.rank<r.rank){ pe=Math.max(pe,t.start+t.dur); if(x.rank>pr||(x.rank===pr&&t.start>prev.start)){ pr=x.rank; prev=t; } }
-      else if(x.rank>r.rank){ if(!next||t.start<next.start) next=t; } });
+      if(isBefore(x,r)){ pe=Math.max(pe,t.start+t.dur); if(x.rank>pr||(x.rank===pr&&t.start>prev.start)){ pr=x.rank; prev=t; } }
+      else if(isBefore(r,x)){ if(!next||t.start<next.start) next=t; } });
     if(!prev&&!next) return null;
     var at=prev?pe:next.start;
     if(next&&next.start<at) next=null;   // следующая операция уже идёт или стоит раньше — «перед ней» не получится
@@ -2257,6 +2292,6 @@
     // оболочка просит обновиться при возврате на вкладку: день подтягиваем на месте (прокрутка и «↶» остаются), а не собираем доску заново
     refresh:function(){ if(S.d&&S.el.querySelector('.cb')) poll(); else load(true); },
     undo:undo, addPerson:addPerson, carry:carry, _carryGo:carryGo, sendAll:sendAll, _sendGo:sendGo, print:print, _printOn:printOn, _printOff:printOff,
-    _flow:openFlow, _check:openCheck, _help:function(){ S.help=!S.help; draw(); }, _det:function(){ setView(!isDet()); }, _back:back, _addPicked:addPicked, _save:saveEdit, _edit:openEdit, _done:function(){ doneSend(false); }, _undone:doneUndo, _accept:function(){ doneSend(true); }, _koef:koefSend, _del:delEdit, _copy:function(){ var d=S.dlg; if(!d) return; var id=d.id; closeDlg(); copyBlk(id); }, _clipOff:clipOff, _rebase:rebase, _close:closeDlg, _shift:setShift, _remove:removePerson, _sendOne:sendOne, _new:newTask, _mvOff:mvOff, _zoom:zoom, _view:setView
+    _flow:openFlow, _check:openCheck, _help:function(){ S.help=!S.help; draw(); }, _det:function(){ setView(!isDet()); }, _back:back, _addPicked:addPicked, _save:saveEdit, _edit:openEdit, _done:function(){ doneSend(false); }, _undone:doneUndo, _accept:function(){ doneSend(true); }, _koef:koefSend, _del:delEdit, _copy:function(){ var d=S.dlg; if(!d) return; var id=d.id; closeDlg(); copyBlk(id); }, _clipOff:clipOff, _rebase:rebase, _before:function(rows,a,b,day){ S.refs=rows; S.refIx=null; if(day) S.d={ people:[{ name:'', tasks:day }] }; return (day?linked:isBefore)(a,b); }, _close:closeDlg, _shift:setShift, _remove:removePerson, _sendOne:sendOne, _new:newTask, _mvOff:mvOff, _zoom:zoom, _view:setView
   };
 })();
