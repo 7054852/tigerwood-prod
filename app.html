@@ -235,26 +235,22 @@ var GROUPS=[
   { key:'cp',      title:'Контрагенты',           items:['clients'] },   // клиенты и поставщики — один раздел для продаж, финансов и снабжения (14.10.2026)
   { key:'sales',   title:'Продажи',               items:['deals','invoices','contracts','docs','price','pricing'] },
   { key:'fin',     title:'Финансы',               items:['finance'] },
-  { key:'catalog', title:'Каталог и расценки',     items:['products','catalog','ops','cost'] },
+  { key:'catalog', title:'Каталог и расценки',     items:['products','catalog','ops'] },
   { key:'prod',    title:'Производство',           items:['boss','plan','prodplan','transfer','contractors','wipstore','vyrab','vcheck','otk','tabel','stats','myteam'] },
-  { key:'supply',  title:'Снабжение и материалы',  items:['indocs','matstock','materials','snab'] },
+  { key:'supply',  title:'Снабжение и материалы',  items:['indocs','matstock','materials'] },
   { key:'hr',      title:'Кадры',                 items:['hr','contacts'] },   // «📞 Контакты» — телефоны сотрудников (29.11.2026)
   { key:'admin',   title:'Администрирование',      items:['dash','company','access','users'] }
 ];
-// внешние (открываются новой вкладкой, не встраиваются): прайс — Google-таблица; снаб — отдельное приложение со своим входом
-var EXTERNAL={ price:1, snab:1 };
-// доп. разделы, которых нет в apiMe, но добавляем в сервис (только для админ/директор)
-var EXTRAS={ snab:{ id:'snab', title:'🧾 Снаб — входящие счёта', url:'https://7054852.github.io/SnabTW/', roles:['админ','директор'] } };
+// внешние (открываются новой вкладкой, не встраиваются): прайс — Google-таблица
+var EXTERNAL={ price:1 };
 // заголовки разделов начинаются с эмодзи + пробел → первый токен = иконка, остальное = подпись
 function itemIcon(it){ var t=String(it.title||'').trim(); var sp=t.indexOf(' '); var head=sp>0?t.slice(0,sp):''; return (head && !/[a-zа-яё0-9]/i.test(head))?head:'•'; }
 function itemLabel(it){ var t=String(it.title||'').trim(); var ic=itemIcon(it); return (ic!=='•'&&t.indexOf(ic)===0)?t.slice(ic.length).trim():t; }
 
-// собрать доступные разделы: из apiMe (по роли) + EXTRAS; с реорг-метками
+// собрать доступные разделы: из apiMe (по роли); с реорг-метками
 function buildItems(){
   var map={};
   (ME.sections||[]).forEach(function(s){ if(s.id==='prod') return; map[s.id]={ id:s.id, title:s.title, url:s.url }; });   // 'prod' — старый дубль, скрыт
-  // EXTRAS по роли
-  Object.keys(EXTRAS).forEach(function(k){ var e=EXTRAS[k]; if(e.roles.indexOf(ROLE)>=0) map[k]={ id:k, title:e.title, url:e.url }; });
   // склад материалов — вкладка «Материалов», но в меню отдельной строкой: внутри раздела её не находили (владелец 13.12.2026)
   if(map.materials) map.matstock={ id:'matstock', title:'📦 Склад материалов', url:map.materials.url+(map.materials.url.indexOf('?')>=0?'&':'?')+'view=stk' };
   // реорг-метки директора/начальника
@@ -551,17 +547,8 @@ function goFocus(id, params){ if(!ITEMS[id]){ return false; } FOCUS={ id:id, par
 // ─── «Сотрудники и доступы» (перенос из портала) ───
 function usersView(box){
   box.innerHTML='<div class="pad"><div class="hi">Сотрудники и доступы</div><div class="center">Загрузка…</div></div>';
-  // доступ к Снабу (кто подаёт счета) живёт в Config Фин.гения — подмешиваем сюда, чтобы
-  // не лазить в таблицу: настройка человека должна быть там же, где остальные его доступы
-  // список показываем сразу, колонку «Снаб» дорисовываем после: snabaccess идёт в Фин.гений (Google) и отвечает 6+ с,
-  // а Promise.all держал весь экран на «Загрузка…» (07.10.2026)
-  var R=null, SNAB;
-  api({vapi:'users',tgid:TGID}).then(function(r){ R=r; if(r&&r.ok&&SNAB) r.snab=SNAB; renderUsers(box,r); })
+  api({vapi:'users',tgid:TGID}).then(function(r){ renderUsers(box,r); })
     .catch(function(e){ box.innerHTML='<div class="pad err">Не удалось загрузить сотрудников: '+esc((e&&e.message)||'нет связи с сервером')+'. Обновите страницу.</div>'; });
-  // права Снаба — из Прохаба (finsnabaccess, М8 26.10.2026; прежний snabaccess читал устаревшую ячейку Фин.гения): people[] → списки submit/approve
-  api({vapi:'finsnabaccess',tgid:TGID}).catch(function(){ return null; }).then(function(s){
-    SNAB=(s&&s.ok)?{ ok:true, submit:(s.people||[]).filter(function(x){ return x.submit; }), approve:(s.people||[]).filter(function(x){ return x.approve; }) }:null;
-    if(R&&R.ok&&SNAB&&box.isConnected){ R.snab=SNAB; renderUsers(box,R); } });
 }
 function renderUsers(box,r){
   if(!r||!r.ok){ box.innerHTML='<div class="pad err">'+esc((r&&r.error)||'нет прав')+'</div>'; return; }
@@ -635,18 +622,6 @@ function renderUsers(box,r){
       :(isSupply&&u.role==='рабочий'&&!self)   // диспетчер даёт рабочему подтверждать наряды (10.11.2026)
         ? '<label class="small" style="white-space:nowrap" title="'+esc(apprSrc)+'"><input type="checkbox"'+(u.appr?' checked':'')+' onchange="saveFlag('+i+',\''+esc(tg)+'\',\''+nm+'\',this,\'appr\')"> ✅</label>'
       : (u.appr?'✅':'—');
-    // доступ к Снабу: галочка даёт право ЗАГРУЖАТЬ счета. Одобрение счетов галочкой не трогаем —
-    // это решение о деньгах, его директор ставит осознанно, а не мимоходом в списке людей.
-    var snab=r.snab, snabCell='';
-    if(!snab) snabCell='<span class="muted small">—</span>';
-    else if(!tg) snabCell='<span class="muted small">нет Telegram</span>';
-    else {
-      var inSub=(snab.submit||[]).some(function(x){ return String(x.id)===tg; });
-      var inApp=(snab.approve||[]).some(function(x){ return String(x.id)===tg; });
-      snabCell=inApp ? '<span class="pill ok small" title="одобряет счета — загружать может всегда">одобряет</span>'
-        : '<label class="small" style="white-space:nowrap"><input type="checkbox" id="sn'+i+'"'+(inSub?' checked':'')
-          +' onchange="setSnab(\''+esc(tg)+'\',this.checked,this)"> 🧾</label>';
-    }
     var acts='';
     if(canManage) acts+='<button class="sm" title="переименовать (Фамилия Имя)" onclick="renameWorker('+i+',\''+esc(tg)+'\',\''+esc(nm)+'\')">✎</button> ';
     if(canManage) acts+='<button class="sm" title="телефон сотрудника" onclick="phoneEdit('+i+',\''+esc(tg)+'\',\''+esc(nm)+'\',\''+esc(u.phone||'')+'\')">📞</button> ';
@@ -669,7 +644,7 @@ function renderUsers(box,r){
         :'<select onchange="setProxy(\''+nm+'\',this.value,'+i+')">'+proxyOpts(u.proxy)+'</select>'):'<b>'+esc(pn||'никто')+'</b>')+'</span>'; }
     var phoneCell='<br><span class="small">📞 '+(u.phone?'<a href="tel:'+esc(u.phone.replace(/[^\d+]/g,''))+'" class="num">'+esc(u.phone)+'</a>':'<span class="muted">нет телефона</span>')+'</span>';
     var codeCell=u.tgId?'<br><span class="muted small">код: <b class="num">'+esc(u.code||(u.codeSet?'выдан (скрыт)':'—'))+'</b></span>':'';
-    return '<tr data-wn="'+esc(u.name)+'"'+(archived?' style="opacity:.6"':'')+'><td><b>'+esc(u.name)+'</b><br><span class="muted small num">'+esc(u.tgId||'')+'</span>'+phoneCell+codeCell+proxyCell+'</td><td>'+roleCell+'</td><td>'+masterCell+'</td><td>'+cutCell+'</td><td>'+otkCell+'</td><td>'+apprCell+'</td><td>'+snabCell+'</td><td>'+reg+'</td><td><span class="msg" id="um'+i+'"></span> '+acts+'</td></tr>';
+    return '<tr data-wn="'+esc(u.name)+'"'+(archived?' style="opacity:.6"':'')+'><td><b>'+esc(u.name)+'</b><br><span class="muted small num">'+esc(u.tgId||'')+'</span>'+phoneCell+codeCell+proxyCell+'</td><td>'+roleCell+'</td><td>'+masterCell+'</td><td>'+cutCell+'</td><td>'+otkCell+'</td><td>'+apprCell+'</td><td>'+reg+'</td><td><span class="msg" id="um'+i+'"></span> '+acts+'</td></tr>';
   }
   // архивные — из общего списка вон, отдельным свёрнутым блоком внизу.
   // ⚠ индекс i сквозной по ulist: на нём завязаны id полей (ro/ma/cu/um) и saveUser(i,…)
@@ -678,7 +653,7 @@ function renderUsers(box,r){
     if(!isActiveJs(u.active) && !isPendingJs(u.active)){ archRows+=rowHtml(u,i); nArch++; }
     else rows+=rowHtml(u,i);
   });
-  var head='<thead><tr><th>Сотрудник</th><th>Роль</th><th>Мастер/участок</th><th title="доступ к вкладке «Раскрой»">Раскрой</th><th title="принимает работу по качеству">ОТК</th><th title="подтверждает наряды рабочих — сильнее роли">Наряды</th><th title="может загружать счета в Снаб — мини-приложение «Счета на оплату»">Счета</th><th>Статус</th><th></th></tr></thead>';
+  var head='<thead><tr><th>Сотрудник</th><th>Роль</th><th>Мастер/участок</th><th title="доступ к вкладке «Раскрой»">Раскрой</th><th title="принимает работу по качеству">ОТК</th><th title="подтверждает наряды рабочих — сильнее роли">Наряды</th><th>Статус</th><th></th></tr></thead>';
   var archBlock=nArch?('<div class="box" style="margin-top:var(--s-4);padding:0">'
       +'<div id="uarchhead" onclick="toggleUArch()" style="cursor:pointer;padding:var(--s-4) 20px;font-weight:600">Архив: <span class="num">'+nArch+'</span>'
       +' <span class="muted" style="font-weight:400">— доступа нет, история ЗП сохранена</span> <span id="uarchcar" class="muted">▸</span></div>'
@@ -795,15 +770,6 @@ function saveSite(i,tgid,name){
   api({vapi:'setuser',tgid:TGID,target:tgid,name:name,master:el.value}).then(function(r){ el.disabled=false;
     if(m) m.innerHTML=(r&&r.ok)?'<span class="ok">✅</span>':'<span class="err">'+esc((r&&r.error)||'ошибка')+'</span>'; })
     .catch(function(){ el.disabled=false; if(m) m.innerHTML='<span class="err">ошибка сети</span>'; });
-}
-// доступ к Снабу правится отдельным роутом (списки — настройки финансов Прохаба finance.snab.*, не в «Работниках»),
-// поэтому не через saveUser. Ошибка — откатываем галочку, чтобы экран не врал.
-function setSnab(who,on,el){
-  el.disabled=true;
-  api({vapi:'finsnabaccessset',tgid:TGID,who:who,role:'submit',on:on?'1':'0'}).then(function(r){
-    el.disabled=false;
-    if(!r||!r.ok){ el.checked=!on; alert((r&&r.error)||'не сохранилось'); }
-  }).catch(function(){ el.disabled=false; el.checked=!on; alert('ошибка сети'); });
 }
 function isActiveJs(v){ var s=String(v==null?'':v).trim().toLowerCase(); return !(s==='нет'||s==='архив'||s==='ожидает'||s==='no'||s==='false'||s==='0'||s==='off'); }
 function isPendingJs(v){ return String(v==null?'':v).trim().toLowerCase()==='ожидает'; }
