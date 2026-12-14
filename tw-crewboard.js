@@ -2026,21 +2026,28 @@
   function doneBusy(on){ var d=S.dlg; if(!d) return; d.sending=on; var b=d.bg.querySelectorAll('button'); for(var i=0;i<b.length;i++) b[i].disabled=on; var x=$('cbDoneBtn'); if(x) x.textContent=on?'Записываю…':(x.getAttribute('data-l')||'✓ Выполнено'); }
   function tm(v){ var m=/^(\d{1,2}):(\d{2})/.exec(v||''); return m?(+m[1])*60+(+m[2]):null; }
   function setEnd(dur){ var a=tm($('cbFrom').value); if(a!=null) $('cbTo').value=hm2(a+dur); }
-  /* план листами: лист ЧПУ и листов → деталей = листов × «шт с листа» по карте раскроя (crewcut detail=) */
+  /* план листами: лист ЧПУ и листов → деталей = листов × «шт с листа» (crewcut detail=: карта раскроя, иначе «штук из листа» из каталога).
+     Количество, вписанное руками, листы не перебивают (владелец 14.12.2026): с листа идут и другие детали — их число знает бригадир */
   function planSheetsWire(t,qi){
-    var sel=$('cbPMat'), sh=$('cbPSh'), per={}, sheets=[];
-    var tip=function(set){ var m=sel.value, n=num(sh.value)||0, k=per[m]||0, tx='';
-      if(!m) tx='';
-      else if(!(k>0)) tx='· карты нет, детали впишите сами';
-      else { tx='· '+qtyS(k)+' шт с листа'+(n>0?' → '+qtyS(Math.round(n*k))+' шт':'');
-        if(set&&n>0&&qi){ qi.value=String(Math.round(n*k)); try{ qi.dispatchEvent(new Event('input')); }catch(e){ var ev=document.createEvent('Event'); ev.initEvent('input',true,true); qi.dispatchEvent(ev); } } }
-      $('cbPShTip').textContent=tx; };
+    var sel=$('cbPMat'), sh=$('cbPSh'), per={}, sheets=[], hand=false, own=false;
+    var put=function(v){ own=true; qi.value=String(v); try{ qi.dispatchEvent(new Event('input')); }catch(e){ var ev=document.createEvent('Event'); ev.initEvent('input',true,true); qi.dispatchEvent(ev); } own=false; };
+    var tip=function(set){ var m=sel.value, n=num(sh.value)||0, k=per[m]||0, v=Math.round(n*k), tx='';
+      if(m&&!(k>0)) tx='· сколько с листа — не записано, детали впишите сами';
+      else if(m){
+        if(set&&v>0&&qi&&!hand) put(v);
+        tx='· '+qtyS(k)+' шт с листа'+(v>0?' → '+(qi&&num(qi.value)!==v?'<a href="#" id="cbPShPut">поставить '+qtyS(v)+' шт</a>':qtyS(v)+' шт'):''); }
+      $('cbPShTip').innerHTML=tx;
+      if($('cbPShPut')) $('cbPShPut').addEventListener('click',function(e){ e.preventDefault(); hand=false; tip(true); }); };
+    if(qi) qi.addEventListener('input',function(){ if(!own){ hand=true; tip(false); } });
     sel.addEventListener('change',function(){ dlgErr(''); tip(true); if(sel.value&&!sh.value) sh.focus(); });
     sh.addEventListener('input',function(){ tip(true); });
     S.o.api({ vapi:'crewcut', detail:t.detail }).then(function(r){ if(!r||!r.ok||!S.dlg||!$('cbPMat')) return; per=r.per||{}; sheets=r.sheets||[];
+      // лист, из которого деталь режут по каталогу, — первым в списке
+      var fs=[], rs=[], k1; for(k1 in per) if(per.hasOwnProperty(k1)) for(var y=0;y<sheets.length;y++) if(sheets[y].name===k1) fs.push(sheets[y]);
+      for(var z=0;z<sheets.length;z++) if(fs.indexOf(sheets[z])<0) rs.push(sheets[z]); sheets=fs.concat(rs);
       var h='<option value="">— в деталях —</option>';
       for(var i=0;i<sheets.length;i++) h+='<option value="'+esc(sheets[i].name)+'">'+esc(sheets[i].name)+(per[sheets[i].name]>0?' · '+qtyS(per[sheets[i].name])+' шт/лист':'')+'</option>';
-      sel.innerHTML=h; if(t.planMat) sel.value=t.planMat; tip(false); }).catch(function(){});
+      sel.innerHTML=h; if(t.planMat) sel.value=t.planMat; hand=hand||!!(t.planSheets&&per[t.planMat]>0&&t.qty!==Math.round(t.planSheets*per[t.planMat])); tip(false); }).catch(function(){});
   }
   function saveEdit(){
     var d=S.dlg, f=d&&taskBy(d.id); if(!f) return closeDlg(); var t=f.t, patch={}, a=tm($('cbFrom').value), b=tm($('cbTo').value);
