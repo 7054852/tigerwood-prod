@@ -1604,8 +1604,12 @@ function opColumns(ops){
   // справочника (o.rank) — только если не замыкают цикл (сначала с меньшим нарушением), затем топосорт по техпорядку.
   // Операции только уровня «изделие» (сборка коробки, упаковка) — после всех деталей.
   var seqs={}, keys=[], rk={}, det={};
-  ops.forEach(function(o){ var dk=(o.level==='изделие'?'§':'')+o.detail; if(!seqs[dk]){ seqs[dk]=[]; keys.push(dk); } if(seqs[dk].indexOf(o.op)<0) seqs[dk].push(o.op);
+  // цепочка — у детали в своём товаре: склеенная по имени ставила «Сборку после покраски» до грунтовки (товар без покрытия шёл первым, 14.12.2026)
+  ops.forEach(function(o){ var dk=(o.level==='изделие'?'§':'')+o.detail+'|'+(o.eq||'')+'|'+(o.model||''); if(!seqs[dk]){ seqs[dk]=[]; keys.push(dk); } if(seqs[dk].indexOf(o.op)<0) seqs[dk].push(o.op);
     if(o.level!=='изделие') det[o.op]=1; var r=Number(o.rank); if(!(r>=0)) r=999; if(rk[o.op]===undefined||r<rk[o.op]) rk[o.op]=r; });
+  // «Сборка до покраски» в реестре стоит ниже покраски — в таблице ставим её перед первой операцией покрытия
+  var coat=999; Object.keys(rk).forEach(function(x){ if(/^(грунтовка|покраска|покрытие)/i.test(x)&&rk[x]<coat) coat=rk[x]; });
+  Object.keys(rk).forEach(function(x){ if(/до покраски/i.test(x)&&rk[x]>coat) rk[x]=coat-0.5; });
   var rank=function(x){ return (rk[x]===undefined?999:rk[x])+(det[x]?0:1000); }, cmp=function(a,b){ return rank(a)-rank(b)||(a<b?-1:a>b?1:0); };
   var nodes=[], after={};
   keys.forEach(function(k){ seqs[k].forEach(function(x){ if(!after[x]){ after[x]={}; nodes.push(x); } }); });
