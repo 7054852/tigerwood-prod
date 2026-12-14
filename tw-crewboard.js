@@ -96,11 +96,15 @@
   // состояние работы в блоке (владелец 29.11.2026): один знак вместо линий по краям. plan — день впереди или отметок ещё нет, no — день прошёл,
   // а работа не начата, part / done / over — по сданному, nack — рабочий не согласен с записью. Один расчёт на блок, раскрытие и легенду.
   // chk (владелец 10.12.2026) — рабочий сдал, бригадир ещё не принял: блок зелёный только после «Принять»; st.chk — сколько штук ждёт приёмки.
+  // приёмка (14.12.2026): принятые и возвращённые на доработку (t.ret) вместе закрывают задание — все эти штуки проверены
+  function isSand(t){ return /^(склад|при[её]мка) шлифовки$/i.test(String(t.op||'').trim()); }
+  function isRet(t){ return isSand(t)||/^при[её]мка покраски$/i.test(String(t.op||'').trim()); }
+  function retS(t){ return t.ret>0?(isSand(t)?'на доработку ':'вернули ')+qtyS(t.ret):''; }
   function stateOf(t){
-    var free=!t.op, past=!!(S.d&&S.d.date<S.d.today), pct=free?(t.dn>0?100:0):0;
-    if(!free&&t.qty>0&&t.done>0) pct=t.done>=t.qty?100:Math.max(1,Math.min(99,Math.round(t.done/t.qty*100)));
-    var left=(!free&&pct>0&&pct<100)?Math.max(0,t.qty-t.done):0, over=(!free&&t.done>t.qty)?(t.done-t.qty):0;
-    var chk=(!free&&t.chk>0&&t.done>0)?Math.min(t.chk,t.done):0, okPct=(chk&&t.qty>0)?Math.max(0,Math.min(pct,Math.floor((t.done-chk)/t.qty*100))):pct;
+    var free=!t.op, past=!!(S.d&&S.d.date<S.d.today), pct=free?(t.dn>0?100:0):0, did=(t.done||0)+(t.ret||0);
+    if(!free&&t.qty>0&&did>0) pct=did>=t.qty?100:Math.max(1,Math.min(99,Math.round(did/t.qty*100)));
+    var left=(!free&&pct>0&&pct<100)?Math.max(0,r2(t.qty-did)):0, over=(!free&&t.done>t.qty)?(t.done-t.qty):0;
+    var chk=(!free&&t.chk>0&&t.done>0)?Math.min(t.chk,t.done):0, okPct=(chk&&t.qty>0)?Math.max(0,Math.min(pct,Math.floor((did-chk)/t.qty*100))):pct;
     return { k:t.nack?'nack':(chk?'chk':(pct>=100?(over?'over':'done'):(pct?'part':(past?'no':'plan')))), pct:pct, left:left, over:over, chk:chk, okPct:okPct };
   }
   var GT={ no:'не начато', part:'сделана часть', chk:'сдано, ждёт приёмки', done:'принято', over:'принято сверх плана', nack:'рабочий не согласен с записью' };
@@ -493,7 +497,7 @@
     var s2=free?'':mb?((st.k==='chk'?'<b class="cb-left">ждёт приёмки</b> · ':'')+mList(t)+(t.items.length>1?'':' шт')+' · '+(t.mins>0?'на станке '+qtyS(t.mins):qtyS(t.dur))+' мин'+ord):t.unplanned&&!t.nack?((t.order?'<b class="cb-left">'+esc(t.order)+'</b>':'<b class="cb-left">без заказа</b>')+' · '+qtyS(t.done||t.qty)+' шт'+colS(t)+(t.koef!=null&&t.koef!==1?' · <b class="cb-left">×'+numS(t.koef)+'</b>':'')):(t.nack?('записано '+qtyS(t.done)+(t.nackNote?', он пишет: «'+esc(t.nackNote)+'»':' — рабочий не согласен')+ord)
       :(st.k==='chk'?('<b class="cb-left">сдано '+qtyS(t.done)+'</b>'+(t.done<t.qty?' из '+qtyS(t.qty):' шт')+' · ждёт приёмки'+ord)
       :(st.k==='part'?('<b class="cb-left">ост. '+qtyS(left)+'</b> из '+qtyS(t.qty)+ord)
-      :(qtyS(t.qty)+' шт'+(over?' <b class="cb-left">+'+qtyS(over)+'</b>':'')+ord))))+(t.koef!=null&&t.koef!==1?' · <b class="cb-left">×'+numS(t.koef)+'</b>':'')+(t.planSheets?' · '+qtyS(t.planSheets)+' л.':'');
+      :(qtyS(t.qty)+' шт'+(t.ret>0?' · <b class="cb-left">'+retS(t)+'</b>':'')+(over?' <b class="cb-left">+'+qtyS(over)+'</b>':'')+ord))))+(t.koef!=null&&t.koef!==1?' · <b class="cb-left">×'+numS(t.koef)+'</b>':'')+(t.planSheets?' · '+qtyS(t.planSheets)+' л.':'');
     return '<div class="cb-blk'+col+(free?' free':'')+(h&&h.warn?' warn':'')+(noted?' noted':'')+(st.k==='chk'?' chk':(pct>=100?' done':(pct?' part':'')))+(t.nack?' nack':'')+(t.ov?' ov':'')+(t.unplanned?' unp':'')+(S.mv&&S.mv.id===t.id?' lifted':'')+'" data-id="'+esc(t.id)+'" data-k=""'+esc(lc(t.order+'|'+t.detail))+'"'
       +' style="left:'+l.toFixed(3)+'%;width:'+w.toFixed(3)+'%">'
       // заливка — первым ребёнком: текст и знак лежат поверх неё и не бледнеют
@@ -1582,7 +1586,7 @@
     // а на телефоне — у любой работы текущего и прошлых дней, в окне только факт (число и одна кнопка); правка задания свёрнута за «Изменить задание»
     // 11.12.2026 (владелец: «не делать компактного вида, где нужно нажимать „Изменить задание“») — короткое окно только у приёмки сданного
     var simple=!free&&!!(S.d&&S.d.can)&&S.d.date<=S.d.today&&acc;
-    var canDone=!!(S.d&&S.d.can)&&S.d.date<=S.d.today, tot=free?0:(nk||(acc?t.done:Math.max(t.qty||0,t.done||0))), doneLbl=acc?'✓ Принять':((!free&&t.done>0)?'✓ Записать':'✓ Выполнено'), doneHtml='';
+    var canDone=!!(S.d&&S.d.can)&&S.d.date<=S.d.today, tot=free?0:(nk||(acc?t.done:Math.max(r2((t.qty||0)-(t.ret||0)),t.done||0))), doneLbl=acc?'✓ Принять':((!free&&t.done>0)?'✓ Записать':'✓ Выполнено'), doneHtml='';
     // станок — отметка работы (владелец 10.12.2026): операция одна, «руками / на станке» видно и меняется при планировании, отметке и приёмке
     var canM=!free&&!!t.canMachine;
     // доп. поля отметки: как резали (раскрой), руками или на станке, возвраты приёмки покраски — одни и те же в обычной отметке и в приёмке
@@ -1597,7 +1601,9 @@
             +'<div class="cb-hint" id="cbMachTip"></div></div>'
            :t.pay==='по времени'?'<div class="cb-cut wide"><label for="cbMin">Минут на станке</label><input id="cbMin" inputmode="numeric" autocomplete="off" value="'+(t.done>0?'0':String(t.dur||''))+'">'
             +'<div class="cb-hint">'+(t.done>0?'минуты уже записаны — впишите только добавленные':'оплата по времени')+'</div></div>':'')
-          +(/^при[её]мка покраски$/i.test(String(t.op||'').trim())?'<div class="cb-cut wide"><label for="cbRws">Вернул на шлифовку</label><input id="cbRws" inputmode="numeric" autocomplete="off" placeholder="0">'
+          +(isSand(t)?'<div class="cb-cut wide" style="display:flex"><label for="cbRws">'+(t.ret>0?'Ещё на доработку':'На доработку')+'</label><input id="cbRws" style="width:76px;flex:none" inputmode="numeric" autocomplete="off" placeholder="0">'
+              +(t.ret>0?'<span class="cb-hint">уже записано '+qtyS(t.ret)+'</span>':'')+'</div>'
+           :isRet(t)?'<div class="cb-cut wide"><label for="cbRws">Вернул на шлифовку</label><input id="cbRws" inputmode="numeric" autocomplete="off" placeholder="0">'
             +'<label for="cbRwp">маляру</label><input id="cbRwp" inputmode="numeric" autocomplete="off" placeholder="0"></div>':'');
     var xT=t.cut?'<div class="cb-hint wide" id="cbCutTip"></div>':'';
     if(canDone){
@@ -1625,11 +1631,11 @@
       else doneHtml='<div class="cb-donebox">'
           // приёмка сданного рабочим (владелец 10.12.2026): принимает тот, кто проверяет наряды; до приёмки блок не зелёный
           +(t.chk>0?'<div class="cb-acc wide"><span class="cb-hint warn">рабочий сдал '+qtyS(t.chk)+' шт — ждёт приёмки · принимает бригадир</span></div>':'')
-          +'<label for="cbDone" title="сколько сделано всего по этому блоку: впишите итог — запись исправится сама (больше — допишется разница, меньше — лишнее уберётся)">Сделано всего</label><span class="cb-step"><button class="sec" data-st="-1" aria-label="меньше">−</button>'
+          +'<label for="cbDone" title="сколько сделано всего по этому блоку: впишите итог — запись исправится сама (больше — допишется разница, меньше — лишнее уберётся)">'+(isRet(t)?'Принято всего':'Сделано всего')+'</label><span class="cb-step"><button class="sec" data-st="-1" aria-label="меньше">−</button>'
           +'<input id="cbDone" inputmode="decimal" autocomplete="off" value="'+(tot?String(tot).replace('.',','):'')+'"><button class="sec" data-st="1" aria-label="больше">＋</button></span>'
           +xF
           +'<button class="green" id="cbDoneBtn" data-l="'+doneLbl+'" onclick="twCrewBoard._done()">'+doneLbl+'</button>'+xT
-          +(t.done>0?'<div class="cb-hint ok wide">записано '+qtyS(t.done)+' из '+qtyS(t.qty)+' шт'+(t.sheetsIn?' · листов '+qtyS(t.sheetsIn.n):'')+(t.rate?' · '+money(t.done*t.rate*(t.koef!=null?t.koef:1))+' ₽'+(t.koef!=null&&t.koef!==1?' (коэф. '+numS(t.koef)+')':''):'')+(t.wait==='ОТК'?' · ждёт: ОТК':'')+' '+undoB
+          +(t.done>0||t.ret>0?'<div class="cb-hint ok wide">записано '+qtyS(t.done)+' из '+qtyS(t.qty)+' шт'+(t.ret>0?', '+retS(t):'')+(t.sheetsIn?' · листов '+qtyS(t.sheetsIn.n):'')+(t.rate?' · '+money(t.done*t.rate*(t.koef!=null?t.koef:1))+' ₽'+(t.koef!=null&&t.koef!==1?' (коэф. '+numS(t.koef)+')':''):'')+(t.wait==='ОТК'?' · ждёт: ОТК':'')+' '+undoB
             // телефон: коэффициент нужен редко — раскрывается по нажатию, окно короче (владелец 01.12.2026)
             +(S.d.can&&S.d.can.approve?'<button class="gho sm cb-tg" data-open="cbKoefBox">коэф. '+numS(t.koef!=null?t.koef:1)+'</button>':'')+'</div>':'')
           // коэффициент к оплате на сделанное (владелец 30.11.2026): ставится на строки наряда блока — сумма наряда и зарплата пересчитываются
@@ -1703,11 +1709,14 @@
       var mClick=function(e){ var b=e.target; while(b&&b.tagName!=='BUTTON'&&b!==this) b=b.parentNode; if(!b||b.tagName!=='BUTTON') return; e.preventDefault(); dlgErr(''); S.dlg.mach=b.getAttribute('data-m')==='1'; S.dlg.machDraw(); };
       if($('cbMach')) $('cbMach').addEventListener('click',mClick); if($('cbMachP')) $('cbMachP').addEventListener('click',mClick);
       S.dlg.machDraw(); }
+    // приёмка: вписали возврат — принятых на столько меньше, пока число не поправили сами
+    if($('cbRws')){ var rb0=num($('cbDone').value)||0, rv=$('cbDone').value, rf=function(){ var e=$('cbDone'); if(e.value===rv){ e.value=String(Math.max(0,r2(rb0-retIn()))).replace('.',','); rv=e.value; } if(S.dlg.accUpd) S.dlg.accUpd(); };
+      $('cbRws').addEventListener('input',rf); if($('cbRwp')) $('cbRwp').addEventListener('input',rf); }
     // приёмка: на кнопке — сколько примется; изменили число — видно «сдано → станет» и сумму
-    if(acc&&$('cbAccTip')){ S.dlg.accUpd=function(){ var e=$('cbDone'), b=$('cbDoneBtn'), v=num(e.value), kk=t.koef!=null?t.koef:1, no=noWork(), lbl=no?'✕ Не принимать':'✓ Принять'+(v>0?' '+qtyS(v)+' шт':''), paid=t.rate>0&&t.pay!=='по времени'&&!S.dlg.mach;
+    if(acc&&$('cbAccTip')){ S.dlg.accUpd=function(){ var e=$('cbDone'), b=$('cbDoneBtn'), v=num(e.value), kk=t.koef!=null?t.koef:1, no=noWork(), lbl=no?'✕ Не принимать':'✓ Принять'+(v>0||retIn()>0?' '+qtyS(v||0)+' шт':''), paid=t.rate>0&&t.pay!=='по времени'&&!S.dlg.mach;
         b.className=no?'red':'green'; b.setAttribute('data-l',lbl); if(!S.dlg.sending) b.textContent=lbl;
-        $('cbAccTip').innerHTML=(v>0&&v!==t.done?'<b>Сдано '+qtyS(t.done)+' → станет '+qtyS(v)+'</b>'
-          :t.done>t.chk?'Сдано <b>'+qtyS(t.chk)+'</b> · раньше принято '+qtyS(r2(t.done-t.chk)):'Сдано рабочим')+(t.unplanned?'':' · в плане '+qtyS(t.qty));
+        $('cbAccTip').innerHTML=((v>0||retIn()>0)&&v!==t.done?'<b>Сдано '+qtyS(t.done)+' → станет '+qtyS(v)+'</b>'
+          :t.done>t.chk?'Сдано <b>'+qtyS(t.chk)+'</b> · раньше принято '+qtyS(r2(t.done-t.chk)):'Сдано рабочим')+(t.ret>0?' · '+retS(t):'')+(t.unplanned?'':' · в плане '+qtyS(t.qty));
         // деталь «за лист»: вместо суммы — сколько листов сдано, платится за них (владелец 12.12.2026)
         var rb=v>0&&paid?money(v*t.rate*kk)+' ₽':'', si=t.sheetsIn; $('cbAccRub').textContent=rb||(si?'листов '+qtyS(si.n):'');
         if(rb&&si) $('cbAccTip').innerHTML+=' · листов '+qtyS(si.n); };
@@ -1963,7 +1972,8 @@
       S.o.api({ vapi:'crewcut' }).then(function(r){ S.cutLoad=false; if(r&&r.ok){ S.cutSheets=r.sheets||[]; fill(); } }).catch(function(){ S.cutLoad=false; }); }
   }
   // приёмка: вписали 0 — работы не было, сданное не принимается (вернуть — «Выработка → Проверка»); минуты станка при этом тоже 0 или их нет
-  function noWork(){ var e=$('cbDone'), m=$('cbMin'), d=S.dlg; return !!e&&/^0+([.,]0+)?$/.test(String(e.value).trim())&&!(m&&(!$('cbMach')||d.mach)&&num(m.value)>0); }
+  function retIn(){ var a=$('cbRws'), b=$('cbRwp'); return Math.max(0,(a&&num(a.value))||0)+Math.max(0,(b&&num(b.value))||0); }
+  function noWork(){ var e=$('cbDone'), m=$('cbMin'), d=S.dlg; return !!e&&!(retIn()>0)&&/^0+([.,]0+)?$/.test(String(e.value).trim())&&!(m&&(!$('cbMach')||d.mach)&&num(m.value)>0); }
   function rejectSend(t,f){ doneBusy(true);
     send({ vapi:'crewaccept', date:S.date, id:t.id, reject:'1' },function(r){ closeDlg(); merge(r.rows);
       say('✕ Не принято: '+esc(nm2(f.p.name))+' · '+esc(t.op+(dName(t)?' · '+dName(t):''))+' — '+qtyS(t.chk)+' шт. Вернуть — «Выработка → Проверка»'); load(true); },function(err){ doneBusy(false); dlgErr(err); }); }
@@ -1978,10 +1988,10 @@
     if(mn!==null&&!/^\d{1,4}$/.test(mn)){ dlgErr('Минуты на станке — целое число (0 — если время записал напарник)'); return; }
     if(mn!==null&&+mn>1440){ dlgErr('Минуты — не больше 1440'); return; }
     if(mn!==null) p.minutes=mn;
-    if($('cbRws')){ var a1=num($('cbRws').value)||0, a2=num($('cbRwp').value)||0; if(a1<0||a2<0){ dlgErr('Возврат не может быть меньше нуля'); return; } if(a1) p.rws=String(a1); if(a2) p.rwp=String(a2); }
+    if($('cbRws')){ var a1=num($('cbRws').value)||0, a2=$('cbRwp')?num($('cbRwp').value)||0:0; if(a1<0||a2<0){ dlgErr('Возврат не может быть меньше нуля'); return; } if(a1) p.rws=String(a1); if(a2) p.rwp=String(a2); }
     if(acc&&noWork()) return rejectSend(t,f);
     if($('cbDCols')){ if(!d.dcol){ dlgErr('Выберите цвет, в который сделано'); return; } p.colour=d.dcol; }
-    if(t.op){ var q=num($('cbDone').value); if(!(q>0)&&!(mn&&+mn>0&&String($('cbDone').value).trim()==='0')){ dlgErr('Укажите, сколько сделано всего'+(t.board?' (убрать запись совсем — «снять отметку»)':'')); return; } p.total=String(q>0?q:0); what=qtyS(q>0?q:0)+' шт'+(mn&&+mn>0?' · ⚙ '+mn+' мин':'');
+    if(t.op){ var q=num($('cbDone').value); if(!(q>0)&&!(((mn&&+mn>0)||retIn()>0)&&String($('cbDone').value).trim()==='0')){ dlgErr('Укажите, сколько сделано всего'+(t.board?' (убрать запись совсем — «снять отметку»)':'')); return; } p.total=String(q>0?q:0); what=qtyS(q>0?q:0)+' шт'+(retIn()>0?(isSand(t)?', на доработку ':', вернули ')+qtyS(retIn()):'')+(mn&&+mn>0?' · ⚙ '+mn+' мин':'');
       if($('cbMat')&&cutAdds(t)){ var m=$('cbMat').value;
         if(m==='-') p.nosheet='1';
         else if(m){ var ns=num($('cbSh').value); if(!(ns>0)){ dlgErr('Укажите, сколько листов раскроили'); return; } p.mat=m; p.sheets=String(ns); what+=' · листов '+qtyS(ns); }
