@@ -1002,6 +1002,18 @@ function colsOf(x){
     for(i=0;i<d.length;i++) if(d[i].op===x.op&&(d[i].cols||[]).length) return d[i].cols; }
   return [];
 }
+// «Из чего» в торцовке (15.12.2026): какой черенок взяли и сколько деталей вышло из одного. Обычный — из карточки детали, стоит сразу; выбор есть — показываем
+function srcSet(x){
+  if(x.dev||x.level==='изделие'||!/^торцовка$/i.test(String(x.op||'').trim())) return null;
+  var all=(DATA&&DATA.comp)||{}, es=all[x.equip]?[x.equip]:Object.keys(all), i, j, d;
+  for(j=0;j<es.length;j++){ d=((all[es[j]]||{}).details||{})[x.detail]||[]; for(i=0;i<d.length;i++) if(d[i].op===x.op&&d[i].src) return d[i].src.list.length>1||d[i].src.list[0].max>1?d[i].src:null; }
+  return null;
+}
+function srcOpts(s,v){ return s.list.map(function(m){ var ps=[m.per], p; for(p=m.max;p>0;p--) if(p!==m.per) ps.push(p);
+  return ps.map(function(n){ var k=m.id+'|'+n; return '<option value="'+k+'"'+(v===k?' selected':'')+'>'+esc(m.name)+(m.max>1?' — '+n+' шт из одного':'')+(m.stock!=null?' · лежит '+Math.round(m.stock):'')+'</option>'; }).join(''); }).join(''); }
+function cartSrc(x,i){ var s=srcSet(x); return !s?'':'<label style="display:block;padding-bottom:var(--s-2)"><b>Из чего</b><select onchange="cartSrcSet('+i+',this.value)" style="width:100%">'+srcOpts(s,x.src?x.src+'|'+x.srcPer:'')+'</select></label>'; }
+function cartSrcSet(i,v){ var x=CART[i], p=v.split('|'); if(!x) return; x.src=p[0]; x.srcPer=Number(p[1]); saveDraft(); }
+function srcTag(l){ return l&&l.src?' <span class="pill mute" title="из чего торцевали">из '+esc(l.src)+(l.srcPer>1?' по '+l.srcPer:'')+'</span>':''; }
 function needCol(x){ return !x.colour&&!x.nocol&&colsOf(x).length>0; }
 function cartCol(i,id){
   var x=CART[i], cs, k; if(!x) return; cs=colsOf(x);
@@ -1182,7 +1194,7 @@ function renderCart(){
   c.innerHTML='<div class="card"><div class="row"><b>Операции: '+CART.length+'</b><span class="muted">'+esc(shLbl(SHIFT))+'</span></div>'
     +CART.map(function(x,i){ if(x.machine&&x.timeOp) return ''; if(x.dev) return '<div class="row" style="border-top:1px solid var(--line);padding-top:var(--s-1)"><span>'+esc(x.label)+' · '+devMin(x.minutes)+' → '+x.sum+' р. <span class="muted" style="font:var(--t-tiny)">без надбавок</span></span><button class="sm sec" onclick="rmCart('+i+')">✕</button></div>';
       return '<div class="row" style="border-top:1px solid var(--line);padding-top:var(--s-1)"><span>'+esc(x.label||x.detail)+' · '+esc(x.op)+' · '+x.qty+' шт'+(x.timeOp?(' · ⚙ на станке '+devMin(x.minutes||0)):'')+((x.rws||x.rwp)?(/^(склад|при[её]мка) шлифовки$/i.test(String(x.op).trim())?(' · доработка '+(x.rws||0)):(' · вернул: шлифовка '+(x.rws||0)+', маляру '+(x.rwp||0))):'')+(x.none?(/^(склад|при[её]мка) шлифовки$/i.test(String(x.op).trim())?' · принята':' · оклад'):'')+' → '+(x.paid===false?'<span class="muted">0 р. · оплата за лист — подайте во вкладке «🪚 Раскрой» вместе с листом</span>':(x.sum+' р.'))
-      +' <span class="muted" style="font:var(--t-tiny)">'+esc(x.batchName||'')+'</span></span><button class="sm sec" onclick="rmCart('+i+')">✕</button></div>'+cartCols(x,i); }).join('')
+      +' <span class="muted" style="font:var(--t-tiny)">'+esc(x.batchName||'')+'</span></span><button class="sm sec" onclick="rmCart('+i+')">✕</button></div>'+cartCols(x,i)+cartSrc(x,i); }).join('')
     // станок: детали группы и одно поле «Время на станке» на все
     +machGroups().map(function(G,k){ var hr=machHr();
       return '<div style="border-top:1px solid var(--line);padding-top:var(--s-1)"><div class="row"><b>⚙ '+esc(G.op)+' — на станке</b><span class="muted" style="font:var(--t-tiny)">'+esc(G.when)+'</span></div>'
@@ -1333,7 +1345,7 @@ function sendWork(){
     wmsg('<span class="err">Впишите время на станке: «'+esc(mgs[mgi].op)+'» — сколько минут ушло на все детали (0 — если время записал напарник)</span>');
     var mge=document.getElementById('mg-'+mgi); if(mge){ mge.focus(); if(mge.scrollIntoView) mge.scrollIntoView({block:'center'}); } return; }
   var items=CART.map(function(x){ return x.dev?{dev:1,minutes:x.minutes,note:x.note||''}
-    :{equip:x.equip,detail:x.detail,op:x.op,qty:x.qty,batch:x.batch||'',level:x.level||'',model:x.model||'',fin:x.fin||'',rw:x.rw||0,minutes:x.timeOp?x.minutes:'',machine:x.machine?1:'',colour:x.colour||'',rws:x.rws||0,rwp:x.rwp||0}; });
+    :{equip:x.equip,detail:x.detail,op:x.op,qty:x.qty,batch:x.batch||'',level:x.level||'',model:x.model||'',fin:x.fin||'',rw:x.rw||0,minutes:x.timeOp?x.minutes:'',machine:x.machine?1:'',colour:x.colour||'',src:x.src||'',srcPer:x.srcPer||'',rws:x.rws||0,rwp:x.rwp||0}; });
   var work=items.filter(function(x){ return !x.dev; });   // часы разработки всегда вне заказа — вопрос «точно без заказа?» не про них
   // ⚠ Наряд, целиком ушедший «вне заказа», не двигает выполнение заказа — и это заметили
   // только на проверке, через полдня. Спрашиваем прямо перед отправкой.
@@ -1599,7 +1611,7 @@ function loadPending(){
 // приходилось удалять и вводить заново, теряя наряд и дату; теперь меняются все её части.
 function lev(id){ var e=document.getElementById(id); return e?String(e.value||'').trim():''; }
 function leClose(id){ var b=document.getElementById('le-'+id); if(b) b.innerHTML=''; }
-function lineEditOpen(id, full, op, qty, kind, batchId, toStock, col){
+function lineEditOpen(id, full, op, qty, kind, batchId, toStock, col, src){
   var box=document.getElementById('le-'+id); if(!box) return;
   if(box.innerHTML){ box.innerHTML=''; return; }                       // повторное нажатие — закрыть
   var p=String(full||'').split(' — '), eq=p[0]||'', det=p.slice(1).join(' — ');
@@ -1619,6 +1631,7 @@ function lineEditOpen(id, full, op, qty, kind, batchId, toStock, col){
     +'<select id="le-det-'+id+'" onchange="lineEditOps(\''+id+'\')" style="max-width:230px"></select>'
     +'<select id="le-op-'+id+'" onchange="lineEditCol(\''+id+'\')" style="max-width:190px"></select>'
     +'<select id="le-col-'+id+'" data-was="'+attr(col||'')+'" title="цвет, в который сделано" style="max-width:190px" hidden></select>'
+    +'<select id="le-src-'+id+'" data-was="'+attr(src||'')+'" title="из чего торцевали" style="max-width:260px" onchange="this.setAttribute(\'data-t\',1)" hidden></select>'
     +'<input id="le-qty-'+id+'" type="number" step="1" min="0" value="'+qty+'" style="width:84px">'
     +(toStock?'<span class="pill info" title="участок раскроя: детали ложатся на общий склад цеха, заказы берут их по очереди — заказ у строки не выбирается">📦 на склад цеха</span>'
       :'<select id="le-bt-'+id+'" style="max-width:170px"><option value=""'+(batchId?'':' selected')+'>🧰 вне заказа</option>'+bl+'</select>')
@@ -1645,6 +1658,7 @@ function lineEditOps(id, op){
 }
 // цвет строки (12.12.2026): список — у работы в цвет; выбранный остаётся, если он есть и у новой детали, нет — «не указан»
 function lineEditCol(id){
+  lineEditSrc(id);
   var e=document.getElementById('le-col-'+id), was, cs, key, first; if(!e) return;
   key=lev('le-eq-'+id)+'|'+lev('le-det-'+id)+'|'+lev('le-op-'+id); first=e.getAttribute('data-key'); if(first===null){ first=key; e.setAttribute('data-key',key); }
   was=e.options.length?e.options[e.selectedIndex].text:e.getAttribute('data-was');
@@ -1652,10 +1666,17 @@ function lineEditCol(id){
   e.innerHTML=(first===key&&was&&was.charAt(0)!=='—'&&!cs.some(function(c){ return c.name===was; })?'<option value="=">'+esc(was)+'</option>':'')+'<option value="">— цвет не указан —</option>'
     +cs.map(function(c){ return '<option value="'+attr(c.id)+'"'+(c.name===was?' selected':'')+'>'+esc(c.name)+'</option>'; }).join('');
 }
+// черенок строки «Торцовка»: стоит тот, что записан; не трогали — не отправляем
+function lineEditSrc(id){
+  var e=document.getElementById('le-src-'+id), s, w, v=''; if(!e) return;
+  s=srcSet({equip:lev('le-eq-'+id),detail:lev('le-det-'+id),op:lev('le-op-'+id)}); e.hidden=!s; e.removeAttribute('data-t'); if(!s) return;
+  w=String(e.getAttribute('data-was')||'').split('|'); s.list.forEach(function(m){ if(m.name===w[0]) v=m.id+'|'+w[1]; });
+  e.innerHTML=srcOpts(s,v);
+}
 function lineEditSave(id, kind){
   var msg=document.getElementById('le-msg-'+id), d={qty:lev('le-qty-'+id)};
   if(kind==='лист') d.detail=lev('le-mat-'+id);
-  else { d.equip=lev('le-eq-'+id); d.detail=lev('le-det-'+id); d.op=lev('le-op-'+id); var ce=document.getElementById('le-col-'+id); if(ce&&!ce.hidden&&ce.value!=='=') d.colour=ce.value; if(document.getElementById('le-bt-'+id)) d.batch=lev('le-bt-'+id); }
+  else { d.equip=lev('le-eq-'+id); d.detail=lev('le-det-'+id); d.op=lev('le-op-'+id); var ce=document.getElementById('le-col-'+id); if(ce&&!ce.hidden&&ce.value!=='=') d.colour=ce.value; var se=document.getElementById('le-src-'+id); if(se&&!se.hidden&&se.getAttribute('data-t')){ d.src=se.value.split('|')[0]; d.srcPer=se.value.split('|')[1]; } if(document.getElementById('le-bt-'+id)) d.batch=lev('le-bt-'+id); }
   if(!(Number(String(d.qty).replace(',','.'))>0)){ if(msg) msg.textContent='кол-во должно быть больше нуля'; return; }
   if(kind!=='лист' && !d.op){ if(msg) msg.textContent='выберите операцию'; return; }
   act({vapi:'editoutline',id:id,data:JSON.stringify(d)}, msg);
@@ -1742,7 +1763,7 @@ function renderPending0(r){
           if(master){ acts='<button class="sm sec" onclick="delJournal(\''+esc(l.id)+'\',loadPending)" title="убрать премию">🗑</button>'; note.push('<span id="jm-'+esc(l.id)+'" class="msg"></span>'); }
         } else if(master){
           acts=payFixBtn(master,l,rid,1)
-            +(isDev(l)?'':'<button class="sm sec" onclick="lineEditOpen(\''+esc(l.id)+'\',\''+attr(l.detail)+'\',\''+attr(l.op)+'\','+l.qty+',\''+attr(l.kind||'')+'\',\''+attr(l.batchId||'')+'\','+(l.toStock?1:0)+',\''+attr(l.colour||'')+'\')" title="изменить строку: деталь, операция, цвет, количество, заказ">✏️</button>')
+            +(isDev(l)?'':'<button class="sm sec" onclick="lineEditOpen(\''+esc(l.id)+'\',\''+attr(l.detail)+'\',\''+attr(l.op)+'\','+l.qty+',\''+attr(l.kind||'')+'\',\''+attr(l.batchId||'')+'\','+(l.toStock?1:0)+',\''+attr(l.colour||'')+'\',\''+attr(l.src?l.src+'|'+l.srcPer:'')+'\')" title="изменить строку: деталь, операция, цвет, количество, заказ">✏️</button>')
             +'<input class="kin" type="number" step="0.05" min="0" inputmode="decimal" value="'+koef+'" data-rep="'+esc(rid)+'" data-line="'+esc(l.id)+'" data-k0="'+koef+'" oninput="kinChg(this)" title="коэффициент к сумме: 1 — без изменений, 1.2 — +20 %, 0.8 — −20 %. Сохраняется кнопкой «Сохранить» или вместе с «Одобрить»">'
             +'<button class="sm sec" onclick="appr(\''+esc(l.id)+'\',0)" title="убрать эту строку из наряда">✖</button>';
         } else {   // свой наряд на проверке — можно поправить, пока мастер не подтвердил
@@ -1766,7 +1787,7 @@ function renderPending0(r){
         return '<div class="'+mcls+'">'
           +(x.wide?'<span class="jd wide">'+x.wide+'</span>':'<span class="jd">'+kindBadge(l)+x.det+dupb+'</span>')
           +'<span class="jq">'+x.qty+'</span><span class="js'+(unpaid?' off':'')+'">'+money+'</span><span class="ja">'+acts+'</span>'
-          +'<span class="jx"><span class="jp">'+(x.wide?'':esc(l.op)+colTag(l)+rwTag(l)+((master&&l.canMachine)?machBtn(l):machTag(l)))+'</span><span class="jo'+sameO+'">'+(l.kind==='премия'?'':ord)+'</span><span class="jm'+sameP+'">'+(x.wide?'':esc(x.prod))+'</span></span>'
+          +'<span class="jx"><span class="jp">'+(x.wide?'':esc(l.op)+colTag(l)+srcTag(l)+rwTag(l)+((master&&l.canMachine)?machBtn(l):machTag(l)))+'</span><span class="jo'+sameO+'">'+(l.kind==='премия'?'':ord)+'</span><span class="jm'+sameP+'">'+(x.wide?'':esc(x.prod))+'</span></span>'
           +(note.length?'<span class="jn">'+note.join(' ')+'</span>':'')
           +'<div class="jle" id="le-'+esc(l.id)+'"></div></div>';
       }).join('');
@@ -2169,7 +2190,7 @@ function renderJournal0(){
           +(showW?'<span class="jwk">'+(first?esc(g.worker):'')+'</span>':'')
           +(wide?'<span class="jd wide">'+wide+'</span>':'<span class="jd">'+kindBadge(it)+det+'</span>')
           +'<span class="jq">'+qty+'</span><span class="js'+(off?' off':'')+'">'+money+'</span><span class="ja">'+(first?gear:'')+'</span>'
-          +'<span class="jx"><span class="jp">'+(wide?'':esc(it.op)+colTag(it)+machTag(it)+st)+'</span><span class="jo'+sameO+'">'+ord+'</span><span class="jm'+sameP+'">'+(wide?'':esc(prod))+'</span><span class="jt">'+(first?esc(c.tm):'')+'</span></span>'
+          +'<span class="jx"><span class="jp">'+(wide?'':esc(it.op)+colTag(it)+srcTag(it)+machTag(it)+st)+'</span><span class="jo'+sameO+'">'+ord+'</span><span class="jm'+sameP+'">'+(wide?'':esc(prod))+'</span><span class="jt">'+(first?esc(c.tm):'')+'</span></span>'
           +(note?'<span class="jn">'+note+'</span>':'')+'</div>';
       }).join('');
       var notes=[];
@@ -3197,6 +3218,8 @@ function takeTask(j,quiet){
   if(isPA(t)){ it.rws=rws; it.rwp=rwp; it.none=true; }
   // цвет — из задания (11.12.2026): рабочий его не выбирает заново
   if(t.colour){ it.colour=t.colour.id; it.label=t.detail+' · '+t.colour.name; }
+  // черенок назвал бригадир в плане — он уже выбран
+  if(t.src){ it.src=t.src; it.srcPer=t.srcPer; }
   // станок: детали одного блока задания — одна группа наряда, время блока подставляется в её общее поле (поправить можно в наряде)
   var keepM=machTotals(), mk='b:'+(t.grp||t.id||''), fresh=false;
   if(t.mach){

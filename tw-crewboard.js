@@ -440,6 +440,11 @@
     if(d.accUpd) d.accUpd();
   }
   function colId(t){ return t&&t.colour?t.colour.id:''; }
+  // «Из чего» у торцовки (15.12.2026): обычный черенок — из карточки детали, другой выбирают здесь — записывается сразу, рабочему приходит уже выбранным
+  function srcOpts(s,v){ return s.list.map(function(m){ var ps=[m.per], p; for(p=m.max;p>0;p--) if(p!==m.per) ps.push(p);
+    return ps.map(function(n){ var k=m.id+'|'+n; return '<option value="'+k+'"'+(v===k?' selected':'')+'>'+esc(m.name)+(m.max>1?' — '+n+' шт из одного':'')+(m.stock!=null?' · лежит '+Math.round(m.stock):'')+'</option>'; }).join(''); }).join(''); }
+  function srcBar(t){ var s=!t.unplanned&&!isM(t)&&(refOf(t)||{}).src; if(!s||(s.list.length<2&&s.list[0].max<2)) return '';
+    return '<div class="cb-fl wide"><label for="cbSrc">Из чего</label><select id="cbSrc">'+srcOpts(s,t.src?t.src+'|'+t.srcPer:'')+'</select></div>'; }
   // кнопки цветов; повторное нажатие снимает выбор (цвет решат позже); k — какой строке окна принадлежат
   // шапка карточки (владелец 12.12.2026: «название и партия как будто менее важны, чем всё остальное»): первым читается,
   // ЧТО за работа — операция и деталь одним размером; партия — плашкой; кто, расценка, пометки — мелко
@@ -847,7 +852,7 @@
   }
   function copyBlk(id){
     var f=taskBy(id); if(!f) return; var t=f.t;
-    S.clip={ op:t.op, detail:t.detail, order:t.order, eq:t.eq, model:t.model, rate:t.rate, qty:t.qty, title:t.title, dur:t.dur, manual:t.manual, ov:!!t.ov, colour:t.colour, items:isM(t)?mItems(t):null };
+    S.clip={ op:t.op, detail:t.detail, order:t.order, eq:t.eq, model:t.model, rate:t.rate, qty:t.qty, title:t.title, dur:t.dur, manual:t.manual, ov:!!t.ov, colour:t.colour, src:t.src, srcPer:t.srcPer, items:isM(t)?mItems(t):null };
     S.msg=''; draw();
   }
   // детали блока станка — как их ждёт сервер (crewtask, patch.items); withId — те же строки блока, без id — новый блок
@@ -855,7 +860,7 @@
   function clipOff(){ if(!S.clip) return; S.clip=null; draw(); }
   function pasteAt(name,start){
     var c=S.clip; if(!c||!person(name)) return;
-    var pt=c.op?{ op:c.op, detail:c.detail, order:c.order, eq:c.eq, model:c.model, rate:c.rate, qty:c.qty, title:c.title, colourId:colId(c) }:{ title:c.title };
+    var pt=c.op?{ op:c.op, detail:c.detail, order:c.order, eq:c.eq, model:c.model, rate:c.rate, qty:c.qty, title:c.title, colourId:colId(c), src:c.src, srcPer:c.srcPer }:{ title:c.title };
     if(c.items) pt={ op:c.op, items:c.items, title:c.title };
     pt.start=start; pt.dur=c.dur; pt.manual=c.manual; if(c.ov) pt.ov=true;
     remember(); send({ vapi:'crewtask', date:S.date, worker:name, patch:JSON.stringify(pt) },function(r){ merge(r.rows); });
@@ -911,12 +916,13 @@
         else if(isM(t)&&!isM(o)) pt.machine=0;
         else if(swapped&&o.op){ pt.op=o.op; pt.detail=o.detail; pt.order=o.order; pt.eq=o.eq; pt.model=o.model; pt.rate=o.rate; }
         if(recol&&o.op) pt.colourId=colId(o);
+        if((o.src||'')!==(t.src||'')||o.srcPer!==t.srcPer){ pt.src=o.src||''; pt.srcPer=o.srcPer; }
         jobs.push({ vapi:'crewtask', date:S.date, id:t.id, worker:w.name, patch:JSON.stringify(pt), layout:JSON.stringify(layout) });
       }
     }); });
     Object.keys(was).forEach(function(id){ if(nowIds[id]) return; var w=was[id], o=w.t;   // удалённый блок возвращается новым (id другой)
       jobs.push({ vapi:'crewtask', date:S.date, worker:w.name, patch:JSON.stringify(isM(o)?{ op:o.op, items:mItems(o), title:o.title, start:o.start, dur:o.dur }
-        :{ op:o.op, detail:o.detail, order:o.order, eq:o.eq, model:o.model, rate:o.rate, qty:o.qty, title:o.title, start:o.start, dur:o.dur, manual:o.manual, ov:!!o.ov, colourId:o.op?colId(o):undefined }), layout:JSON.stringify(layout) }); });
+        :{ op:o.op, detail:o.detail, order:o.order, eq:o.eq, model:o.model, rate:o.rate, qty:o.qty, title:o.title, start:o.start, dur:o.dur, manual:o.manual, ov:!!o.ov, colourId:o.op?colId(o):undefined, src:o.src, srcPer:o.srcPer }), layout:JSON.stringify(layout) }); });
     var names=b.people.map(function(p){ return p.name; }), cur=people().map(function(p){ return p.name; });
     if(names.join('|')!==cur.join('|')) jobs.push({ vapi:'crewsort', date:S.date, names:JSON.stringify(names) });
     (function next(){ var j=jobs.shift(); if(!j){ load(true).then(function(){ S.busy--; say('Отменено'); }); return; } S.o.post(j).then(next,next); })();
@@ -1190,7 +1196,10 @@
     else {
       // количество: у следующей операции той же детали — столько же, сколько у выбранной перед ней; иначе — что лежит перед операцией (или осталось по заказу)
       var prev=null; d.bag.forEach(function(x){ if(x.r.order===r.order&&lc(x.r.detail)===lc(r.detail)&&x.r.model===r.model&&isBefore(x.r,r)&&(!prev||x.r.rank>prev.r.rank)) prev=x; });
-      var have=r.avail>0?(r.left>0?Math.min(r.avail,r.left):r.avail):r.left, q=prev&&prev.q>0?(r.left>0?Math.min(prev.q,r.left):prev.q):(have>0?have:'');
+      // уже поставленное в этот день (кому угодно) вычитаем: 14.12.2026 остаток перекладин встал в план второй раз поверх перенесённого
+      var pl=r.fin==null?planned(refKey(r),r.op):0, left=r.left>0?Math.max(0,r2(r.left-pl)):r.left, av=r.avail>0?Math.max(0,r2(r.avail-pl)):r.avail;
+      var have=r.avail>0?(r.left>0?Math.min(av,left):av):left, q=prev&&prev.q>0?(r.left>0?Math.min(prev.q,left):prev.q):have;
+      if(!(q>0)) q='';
       d.bag.push({ r:r, q:q, qa:q, col:r.cols&&r.cols.length===1?r.cols[0].id:'' });
     }
     dlgList(true); bagDraw();
@@ -1650,7 +1659,7 @@
     var metaT=esc([isPk&&t.model&&!String(t.eq||'').split(' ').some(function(w){ return w.length>3&&lc(t.model).indexOf(lc(w))>=0; })?t.eq:'',narrow()?shortName(f.p.name):nm2(f.p.name),rateT(t.rate)].filter(Boolean).join(' · '))+(t.unplanned?' · <i class="cb-new">вне плана</i>':'');
     var head=free?'':('<div class="cb-picked cb-ttl"><span class="cb-dot'+colorOf(t.group)+'" id="cbHeadDot" title="'+esc(t.group||'')+'"></span><span id="cbHead">'+headT(t.op,t.model||t.detail,t.order||(t.unplanned?'без партии':''),metaT)+'</span>'
         +'<button class="gho sm" id="cbSwapBtn" title="назначили не ту деталь или операцию — выбрать другую, не удаляя блок: время, человек и количество останутся">'+ico('swap')+' заменить</button>'+(simple?xBtn():'')+'</div>'
-        +'<div id="cbSwap" hidden><input id="cbQ2" autocomplete="off" placeholder="деталь, операция, заказ"><div class="cb-list" id="cbList2"></div></div>'+colBar(t.colour,t.done>0&&!!(S.d&&S.d.can&&S.d.can.approve)));
+        +'<div id="cbSwap" hidden><input id="cbQ2" autocomplete="off" placeholder="деталь, операция, заказ"><div class="cb-list" id="cbList2"></div></div>'+colBar(t.colour,t.done>0&&!!(S.d&&S.d.can&&S.d.can.approve))+srcBar(t));
     var fTime='<div class="cb-fl"><label for="cbFrom">Время</label><span class="cb-tm"><input type="time" id="cbFrom" step="900" value="'+hm2(t.start)+'"><span>—</span><input type="time" id="cbTo" step="900" value="'+hm2(t.start+t.dur)+'"></span></div>';
     var fWho='<div class="cb-fl who"><label for="cbwq">Кому</label>'+(pk?pkHtml('cbw','🔎 имя или фамилия',f.p.name):'<select id="cbWho">'+opts+'</select>')+'<span class="cb-hint" id="cbWhoTip"></span></div>';
     // параллельная работа (владелец 29.11.2026): станок режет сам — блок встаёт полосой над остальными, их не сдвигает и часы человека не занимает
@@ -1696,6 +1705,8 @@
     if(S.dlg.colHide) $('cbColTg').addEventListener('click',function(){ S.dlg.colHide=false; this.hidden=true; colDraw(t); });
     colDraw(t); colAsk(t);
     if($('cbColBar')) $('cbColBar').addEventListener('click',function(){ colPick($('cbColPick'),f,t,t.op); });
+    if($('cbSrc')) $('cbSrc').addEventListener('change',function(){ var v=this.value.split('|'), e=this; remember();
+      send({ vapi:'crewtask', date:S.date, id:t.id, worker:f.p.name, patch:JSON.stringify({ src:v[0], srcPer:+v[1] }) },function(r){ merge(r.rows); say('✓ Из чего: <b>'+esc(e.options[e.selectedIndex].text.split(' · ')[0])+'</b>'); }); });
     if(simple){ S.dlg.bg.firstChild.className+=' simple';
       $('cbMoreBtn').addEventListener('click',function(){ $('cbMore').hidden=false; $('cbActs').hidden=true; $('cbSwapGo').hidden=true; S.dlg.bg.firstChild.className+=' more';
         var er=$('cbErr'), sl=$('cbErrSlot'); if(er&&sl){ er.innerHTML=''; sl.parentNode.replaceChild(er,sl); } }); }
@@ -1863,7 +1874,7 @@
           .sort(function(a,b){ return (b.avail>0?1:0)-(a.avail>0?1:0)||b.avail-a.avail||b.left-a.left; }).slice(0,12);
         L.hidden=false; L.innerHTML=!S.refs?'<div class="muted cb-li0">список работ загружается…</div>':(d.list.length?d.list.map(function(r,i){ return refRow(r,i,-1); }).join(''):'<div class="muted cb-li0">в открытых заказах такой детали для этой операции нет</div>');
         var li=L.querySelectorAll('.cb-li'); for(var i=0;i<li.length;i++) li[i].addEventListener('mousedown',function(e){ e.preventDefault(); var r=S.dlg.list[+this.getAttribute('data-i')]; if(!r) return;
-          var have=r.avail>0?r.avail:r.left; S.dlg.items.push({ id:'', detail:r.detail, order:r.order, eq:r.eq, rate:r.rate, qty:0, done:0, v:have>0?String(have).replace('.',','):'' });
+          var have=r2((r.avail>0?r.avail:r.left)-planned(refKey(r),r.op)); S.dlg.items.push({ id:'', detail:r.detail, order:r.order, eq:r.eq, rate:r.rate, qty:0, done:0, v:have>0?String(have).replace('.',','):'' });
           q2.value=''; L.hidden=true; dlgErr(''); mRows(); }); };
       q2.addEventListener('focus',cand); q2.addEventListener('input',cand);
     }

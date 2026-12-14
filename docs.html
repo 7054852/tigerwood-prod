@@ -59,7 +59,7 @@
   .dfoot{ position:sticky; bottom:0; background:var(--card); padding:var(--s-3) 0 0; margin-top:var(--s-3); border-top:1px solid var(--line); display:flex; gap:var(--s-2); flex-wrap:wrap; align-items:center; }
   .pnote{ font:var(--t-small); color:var(--muted); margin:calc(-1 * var(--s-1)) 0 var(--s-2); }
   .pnote.warn{ color:var(--amber); font-weight:600; }
-  .pcard input.need{ border-color:var(--amber); background:var(--amber-bg); }
+  .pcard input.need,.pcard select.need{ border-color:var(--amber); background:var(--amber-bg); }
   .cand{ text-align:left; white-space:normal; }
   .mres{ border:1px solid var(--line); border-radius:var(--r-ctl); margin:0; max-height:240px; overflow:auto; box-shadow:var(--shadow-card); }
   .mfind{ display:flex; gap:var(--s-2); flex-basis:100%; flex-wrap:wrap; } .mfind input{ flex:1; min-width:200px; }
@@ -924,7 +924,7 @@ function fmtD(d){ var s=String(d); if(/^\d{4}-\d{2}-\d{2}/.test(s)) return s.sli
 function rowMsg(i,t,bad){ var m=$('pmsg'+i); if(m){ m.className='msg'+(bad?' err':''); m.textContent=t||''; } }
 // ответ сервера по строке — в память экрана (пустые значения тоже: материал мог сняться)
 function mergePos(i,r){
-  ['name','unit','qty','priceNet','vatPct','vatSum','sumGross','coef','qtyW','statya','acct','cls','mat'].forEach(function(k){ if(r[k]!==undefined) POS[i][k]=r[k]; });
+  ['name','unit','qty','priceNet','vatPct','vatSum','sumGross','coef','qtyW','statya','acct','cls','mat','cut','cuts'].forEach(function(k){ if(r[k]!==undefined) POS[i][k]=r[k]; });
   if(r.price!==undefined) POS[i].price=r.price; if(r.sheet!==undefined) POS[i].sheet=r.sheet;
 }
 // правка строки сохраняется сразу: пересчёт листов и сравнение цен делает сервер
@@ -957,7 +957,7 @@ function posCard(p,i){
   if(skipped) return '<div class="pcard skip" id="pc'+i+'">'+top+'<div class="pc-bot"><span></span><div class="what ln-sub">строка убрана — не приходуется</div></div></div>';
   // снизу — во что приходуем; проведено — зелёным
   if(posted) return '<div class="pcard done" id="pc'+i+'">'+top+edit+(HIST[i]?histHtml(i):'')
-    +'<div class="pc-bot"><span class="ln-badge">✓</span><div class="what">'+(isMat&&p.mat?matLink(i,p.mat):'<span class="ln-name">'+esc(p.statya||cls||'—')+'</span>')+tags()
+    +'<div class="pc-bot"><span class="ln-badge">✓</span><div class="what">'+(isMat&&p.mat?matLink(i,p.mat):'<span class="ln-name">'+esc(p.statya||cls||'—')+'</span>')+tags()+cutTag(p)
       +'<span class="stat">'+(isMat&&p.mat?esc(p.statya||'—')+' · ':'')+'счёт '+esc(p.acct||'—')+(p.returned>0?' · <span class="warn">возвращено '+qf(p.returned)+' '+esc(p.unit||'')+'</span>':'')+'</span>'
       +'<span class="msg" id="pmsg'+i+'"></span></div>'
       +'<div class="ln-acts"><button class="sec sm" id="unp'+i+'" title="закупка по этой строке будет отменена, строка снова станет «новой»" onclick="unpostPos('+i+')">↩ отменить проведение</button></div></div></div>';
@@ -970,7 +970,7 @@ function posCard(p,i){
       +(p.statya&&!isMat?'<a href="javascript:void(0)" class="muted" title="в акте обычно все строки — про одно: поставить эту статью всем неразнесённым строкам без материала" onclick="statToAll('+i+')">→ ко всем строкам</a>':'')
       +(!p.statya?'<div class="pnote warn">выберите статью расхода — без неё строка не проведётся'+(MATST?'. Материал из нашего реестра выбирается у статьи «'+esc(MATST)+'»':'')+'</div>'
         :!p.acct?'<div class="pnote warn">у статьи нет счёта бухучёта — впишите здесь или в справочнике статей (Финансы → Справочники)</div>':''))
-    +(isMat? matBlock(p,i)+(p.mat&&!NEWM[i]&&!FIND[i]? qtyBlock(p,i,m)+priceBlock(p,m) : '') : '')
+    +(isMat? matBlock(p,i)+(p.mat&&!NEWM[i]&&!FIND[i]? qtyBlock(p,i,m)+cutBlock(p,i)+priceBlock(p,m) : '') : '')
     +'<span class="msg" id="pmsg'+i+'"></span></div>';
   var wait='<div class="pc-bot wait"><span class="ln-badge">→</span><div class="what">'
     +(isMat&&p.mat?matLink(i,p.mat)+tags():p.statya&&!isMat?'<span class="ln-name">'+esc(p.statya)+'</span>':isMat?'<span class="ln-name none">выберите ниже наш материал</span>':'<span class="ln-name none">ещё не разнесено — выберите ниже статью расхода</span>')
@@ -1131,6 +1131,15 @@ function saveNewMat(i){
     MATS.push({name:r.name||name, unit:unit, size:String(d.size||'').replace(/[х×*\s]/g,'x'), thick:num(d.thick), price:0}); pickMat(i,r.name||name);
   }).catch(function(){ rowMsg(i,'связь оборвалась',1); });
 }
+// черенок: торцованный или нет (владелец 15.12.2026) — от этого зависит, куда он ляжет: на склад материалов или сразу в цех, к детали
+function cutBlock(p,i){
+  if(!p.cuts||!p.cuts.length) return '';
+  return pcRow('Черенок','<select id="pcut'+i+'"'+(p.cut?'':' class="need"')+' style="min-width:220px;flex:1;max-width:420px" onchange="savePos('+i+',{cut:this.value})">'
+    +'<option value="">торцованный? — выберите</option><option value="raw"'+(p.cut==='raw'?' selected':'')+'>не торцованный — на склад материалов</option>'
+    +p.cuts.map(function(c){ return '<option value="'+esc(c.id)+'"'+(p.cut===c.id?' selected':'')+'>торцованный — в цех: '+esc(c.name)+'</option>'; }).join('')+'</select>'
+    +(p.cut?'':'<div class="pnote warn">Уточните у директора — без этого строка не проведётся.</div>'));
+}
+function cutTag(p){ if(!p.cut||!p.cuts) return ''; var c=p.cuts.filter(function(x){ return x.id===p.cut; })[0]; return '<span class="tag">'+(p.cut==='raw'?'не торцованный':'торцованный — в цех'+(c?': '+esc(c.name):''))+'</span>'; }
 // количество в наших единицах: листы — только целые
 function qtyBlock(p,i,m){
   var u=esc(m?m.unit:'ед'), h='<span class="muted">'+qf(p.qty)+' '+esc(p.unit||'')+' →</span>';
@@ -1291,7 +1300,7 @@ function commitDoc(){
     if(b) b.disabled=false;
     if(!r||!r.ok){ m.className='msg err'; m.textContent='Ошибка: '+((r&&r.error)||'?'); return; }
     var bad=r.failed||[];
-    DMSG={ cls:bad.length?'err':'ok', html:'✓ проведено строк: '+r.placed+((r.replaced||[]).length?(' · заменены закупки, внесённые вручную: '+r.replaced.map(esc).join('; ')):'')+(bad.length?(' · не прошло '+bad.length+':<br>'+bad.map(function(f){ return '• '+esc(f.name)+' — '+esc(f.error); }).join('<br>')):'') };
+    DMSG={ cls:bad.length?'err':'ok', html:'✓ проведено строк: '+r.placed+((r.replaced||[]).length?(' · заменены закупки, внесённые вручную: '+r.replaced.map(esc).join('; ')):'')+((r.shop||[]).length?' · '+r.shop.map(esc).join('; '):'')+(bad.length?(' · не прошло '+bad.length+':<br>'+bad.map(function(f){ return '• '+esc(f.name)+' — '+esc(f.error); }).join('<br>')):'') };
     load(); openDoc(DOC.fileId,true);
   }).catch(function(){ if(b) b.disabled=false; m.className='msg err'; m.textContent='Связь оборвалась — откройте документ заново и проверьте, что провелось'; });
 }
