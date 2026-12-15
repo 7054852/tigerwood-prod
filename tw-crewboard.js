@@ -98,7 +98,7 @@
   // chk (владелец 10.12.2026) — рабочий сдал, бригадир ещё не принял: блок зелёный только после «Принять»; st.chk — сколько штук ждёт приёмки.
   // приёмка (14.12.2026): принятые и возвращённые на доработку (t.ret) вместе закрывают задание — все эти штуки проверены
   function isSand(t){ return /^(склад|при[её]мка) шлифовки$/i.test(String(t.op||'').trim()); }
-  function isRet(t){ return isSand(t)||/^при[её]мка покраски$/i.test(String(t.op||'').trim()); }
+  function isRet(t){ return isSand(t)||/^при[её]мка (на сборку|покраски)$/i.test(String(t.op||'').trim()); }
   function retS(t){ return t.ret>0?(isSand(t)?'на доработку ':'вернули ')+qtyS(t.ret):''; }
   function stateOf(t){
     var free=!t.op, past=!!(S.d&&S.d.date<S.d.today), pct=free?(t.dn>0?100:0):0, did=(t.done||0)+(t.ret||0);
@@ -1402,7 +1402,7 @@
     p.tasks.forEach(function(t){ if(!had[t.id]&&!t.unplanned&&!t.ov) last=t; }); if(!last) return;
     var at=Math.max(busyTo(p),isToday()?Math.ceil(mskNow()/c.snap)*c.snap:0), free=c.to-at, g=null; if(free<30) return;
     var fit=function(r){ return Math.floor(free/60*c.hourRate*c.efficiency/r.rate); };
-    // следующая операция той же детали; учётные шаги без расценки («Приёмка покраски», «Склад шлифовки») проходим насквозь
+    // следующая операция той же детали; учётные шаги без расценки («Приёмка на сборку», «Приёмка шлифовки») проходим насквозь
     if(last.op&&!mMany(last)){ var r=refOf(last), n, i, key=r&&refKey(r); for(n=0;r&&n<5;n++){ var nx=null; for(i=0;i<S.refs.length;i++) if(S.refs[i].fin==null&&preds(S.refs[i]).map(lc).indexOf(lc(r.op))>=0&&refKey(S.refs[i])===key){ nx=S.refs[i]; break; } r=nx; if(r&&r.rate>0) break; }
       if(r&&r.rate>0&&skillOf(r.op,name)>=2){ var q=Math.floor(Math.min(last.qty,r.left-planned(key,r.op),fit(r))); if(q>0&&q>=Math.min(20,last.qty)) g={ r:r, q:q, why:'следующая операция этой детали', col:last.colour&&(r.cols||[]).some(function(x){ return x.id===last.colour.id; })?last.colour.id:'' }; } }
     if(!g){ var all=[]; S.flow.sites.forEach(function(s){ siteRows(s).forEach(function(y,i){ var same=last.op&&lc(y.x.op)===lc(last.op);
@@ -1597,13 +1597,13 @@
     var canDone=!!(S.d&&S.d.can)&&S.d.date<=S.d.today, tot=free?0:(nk||(acc?t.done:Math.max(r2((t.qty||0)-(t.ret||0)),t.done||0))), doneLbl=acc?'✓ Принять':((!free&&t.done>0)?'✓ Записать':'✓ Выполнено'), doneHtml='';
     // станок — отметка работы (владелец 10.12.2026): операция одна, «руками / на станке» видно и меняется при планировании, отметке и приёмке
     var canM=!free&&!!t.canMachine;
-    // доп. поля отметки: как резали (раскрой), руками или на станке, возвраты приёмки покраски — одни и те же в обычной отметке и в приёмке
+    // доп. поля отметки: как резали (раскрой), руками или на станке, возвраты приёмки на сборку — одни и те же в обычной отметке и в приёмке
     // цвет не назван — спрашиваем здесь же, до записи
     var askC=!free&&!t.colour&&!isM(t)&&((t.cols&&t.cols.length)||((refOf(t)||{}).cols||[]).length);
     var xF=(askC?'<div class="cb-cut wide"><label>Какой цвет</label><div class="cb-cols" id="cbDCols"></div></div>':'')
           +(t.cut?'<span id="cbShW" hidden><label for="cbSh">Листов</label><input id="cbSh" inputmode="decimal" autocomplete="off"></span>'
             +'<div class="cb-cut" id="cbCutBox"><select id="cbMat" aria-label="как резали" title="общие с другими деталями листы записывают только в одном блоке"></select></div>':'')
-          // станок (08.12.2026): оплата по времени — минуты (по умолчанию длина блока; уже записанные не повторять); приёмка покраски — возвраты
+          // станок (08.12.2026): оплата по времени — минуты (по умолчанию длина блока; уже записанные не повторять); приёмка на сборку — возвраты
           +(canM?'<div class="cb-cut wide cb-mrow"><label>'+(t.done>0||t.chk>0?'Как делали':'Как делаем')+'</label>'+machSeg('cbMach')
             +'<span id="cbMinW" hidden><label for="cbMin">Минут на станке</label><input id="cbMin" inputmode="numeric" autocomplete="off" value="'+(t.machine&&t.done>0?'0':String(t.dur||''))+'"></span>'
             +'<div class="cb-hint" id="cbMachTip"></div></div>'
