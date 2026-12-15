@@ -43,7 +43,7 @@
     #stkView .tbl-wrap{ max-height:none; overflow:visible; } .stk td.cd{ display:none; } .stk td.iv::before{ display:none; } .stk td.iv>div{ width:100%; } .stk td.iv .sub2{ text-align:right; } }
   @media (max-width:640px){ .stk .inv{ justify-content:flex-end; } .stk .inv{ gap:6px; } .stk .inv input{ width:52px; padding-left:4px; padding-right:6px; } .stk .inv button{ padding:0 10px; } .stk tr.mg{ border:0; padding:var(--s-2) 0 0; background:transparent; } .stk tr.mg td{ background:transparent; justify-content:flex-start; } .stk td.h{ display:block; text-align:left; } .stk td.h .nm{ min-width:0; } .slog .d{ width:64px; } }
   /* что купить: строка раскрывается по заказам */
-  #nOrd label.chip{ cursor:pointer; display:inline-flex; align-items:center; gap:var(--s-1); } .nonly{ display:inline-flex; align-items:center; gap:var(--s-2); cursor:pointer; white-space:nowrap; }
+  #nOrd label.chip{ cursor:pointer; display:inline-flex; align-items:center; gap:var(--s-1); } #needView .search{ flex:1 1 200px; min-width:0; max-width:320px; } .nonly{ display:inline-flex; align-items:center; gap:var(--s-2); cursor:pointer; white-space:nowrap; }
   .nrow{ cursor:pointer; } .nno{ color:var(--red); } .nsub td{ color:var(--muted); font:var(--t-small); background:var(--card2); } .nsub td.h{ padding-left:var(--s-5); }
   .ngap{ background:var(--amber-bg); border-radius:var(--r-ctl); padding:var(--s-2) var(--s-3); margin:0 0 var(--s-2); font:var(--t-small); } .ngap summary{ color:var(--amber); font-weight:600; cursor:pointer; } .ngap>div{ margin:2px 0; }
   .ntxt{ width:100%; margin:var(--s-2) 0; resize:vertical; font:var(--t-body); }
@@ -133,6 +133,7 @@
 <div id="needView" style="display:none">
   <div class="toolbar">
     <div class="chips" id="nOrd" style="margin:0"></div>
+    <input type="search" class="search" id="nQ" placeholder="материал…" oninput="drawNeed()">
     <div class="end"><label class="nonly"><input type="checkbox" id="nOnly" onchange="drawNeed()"> только чего не хватает</label><button id="nList" onclick="needList()">🛒 Заказать</button></div>
   </div>
   <div id="nGaps"></div>
@@ -807,8 +808,10 @@ function npk(q,x,lie){ if(!x.pack||!(x.per>0)||!(q>0)) return ''; var r=q/x.per,
   else { if(x.whole&&q<x.per-0.0001) return ''; n=Math.abs(r-Math.round(r))<0.005?Math.round(r):Math.ceil(r); t=n+' '+plur(n,x.pack); }
   return '<div class="sub2 muted">'+t+'</div>'; }
 function needRow(i){ NOPEN[i]=!NOPEN[i]; drawNeed(); }
+// поиск: регистр, ё, русская «х» в размерах (12х18) — не важны
+function nkey(s){ return String(s||'').toLowerCase().replace(/ё/g,'е').replace(/[х×*]/g,'x').replace(/\s+/g,' ').trim(); }
 function drawNeed(){
-  if(!NEED) return; var on=NEED.orders.filter(function(o){ return !NOFF[o.num]; }), only=$('nOnly').checked, g=-1;
+  if(!NEED) return; var on=NEED.orders.filter(function(o){ return !NOFF[o.num]; }), only=$('nOnly').checked, g=-1, q=nkey($('nQ').value);
   $('nOrd').innerHTML=NEED.orders.map(function(o,i){ return '<label class="chip'+(NOFF[o.num]?'':' on')+'" title="'+esc(o.name||'')+'"><input type="checkbox" onchange="needTog('+i+')"'+(NOFF[o.num]?'':' checked')+'> '+esc(o.num)+(o.paused?' · на паузе':'')+'</label>'; }).join('')||'<span class="muted">открытых заказов нет</span>';
   $('nGaps').innerHTML=on.map(function(o){ if(o.error) return '<div class="note"><div class="err">'+esc(o.num)+': материалы не посчитаны — '+esc(o.error)+'</div></div>';
     if(!o.gaps.length) return ''; var by={}, ks=[]; o.gaps.forEach(function(z){ var k=(z.row||z.sku)+'|'+z.what; if(!by[k]){ by[k]=z; ks.push(k); } });
@@ -818,6 +821,8 @@ function drawNeed(){
     return '<div><b>'+esc(z.sup)+(z.docNo?' № '+esc(z.docNo):'')+' от '+esc(z.date)+'</b>'+(z.name?' — '+esc(z.name):'')+' · '+esc(z.why)+'</div>'; }).join('')+'</details>';
   if(!on.length){ $('nTb').innerHTML='<tr><td colspan=6 class="center muted">Отметьте хотя бы один заказ</td></tr>'; $('nList').style.display='none'; return; }
   var bad=0, html=NEED.rows.map(function(x,i){ var o=needOf(x), h=''; if(!(o.all>0)) return ''; if(o.no>0) bad++; else if(only) return '';
+    // поиск только прячет строки: «Заказать» считает по всем
+    if(q&&nkey(x.name).indexOf(q)<0) return '';
     if(x.g!==g){ g=x.g; h='<tr class="mg"><td colspan=6>'+esc(NEED.groups[g]||'')+'</td></tr>'; }
     h+='<tr class="nrow" onclick="needRow('+i+')"><td class="h">'+esc(x.name)+', <span class="muted">'+esc(x.unit)+'</span></td><td class="num muted" data-l="Нужно всего"><div>'+nq(o.all)+npk(o.all,x)+'</div></td><td class="num" data-l="Осталось сделать"><div>'+nq(o.left)+npk(o.left,x)+'</div></td>'
       +'<td class="num" data-l="На складе"><div>'+(x.stock==null?'<span class="muted">не пересчитан</span>':'<span'+(x.stock<0?' class="err"':'')+'>'+nq(x.stock)+'</span>'+npk(x.stock,x,1))+(o.wait.length?'<div class="sub2 muted">ждёт ещё '+esc(o.wait.join(', '))+'</div>':'')+'</div></td>'
@@ -826,7 +831,7 @@ function drawNeed(){
     if(NOPEN[i]) on.forEach(function(z){ var b=x.by[z.num]; if(b) h+='<tr class="nsub"><td class="h">'+esc(z.num)+'</td><td class="num" data-l="Нужно всего">'+nq(needUp(x,b[0]))+'</td><td class="num" data-l="Осталось сделать">'+nq(needUp(x,b[1]))+'</td><td class="ne"></td><td class="ne"></td><td class="ne"></td></tr>'; });
     if(NOPEN[i]) (x.ways||[]).forEach(function(w){ h+='<tr class="nsub"><td class="h" colspan=4>едет: '+esc(w.sup)+(w.docNo?' · счёт № '+esc(w.docNo):'')+' от '+esc(w.date)+'</td><td class="num" data-l="Едет">'+nq(w.qty)+'</td><td class="ne"></td></tr>'; });
     return h; }).join('');
-  $('nTb').innerHTML=html||'<tr><td colspan=6 class="center muted">'+(only?'Всего хватает':'материалы не посчитаны — у товаров не заполнен состав')+'</td></tr>';
+  $('nTb').innerHTML=html||'<tr><td colspan=6 class="center muted">'+(q?'Не найдено':only?'Всего хватает':'материалы не посчитаны — у товаров не заполнен состав')+'</td></tr>';
   $('nList').style.display=bad?'':'none'; $('nList').textContent='🛒 Заказать — '+bad;
 }
 function needGo(el){ var sku=el.getAttribute('data-sku'), det=el.getAttribute('data-det')||'';
