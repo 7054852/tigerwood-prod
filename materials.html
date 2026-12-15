@@ -801,6 +801,11 @@ function plur(n,f){ n=Math.abs(n)%100; var d=n%10; return n>10&&n<20?f[2]:d>1&&d
 function needBuy(x,no){ var u=nq(no)+' '+(x.unit==='лист'?plur(no,['лист','листа','листов']):x.unit);
   if(!x.pack||!(x.per>0)||(x.whole&&no<x.per-0.0001)) return u; var n=Math.ceil(no/x.per-0.0001); return n+' '+plur(n,x.pack)+' ('+u+')'; }
 function needTog(i){ var n=NEED.orders[i].num; NOFF[n]=!NOFF[n]; drawNeed(); }
+// упаковки под числом, как в «Материалах» заказа: нужно и не хватает — целыми вверх, на складе — сколько целых и остаток
+function npk(q,x,lie){ if(!x.pack||!(x.per>0)||!(q>0)) return ''; var r=q/x.per, n, t;
+  if(lie){ n=Math.floor(r+1e-9); if(n<1) return ''; var rest=Math.round((q-n*x.per)*1000)/1000; t=n+' '+plur(n,x.pack)+(rest>0?' и '+nq(rest):''); }
+  else { if(x.whole&&q<x.per-0.0001) return ''; n=Math.abs(r-Math.round(r))<0.005?Math.round(r):Math.ceil(r); t=n+' '+plur(n,x.pack); }
+  return '<div class="sub2 muted">'+t+'</div>'; }
 function needRow(i){ NOPEN[i]=!NOPEN[i]; drawNeed(); }
 function drawNeed(){
   if(!NEED) return; var on=NEED.orders.filter(function(o){ return !NOFF[o.num]; }), only=$('nOnly').checked, g=-1;
@@ -814,10 +819,10 @@ function drawNeed(){
   if(!on.length){ $('nTb').innerHTML='<tr><td colspan=6 class="center muted">Отметьте хотя бы один заказ</td></tr>'; $('nList').style.display='none'; return; }
   var bad=0, html=NEED.rows.map(function(x,i){ var o=needOf(x), h=''; if(!(o.all>0)) return ''; if(o.no>0) bad++; else if(only) return '';
     if(x.g!==g){ g=x.g; h='<tr class="mg"><td colspan=6>'+esc(NEED.groups[g]||'')+'</td></tr>'; }
-    h+='<tr class="nrow" onclick="needRow('+i+')"><td class="h">'+esc(x.name)+', <span class="muted">'+esc(x.unit)+'</span></td><td class="num muted" data-l="Нужно всего">'+nq(o.all)+'</td><td class="num" data-l="Осталось сделать">'+nq(o.left)+'</td>'
-      +'<td class="num" data-l="На складе"><div>'+(x.stock==null?'<span class="muted">не пересчитан</span>':'<span'+(x.stock<0?' class="err"':'')+'>'+nq(x.stock)+'</span>')+(o.wait.length?'<div class="sub2 muted">ждёт ещё '+esc(o.wait.join(', '))+'</div>':'')+'</div></td>'
-      +'<td class="num" data-l="Едет">'+(x.way>0?nq(x.way):'<span class="muted">—</span>')+'</td>'
-      +'<td class="num" data-l="Не хватает">'+(o.no>0?'<b class="nno">'+nq(o.no)+'</b>':'<span class="muted">хватает</span>')+'</td></tr>';
+    h+='<tr class="nrow" onclick="needRow('+i+')"><td class="h">'+esc(x.name)+', <span class="muted">'+esc(x.unit)+'</span></td><td class="num muted" data-l="Нужно всего"><div>'+nq(o.all)+npk(o.all,x)+'</div></td><td class="num" data-l="Осталось сделать"><div>'+nq(o.left)+npk(o.left,x)+'</div></td>'
+      +'<td class="num" data-l="На складе"><div>'+(x.stock==null?'<span class="muted">не пересчитан</span>':'<span'+(x.stock<0?' class="err"':'')+'>'+nq(x.stock)+'</span>'+npk(x.stock,x,1))+(o.wait.length?'<div class="sub2 muted">ждёт ещё '+esc(o.wait.join(', '))+'</div>':'')+'</div></td>'
+      +'<td class="num" data-l="Едет">'+(x.way>0?'<div>'+nq(x.way)+npk(x.way,x)+'</div>':'<span class="muted">—</span>')+'</td>'
+      +'<td class="num" data-l="Не хватает">'+(o.no>0?'<div><b class="nno">'+nq(o.no)+'</b>'+npk(o.no,x)+'</div>':'<span class="muted">хватает</span>')+'</td></tr>';
     if(NOPEN[i]) on.forEach(function(z){ var b=x.by[z.num]; if(b) h+='<tr class="nsub"><td class="h">'+esc(z.num)+'</td><td class="num" data-l="Нужно всего">'+nq(needUp(x,b[0]))+'</td><td class="num" data-l="Осталось сделать">'+nq(needUp(x,b[1]))+'</td><td class="ne"></td><td class="ne"></td><td class="ne"></td></tr>'; });
     if(NOPEN[i]) (x.ways||[]).forEach(function(w){ h+='<tr class="nsub"><td class="h" colspan=4>едет: '+esc(w.sup)+(w.docNo?' · счёт № '+esc(w.docNo):'')+' от '+esc(w.date)+'</td><td class="num" data-l="Едет">'+nq(w.qty)+'</td><td class="ne"></td></tr>'; });
     return h; }).join('');
