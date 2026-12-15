@@ -56,8 +56,8 @@ function twSugBox(){
   b=document.createElement('div'); b.id='twSug'; document.body.appendChild(b); return b;
 }
 function twSug(inp,i){
-  var b=twSugBox(), w=String(inp.value||'').toLowerCase().split(/\s+/).filter(Boolean);
-  TWS={i:i,k:0,list:PRODS.filter(function(p){ var t=(p.sku+' '+p.name).toLowerCase(); return w.every(function(x){ return t.indexOf(x)>=0; }); }).slice(0,30)};
+  var b=twSugBox(), fit=window.twFind(inp.value);
+  TWS={i:i,k:0,list:PRODS.filter(function(p){ return fit(p.sku+' '+p.name); }).slice(0,30)};
   if(!TWS.list.length && !PRODS.length){ b.style.display='none'; return; }
   b.innerHTML=TWS.list.length?TWS.list.map(function(p,k){ var v=prodPrice(p); return '<div class="'+(k?'':'on')+'" onmousedown="event.preventDefault();twSugPick('+k+')"><span class="sk">'+esc(p.sku||'')+'</span><span>'+esc(p.name)+'</span><span class="pr2">'+(v?money(v)+' '+curSign():(curCode()==='BYN'?'':'нет цены '+curSign()))+'</span></div>'; }).join('')
     :'<div class="em">В каталоге не найдено — останется своей строкой</div>';

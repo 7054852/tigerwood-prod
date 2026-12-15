@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<script src="tw-theme.js"></script>
+<script src="tw-theme.js?v=2026121510"></script>
 <script src="tw-config.js"></script>
 <title>Тигервуд — входящие документы</title>
 <style>
@@ -287,7 +287,7 @@ function onecPill(r){
   return r.exported||r.noFile?'':'<span class="pill ok" title="документ есть в 1С, сумма совпадает; выгрузка 1С от '+esc(r.onec.at)+'">есть в 1С</span>';
 }
 function draw(){
-  var q=$('q').value.trim().toLowerCase();
+  var q=window.twFind($('q').value);
   var list=ROWS.filter(function(r){
     if(FILT==='check'&&!r.needCheck) return false;
     if(FILT==='todo'&&r.state!=='разнести') return false;
@@ -296,7 +296,7 @@ function draw(){
     if(FILT==='unpaid'&&!(r.pay&&r.pay.left>0.004&&!r.rejected)) return false;
     if(FILT==='nofile'&&r.state!=='без скана') return false;
     if(TFILT&&typeGroup(r.type,r.note1c)!==TFILT) return false;
-    if(q&&(r.sup+' '+r.docNo).toLowerCase().indexOf(q)<0) return false;
+    if(!q(r.sup+' '+r.docNo)) return false;
     return true;
   });
   $('cnt').textContent=list.length===ROWS.length?'':'показано '+list.length;
@@ -1090,9 +1090,10 @@ function matBlock(p,i){
 function findMat(i){
   var raw=String(($('pm'+i)||{}).value||'').toLowerCase().replace(/[х×*]/g,'x').trim(), q=raw.split(/\s+/).filter(Boolean), out=$('pmr'+i); if(!out) return;
   if(!q.length){ out.innerHTML=''; return; }
-  // число — целым словом («15» находит «15мм», но не «1525x1525»); слово — по началу слова («фа» — «фанера», но не «целлофан»)
+  // число — целым словом («15» находит «15мм», но не «1525x1525»); слова — общим поиском twFind (раскладка, латиница, ё)
+  var nums=q.filter(function(w){ return /^[\d.,]+$/.test(w); }), fit=window.twFind(q.filter(function(w){ return !/^[\d.,]+$/.test(w); }).join(' '));
   var hit=[]; for(var k=0;k<MATS.length;k++){ var n=MATS[k].name.toLowerCase().replace(/[х×*]/g,'x'), tk=n.replace(/(\d)\s*(мм|см|м|л|кг|шт)(?![а-яa-z])/g,'$1').split(/[^a-zа-яё0-9.,]+/);
-    if(q.every(function(w){ return /^[\d.,]+$/.test(w) ? tk.indexOf(w)>=0 : tk.some(function(t){ return t.indexOf(w)===0; }); })) hit.push({k:k, first:n.indexOf(q[0])===0?0:1}); }
+    if(fit(n)&&nums.every(function(w){ return tk.indexOf(w)>=0; })) hit.push({k:k, first:n.indexOf(q[0])===0?0:1}); }
   hit.sort(function(a,b){ return a.first-b.first || MATS[a.k].name.localeCompare(MATS[b.k].name,'ru',{numeric:true}); });
   out.innerHTML=hit.slice(0,12).map(function(h){ var m=MATS[h.k]; return '<div class="mrow" onclick="pickMat('+i+',MATS['+h.k+'].name)"><b>'+esc(m.name)+'</b> <span class="muted">'+esc(m.unit||'')+(m.price?(' · последняя цена '+pf(m.price)):'')+'</span></div>'; }).join('')
     || '<div class="muted" style="padding:var(--s-2)">в реестре не найдено — проверьте слово или заведите «＋ новый материал»</div>';
@@ -1335,7 +1336,7 @@ function covSum(a,f){ var by={}; a.forEach(function(x){ var v=f(x); if(v) by[x.c
 function covMoney(by){ var k=Object.keys(by).sort(function(a,b){ return a==='BYN'?-1:b==='BYN'?1:a<b?-1:1; }); return k.length?k.map(function(c){ return cm(by[c])+' '+esc(c); }).join(' + '):'0,00'; }
 function drawCov(){
   if(!COV) return;
-  var q=$('cQ').value.trim().toLowerCase(), ym=$('cYm').value, inQ=function(x){ return (!ym||x.ym===ym)&&(!q||String(x.name||'').toLowerCase().indexOf(q)>=0); };
+  var q=$('cQ').value.trim(), fit=window.twFind(q), ym=$('cYm').value, inQ=function(x){ return (!ym||x.ym===ym)&&fit(String(x.name||'')); };
   var pays=COV.pays.filter(inQ), miss=pays.filter(function(x){ return x.status!=='ok'; }), ok=pays.filter(function(x){ return x.status==='ok'; });
   var debt=COV.docs.filter(function(x){ return x.left>0.004&&inQ(x); }), wv=COV.waived.filter(inQ), old=miss.filter(function(x){ return x.days>=COV_WAIT; });
   var paidBy=covSum(pays,function(x){ return x.sum; }), freeBy=covSum(miss,function(x){ return x.free; }), tot=paidBy.BYN||0, cl=Math.round((tot-(freeBy.BYN||0))*100)/100;
@@ -1348,7 +1349,7 @@ function drawCov(){
     +'<span title="оплаты без документа старше '+COV_WAIT+' дней — по ним пора звонить поставщику или просить документ у бухгалтера"><b'+(old.length?' class="owe"':'')+'>'+covMoney(covSum(old,function(x){ return x.free; }))+'</b>из них ждём дольше '+COV_WAIT+' дней · '+old.length+'</span>'
     +'<span title="накладная или акт есть, а оплаты под них в выписке нет: наш долг — или оплатили наличными и не внесли"><b>'+covMoney(covSum(debt,function(x){ return x.left; }))+'</b>документы без оплаты · '+debt.length+'</span>'
     +(nDocs?'<span title="документ внесён из 1С, скана в Прохабе нет — оригинал у бухгалтера"><b>'+noScan+' из '+nDocs+'</b>документов без скана</span>':'');
-  $('cWarn').innerHTML=(COV.twins||[]).filter(function(t){ return !q||(t.a.name+' '+t.b.name).toLowerCase().indexOf(q)>=0; }).map(function(t){
+  $('cWarn').innerHTML=(COV.twins||[]).filter(function(t){ return fit(t.a.name+' '+t.b.name); }).map(function(t){
     return '<div class="note warn" style="margin-bottom:var(--s-2)"><div>Похоже, это один поставщик под двумя названиями: <b>'+esc(t.a.name)+'</b> — оплачено без документа '+cm(t.a.free)+' '+esc(t.cur)+', и <b>'+esc(t.b.name)+'</b> — документ без оплаты '+cm(t.b.left)+' '+esc(t.cur)+'. Объедините карточки в «Контрагентах» — оплата и документ сойдутся сами.</div></div>'; }).join('');
   var sup=function(x){ return '<a href="javascript:void(0)" onclick="openSupFromCov(\''+esc(x.key)+'\',\''+esc(x.cur)+'\')">'+esc(x.name||'без названия')+'</a>'; };
   var payCell=function(x){ var same=String(x.purpose||'').trim().toLowerCase()===String(x.name||'').trim().toLowerCase(); return (same||!x.purpose?'':esc(x.purpose))+'<div class="sub2">'+[x.cat&&esc(x.cat), x.payNo&&'п/п № '+esc(x.payNo), x.invNo&&'счёт № '+esc(x.invNo)].filter(Boolean).join(' · ')+'</div>'; };
@@ -1436,14 +1437,14 @@ function loadSup(){
 }
 function drawSup(){
   if(!SUP) return;
-  var q=$('sQ').value.trim().toLowerCase(), all=$('sAll').checked, n=0, sk=SUP.skipped||{};
+  var q=$('sQ').value.trim(), fit=window.twFind(q), all=$('sAll').checked, n=0, sk=SUP.skipped||{};
   $('sKpi').innerHTML=(SUP.totals||[]).map(function(t){ return '<span><b class="owe">'+money(t.owed)+'</b>должны поставщикам, '+esc(t.cur)+'</span><span title="оплаты, под которые нет накладной или акта: настоящий аванс — или документ ещё не загружен. Нажмите — список по оплатам" style="cursor:pointer" onclick="covGo(\'miss\')"><b class="adv">'+money(t.advance)+'</b>оплачено без документов, '+esc(t.cur)+'</span>'; }).join('')
     +'<span><b>'+esc(SUP.startIso?fmtD(SUP.startIso):'—')+'</b>начало учёта'+(sk.beforeStart?' · документов раньше этой даты: '+sk.beforeStart+' (не входят)':'')+'</span>'
     +(sk.unrecognized?'<span class="warn"><b>'+sk.unrecognized+'</b>документов не распознано или без суммы — в расчёты не попали</span>':'')
     +(sk.noParty?'<span class="warn"><b>'+sk.noParty+'</b>документов без поставщика — в расчёты не попали</span>':'')
     +(sk.rejected?'<span><b>'+sk.rejected+'</b>документов не принято</span>':'');
   $('sTb').innerHTML=SUP.items.map(function(it,i){
-    if(q&&it.name.toLowerCase().indexOf(q)<0) return '';
+    if(!fit(it.name)) return '';
     return it.rows.map(function(x){
       if(!all&&Math.abs(x.balance)<0.005&&!x.docsUnpaid&&!x.paysFree) return '';
       n++;

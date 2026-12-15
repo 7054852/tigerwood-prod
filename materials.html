@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<script src="tw-theme.js"></script>
+<script src="tw-theme.js?v=2026121510"></script>
 <script src="tw-config.js"></script>
 <script src="tw-shape.js?v=5"></script>
 <script src="tw-detcard.js?v=15"></script>
@@ -221,8 +221,8 @@ function load(){
 }
 function setRole(r){ FROLE=r; load(); }
 function draw(){
-  var q=$('q').value.trim().toLowerCase();
-  var list=ROWS.filter(function(m){ if(FROLE&&m.role!==FROLE)return false; if(q&&m.name.toLowerCase().indexOf(q)<0)return false; return true; });
+  var q=window.twFind($('q').value);
+  var list=ROWS.filter(function(m){ if(FROLE&&m.role!==FROLE)return false; if(!q(m.name))return false; return true; });
   $('cnt').textContent=list.length+' из '+ROWS.length+' материалов';
   $('tb').innerHTML=list.map(function(m){
     var idx=ROWS.indexOf(m);
@@ -809,9 +809,8 @@ function npk(q,x,lie){ if(!x.pack||!(x.per>0)||!(q>0)) return ''; var r=q/x.per,
   return '<div class="sub2 muted">'+t+'</div>'; }
 function needRow(i){ NOPEN[i]=!NOPEN[i]; drawNeed(); }
 // поиск: регистр, ё, русская «х» в размерах (12х18) — не важны
-function nkey(s){ return String(s||'').toLowerCase().replace(/ё/g,'е').replace(/[х×*]/g,'x').replace(/\s+/g,' ').trim(); }
 function drawNeed(){
-  if(!NEED) return; var on=NEED.orders.filter(function(o){ return !NOFF[o.num]; }), only=$('nOnly').checked, g=-1, q=nkey($('nQ').value);
+  if(!NEED) return; var on=NEED.orders.filter(function(o){ return !NOFF[o.num]; }), only=$('nOnly').checked, g=-1, q=window.twFind($('nQ').value);
   $('nOrd').innerHTML=NEED.orders.map(function(o,i){ return '<label class="chip'+(NOFF[o.num]?'':' on')+'" title="'+esc(o.name||'')+'"><input type="checkbox" onchange="needTog('+i+')"'+(NOFF[o.num]?'':' checked')+'> '+esc(o.num)+(o.paused?' · на паузе':'')+'</label>'; }).join('')||'<span class="muted">открытых заказов нет</span>';
   $('nGaps').innerHTML=on.map(function(o){ if(o.error) return '<div class="note"><div class="err">'+esc(o.num)+': материалы не посчитаны — '+esc(o.error)+'</div></div>';
     if(!o.gaps.length) return ''; var by={}, ks=[]; o.gaps.forEach(function(z){ var k=(z.row||z.sku)+'|'+z.what; if(!by[k]){ by[k]=z; ks.push(k); } });
@@ -822,7 +821,7 @@ function drawNeed(){
   if(!on.length){ $('nTb').innerHTML='<tr><td colspan=6 class="center muted">Отметьте хотя бы один заказ</td></tr>'; $('nList').style.display='none'; return; }
   var bad=0, html=NEED.rows.map(function(x,i){ var o=needOf(x), h=''; if(!(o.all>0)) return ''; if(o.no>0) bad++; else if(only) return '';
     // поиск только прячет строки: «Заказать» считает по всем
-    if(q&&nkey(x.name).indexOf(q)<0) return '';
+    if(!q(x.name)) return '';
     if(x.g!==g){ g=x.g; h='<tr class="mg"><td colspan=6>'+esc(NEED.groups[g]||'')+'</td></tr>'; }
     h+='<tr class="nrow" onclick="needRow('+i+')"><td class="h">'+esc(x.name)+', <span class="muted">'+esc(x.unit)+'</span></td><td class="num muted" data-l="Нужно всего"><div>'+nq(o.all)+npk(o.all,x)+'</div></td><td class="num" data-l="Осталось сделать"><div>'+nq(o.left)+npk(o.left,x)+'</div></td>'
       +'<td class="num" data-l="На складе"><div>'+(x.stock==null?'<span class="muted">не пересчитан</span>':'<span'+(x.stock<0?' class="err"':'')+'>'+nq(x.stock)+'</span>'+npk(x.stock,x,1))+(o.wait.length?'<div class="sub2 muted">ждёт ещё '+esc(o.wait.join(', '))+'</div>':'')+'</div></td>'
@@ -831,7 +830,7 @@ function drawNeed(){
     if(NOPEN[i]) on.forEach(function(z){ var b=x.by[z.num]; if(b) h+='<tr class="nsub"><td class="h">'+esc(z.num)+'</td><td class="num" data-l="Нужно всего">'+nq(needUp(x,b[0]))+'</td><td class="num" data-l="Осталось сделать">'+nq(needUp(x,b[1]))+'</td><td class="ne"></td><td class="ne"></td><td class="ne"></td></tr>'; });
     if(NOPEN[i]) (x.ways||[]).forEach(function(w){ h+='<tr class="nsub"><td class="h" colspan=4>едет: '+esc(w.sup)+(w.docNo?' · счёт № '+esc(w.docNo):'')+' от '+esc(w.date)+'</td><td class="num" data-l="Едет">'+nq(w.qty)+'</td><td class="ne"></td></tr>'; });
     return h; }).join('');
-  $('nTb').innerHTML=html||'<tr><td colspan=6 class="center muted">'+(q?'Не найдено':only?'Всего хватает':'материалы не посчитаны — у товаров не заполнен состав')+'</td></tr>';
+  $('nTb').innerHTML=html||'<tr><td colspan=6 class="center muted">'+(!q.empty?'Не найдено':only?'Всего хватает':'материалы не посчитаны — у товаров не заполнен состав')+'</td></tr>';
   $('nList').style.display=bad?'':'none'; $('nList').textContent='🛒 Заказать — '+bad;
 }
 function needGo(el){ var sku=el.getAttribute('data-sku'), det=el.getAttribute('data-det')||'';
@@ -891,9 +890,9 @@ function stkHead(){
 }
 function drawStk(){
   if(!STK) return; stkHead();
-  var q=$('sQ').value.trim().toLowerCase(), role=$('sRole').value, ord=function(x){ var i=SORD.indexOf(x.role); return i<0?99:i; };
+  var q=$('sQ').value.trim(), fit=window.twFind(q), role=$('sRole').value, ord=function(x){ var i=SORD.indexOf(x.role); return i<0?99:i; };
   // поиск идёт по всему реестру: впервые привезённый материал тоже можно посчитать
-  var list=STK.rows.filter(function(x){ if(role&&x.role!==role) return false; if(q) return x.name.toLowerCase().indexOf(q)>=0&&(!SF||stkIs(x,SF)); return stkIs(x,SF)||(INV&&INVDONE[x.name]); })
+  var list=STK.rows.filter(function(x){ if(role&&x.role!==role) return false; if(q) return fit(x.name)&&(!SF||stkIs(x,SF)); return stkIs(x,SF)||(INV&&INVDONE[x.name]); })
     .sort(function(a,b){ return ord(a)-ord(b)||a.name.localeCompare(b.name,'ru'); });
   var g=null;
   $('sTb').innerHTML=list.map(function(x){ var i=STK.rows.indexOf(x), h='', r=x.role||'прочее'; if(r!==g){ g=r; h='<tr class="mg"><td colspan=3>'+esc(r)+'</td></tr>'; }
@@ -975,8 +974,8 @@ function loadRec(){
 }
 function recList(){
   if(!REC) return [];
-  var q=$('rQ').value.trim().toLowerCase(), role=$('rRole').value;
-  return REC.rows.filter(function(x){ if(role&&x.role!==role) return false; if(q&&(x.name+' '+x.suppliers.join(' ')).toLowerCase().indexOf(q)<0) return false; return true; });
+  var q=window.twFind($('rQ').value), role=$('rRole').value;
+  return REC.rows.filter(function(x){ if(role&&x.role!==role) return false; if(!q(x.name+' '+x.suppliers.join(' '))) return false; return true; });
 }
 function drawRec(){
   var list=recList(), sum=0, noVat=0; list.forEach(function(x){ sum+=x.sum; noVat+=x.noVat; });
@@ -1019,8 +1018,8 @@ function spark(pts, dir){
 }
 function drawPrc(){
   if(!PRC) return;
-  var q=$('cQ').value.trim().toLowerCase(), role=$('cRole').value, sort=$('cSort').value;
-  var list=PRC.rows.filter(function(x){ if(role&&x.role!==role) return false; if(q&&(x.name+' '+x.sups.join(' ')).toLowerCase().indexOf(q)<0) return false; return true; });
+  var q=window.twFind($('cQ').value), role=$('cRole').value, sort=$('cSort').value;
+  var list=PRC.rows.filter(function(x){ if(role&&x.role!==role) return false; if(!q(x.name+' '+x.sups.join(' '))) return false; return true; });
   if(sort!=='sum') list=list.filter(function(x){ return x.pct!==null; }).sort(function(a,b){ return sort==='up'? b.pct-a.pct : a.pct-b.pct; });
   var up=0, down=0, same=0, one=0; list.forEach(function(x){ if(x.pct===null) one++; else if(x.pct>0) up++; else if(x.pct<0) down++; else same++; });
   $('cKpi').innerHTML='<span><b>'+list.length+'</b>материалов с закупками</span><span><b class="up">'+up+'</b>подорожали</span><span><b class="down">'+down+'</b>подешевели</span><span><b>'+same+'</b>без изменений</span>'
@@ -1047,9 +1046,9 @@ function loadOnec(keepMsg){
   }).catch(function(){ $('oTb').innerHTML='<tr><td colspan=7 class="center err">связь оборвалась</td></tr>'; });
 }
 function onecList(){
-  var q=$('oQ').value.trim().toLowerCase();
+  var q=window.twFind($('oQ').value);
   return ONEC.rows.filter(function(x){ if(OF==='todo'&&(x.decided||!x.n)) return false; if(OF==='done'&&!x.decided) return false; if(OF==='idle'&&(x.n||x.decided)) return false;
-    if(q&&(x.name+' '+x.code+' '+x.mat+' '+x.sups.join(' ')).toLowerCase().indexOf(q)<0) return false; return true; })
+    if(!q(x.name+' '+x.code+' '+x.mat+' '+x.sups.join(' '))) return false; return true; })
     .sort(function(a,b){ return b.net-a.net || a.name.localeCompare(b.name,'ru'); });
 }
 function matOf(name){ var m=null; (ONEC.mats||[]).forEach(function(x){ if(x.name===name) m=x; }); return m; }

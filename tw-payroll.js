@@ -63,7 +63,7 @@
     return Object.keys(set).sort();
   }
   function visible(r){
-    if(S.q && (r.name||'').toLowerCase().indexOf(S.q)<0) return false;
+    if(S.q && !window.twFind(S.q)(r.name||'')) return false;
     if(S.w && r.name!==S.w) return false;
     if(S.chip==='shtat' && !/^штат/.test(r.kind)) return false;
     if(S.chip==='podr' && !isPodr(r)) return false;

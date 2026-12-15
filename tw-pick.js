@@ -19,11 +19,11 @@ function pkEl(k,x){ return document.getElementById(x==='val'?TWPICK[k].val:k+x);
 function pkSync(k){ var q=pkEl(k,'q'), v=pkEl(k,'val'), b=pkEl(k,'list'); if(q && v && (!b || b.hidden)) q.value=v.value; }
 function pkKeyOf(x){ return String(x||'').toLowerCase().replace(/ё/g,'е'); }
 function pkRows(k){
-  var ws=pkKeyOf(pkEl(k,'q').value).split(/\s+/).filter(Boolean), cur=pkEl(k,'val').value;
-  if(cur && pkKeyOf(cur)===pkKeyOf(pkEl(k,'q').value).trim()) ws=[];   // в поле стоит выбранный — показываем весь список, а не его одного
-  var all=TWPICK[k].rows().filter(function(w){ var n=pkKeyOf(w.name); return ws.every(function(x){ return n.indexOf(x)>=0; }); })
+  var fit=window.twFind(pkEl(k,'q').value), cur=pkEl(k,'val').value;
+  if(cur && pkKeyOf(cur)===pkKeyOf(pkEl(k,'q').value).trim()) fit=window.twFind('');   // в поле стоит выбранный — показываем весь список, а не его одного
+  var all=TWPICK[k].rows().filter(function(w){ return fit(w.name); })
     .sort(function(a,b){ return String(a.name).localeCompare(String(b.name),'ru'); });
-  return { q:ws.length>0, act:all.filter(function(w){ return !w.arch; }), arch:ws.length?all.filter(function(w){ return w.arch; }):[] };
+  return { q:!fit.empty, act:all.filter(function(w){ return !w.arch; }), arch:fit.empty?[]:all.filter(function(w){ return w.arch; }) };
 }
 function pkDraw(k,typed){
   var box=pkEl(k,'list'), q=pkEl(k,'q'), sel=pkEl(k,'val');

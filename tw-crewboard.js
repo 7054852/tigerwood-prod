@@ -1140,11 +1140,10 @@
 
   // добавить работу: одно поле — поиск по работам всех открытых заказов или текст
   function matches(q,p){
-    // слово из одной буквы — шум, а цифра — нет: «Дом 2» и «Дом 1» разные детали
-    var rows=S.refs||[], words=lc(q).split(/[\s,.]+/).filter(function(w){ return w.length>1||/\d/.test(w); }), home=(p&&p.home)||'';
-    var out=rows.filter(function(r){ var t=lc([r.order,r.name,r.eq,r.model,r.detail,r.op,r.group,r.fin||''].join(' '));
-      return words.every(function(w){ return (w.length===1?(' '+t+' ').replace(/[^a-zа-я0-9]+/g,' ').indexOf(' '+w+' ')>=0:t.indexOf(w)>=0)||(w.length>4&&t.indexOf(w.slice(0,Math.max(4,w.length-2)))>=0); }); });
-    if(!words.length) out=out.filter(function(r){ return r.avail>0; });
+    // поиск — общий twFind (tw-theme.js): слова в любом порядке, раскладка, латиница
+    var rows=S.refs||[], fit=window.twFind(q), home=(p&&p.home)||'';
+    var out=rows.filter(function(r){ return fit([r.order,r.name,r.eq,r.model,r.detail,r.op,r.group,r.fin||''].join(' ')); });
+    if(fit.empty) out=out.filter(function(r){ return r.avail>0; });
     // сделанное по заказу полностью — в конце: найти можно (работа сверх заказа), но вперёд не лезет
     out.sort(function(a,b){ return (a.left>0?0:1)-(b.left>0?0:1) || (a.group===home?0:1)-(b.group===home?0:1) || (b.avail>0?1:0)-(a.avail>0?1:0) || b.avail*b.rate-a.avail*a.rate; });
     return out.slice(0,14);
@@ -1867,10 +1866,10 @@
       var mo=S.dlg.bg.querySelectorAll('[data-mo]'); for(var mi=0;mi<mo.length;mi++) mo[mi].addEventListener('click',function(){ if(this.getAttribute('data-mo')==='cbMAdd') S.dlg.bg.firstChild.className+=' lng'; $(this.getAttribute('data-mo')).hidden=false; this.style.display='none'; $(this.getAttribute('data-mf')).focus(); });
       if($('cbSplitBtn')) $('cbSplitBtn').addEventListener('click',function(){ openSplit(id); });
       // «＋ деталь»: детали той же операции из открытых заказов, которых в блоке ещё нет
-      var q2=$('cbQ2'), L=$('cbList2'), cand=function(){ var d=S.dlg, words=lc(q2.value).split(/[\s,.]+/).filter(Boolean);
+      var q2=$('cbQ2'), L=$('cbList2'), cand=function(){ var d=S.dlg, fit=window.twFind(q2.value);
         d.list=(S.refs||[]).filter(function(r){ if(r.op!==t.op||r.level==='изделие'||r.fin!=null) return false;
           if(d.items.filter(function(x){ return lc(x.detail)===lc(r.detail)&&x.order===r.order; }).length>=Math.max(1,(r.cols||[]).length)) return false;
-          var s=lc([r.order,r.name,r.eq,r.detail].join(' ')); return words.every(function(w){ return s.indexOf(w)>=0; }); })
+          return fit([r.order,r.name,r.eq,r.detail].join(' ')); })
           .sort(function(a,b){ return (b.avail>0?1:0)-(a.avail>0?1:0)||b.avail-a.avail||b.left-a.left; }).slice(0,12);
         L.hidden=false; L.innerHTML=!S.refs?'<div class="muted cb-li0">список работ загружается…</div>':(d.list.length?d.list.map(function(r,i){ return refRow(r,i,-1); }).join(''):'<div class="muted cb-li0">в открытых заказах такой детали для этой операции нет</div>');
         var li=L.querySelectorAll('.cb-li'); for(var i=0;i<li.length;i++) li[i].addEventListener('mousedown',function(e){ e.preventDefault(); var r=S.dlg.list[+this.getAttribute('data-i')]; if(!r) return;
@@ -2225,8 +2224,8 @@
       // имя ищем по словам в любом порядке: «Евгений Миронов» находит «Миронов Евгений»
       wkey=function(n){ return lc(n).split(/\s+/).filter(Boolean).sort().join(' '); },
       drawL=function(){ var d=S.dlg; if(!d||d.kind!=='addp') return;
-        var nm=q.value.replace(/\s+/g,' ').trim(), ws=lc(nm).split(' ').filter(Boolean), k=wkey(nm), same=function(n){ return wkey(n)===k; },
-          hit=function(n){ var x=lc(n); return ws.every(function(w){ return x.indexOf(w)>=0; }); },
+        var nm=q.value.replace(/\s+/g,' ').trim(), k=wkey(nm), same=function(n){ return wkey(n)===k; },
+          hit=window.twFind(nm),
           l=d.rest.filter(hit), o=nm.length>1?((S.d&&S.d.others)||[]).filter(function(p){ return !d.added[p.name]&&hit(p.name); }):[],
           on=people().some(function(p){ return same(p.name); })||Object.keys(d.added).some(same);
         $('cbPL').innerHTML=l.map(function(n){ return '<div class="cb-li'+(d.added[n]?' ok':'')+'" data-n="'+esc(n)+'"><span class="cb-lt">'+esc(n)+'</span></div>'; }).join('')

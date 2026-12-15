@@ -115,7 +115,7 @@
   function rateText(r){ return (r.rates||[]).map(function(x){ return x.rate; }).join(' · '); }
   function cur(r){ return r.cur!=='BYN'?' <span class="muted">'+esc(r.cur)+'</span>':''; }
   function vatCell(r){ if(r.kind==='import') return impCell(r); return r.vat===null?'<span class="muted" title="в системе нет строк этой накладной — НДС неизвестен">—</span>':money(r.vat); }
-  function match(r){ var q=S.q.toLowerCase(); return !q || (r.party+' '+r.no+' '+(r.unp||'')).toLowerCase().indexOf(q)>=0; }
+  function match(r){ return window.twFind(S.q)(r.party+' '+r.no+' '+(r.unp||'')); }
   function docLink(r, isBuy){
     var label=esc((docName(r)+' '+r.no).replace(/^\s+|\s+$/g,''))||'без номера';
     if(isBuy&&r.kind!=='return'&&S.o.openDoc) return '<a href="#" onclick="twVat._doc(\''+esc(r.open)+'\');return false" title="открыть документ">'+label+'</a>';

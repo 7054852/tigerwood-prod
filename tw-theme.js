@@ -98,7 +98,84 @@
     if(autoTheme(new Date(Date.UTC(2026,8,13,9)))!=='day') throw new Error('полдень 13.09 должен быть днём');
     if(autoTheme(new Date(Date.UTC(2026,8,13,20)))!=='night') throw new Error('23:00 13.09 должна быть ночью');
     console.log('tw-theme: солнце посчитано верно');
+    // поиск twFind: [запрос, текст, должно найтись]
+    var F=[['стойка пиклер','Пиклер S · Стойка большая',1],['стойки','Стойка малая',1],['ёлка','Елка',1],['елка','Ёлка',1],
+      ['rjycnhernjh','Конструктор',1],['rjycnhernjh','Constructor',1],['tdthubv','BK EVERGYM',1],['mdf','Swing Java',0],['сщтыекгсещк','Constructor',1],['конструктор','Constructor',1],['Constructor','Конструктор',1],
+      ['стойка','stoyka',1],['stoyka','Стойка',1],['Пиклер','Pikler triangle',1],['монтессори','Montessori',1],['детский','detskiy',1],
+      ['1525х1525','Фанера 1525x1525 18 мм',1],['1525*1525','Фанера 1525×1525',1],['1525 x 1525','Фанера 1525х1525',1],
+      ['Дом 2','Дом 1',0],['Дом 2','Дом 12',0],['Дом 2','Дом 2',1],['ljv 2','Дом 2',1],['фанера 18','Фанера 1525х1525 18 мм',1],
+      ['фанера 3','Фанера 4 мм',0],['ши','Шина',1],['ш','что угодно',1],['','что угодно',1],['кит','Конструктор',0],['шит','Щит',0],
+      ['мат','Матрас',1],['мат','Material',1],['ук','Luk',0],['луно','Хоккей',0],['лак','Lakk',1],['стол','Stul',0],[',fkrf','Балка',1],['18,5','Брус 18,5',1]];
+    for(var i=0;i<F.length;i++){ var r=root.twFind(F[i][0])(F[i][1]); if(r!==!!F[i][2]) throw new Error('twFind «'+F[i][0]+'» в «'+F[i][1]+'»: '+(r?'нашёл лишнее':'не нашёл')); }
+    console.log('tw-theme: поиск — '+F.length+' проверок прошли');
   }
+
+  // ── поиск — один на все экраны (15.12.2026, образец — окно «Добавить работу» доски) ──
+  // twFind(q) → проверка text → true/false. Слова в любом порядке, найтись должны все.
+  // Регистр, ё/е, «х × *» между цифрами не важны; слово длиннее 4 букв находится по началу без двух последних букв;
+  // неверная раскладка (rjycnhernjh = конструктор); латиница ↔ кириллица через общий «скелет» (Constructor = конструктор).
+  // twFind.norm(s) — та же нормализация строки (для своих сравнений и ключей)
+  var EN='qwertyuiop[]asdfghjkl;\'zxcvbnm,.`', RU='йцукенгшщзхъфывапролджэячсмитьбюё';
+  function fnorm(s){
+    return String(s==null?'':s).toLowerCase().replace(/ё/g,'е')
+      .replace(/(\d)\s*[хx×*]\s*(?=\d)/g,'$1x').replace(/\s+/g,' ').replace(/^ | $/g,'');
+  }
+  // раскладка: каждую букву на соседнюю клавишу другой раскладки
+  function fswap(w){
+    var o='', i, c, k;
+    for(i=0;i<w.length;i++){ c=w.charAt(i); k=EN.indexOf(c); if(k>=0) o+=RU.charAt(k); else { k=RU.indexOf(c); o+=k>=0?EN.charAt(k):c; } }
+    return o;
+  }
+  // «скелет» слова латиницей: кириллица → латиница по звуку, у латиницы спорные буквы к одной (c→k, w→v, y→i), двойные → одна
+  var CY={'а':'a','б':'b','в':'v','г':'g','д':'d','е':'e','ж':'zh','з':'z','и':'i','й':'i','к':'k','л':'l','м':'m','н':'n','о':'o','п':'p','р':'r',
+    'с':'s','т':'t','у':'u','ф':'f','х':'h','ц':'ts','ч':'ch','ш':'sh','щ':'sh','ъ':'','ы':'i','ь':'','э':'e','ю':'iu','я':'ia'};
+  function fskel(s){
+    s=s.replace(/[а-я]/g,function(c){ return CY[c]; });
+    s=s.replace(/shch|sch/g,'sh').replace(/tch/g,'ch').replace(/kh/g,'h').replace(/tz/g,'ts').replace(/ph/g,'f').replace(/ck/g,'k')
+      .replace(/x/g,'ks').replace(/q/g,'k').replace(/w/g,'v').replace(/c(?!h)/g,'k').replace(/[yj]/g,'i');
+    return s.replace(/([a-z])\1+/g,'$1');
+  }
+  // слово из одной буквы — шум, а цифра — нет: «Дом 2» и «Дом 1» разные детали
+  function fkeep(w){ return w.length>1||/\d/.test(w); }
+  root.twFind=function(q){
+    var raw=fnorm(q).split(' '), toks=[], i;
+    for(i=0;i<raw.length;i++){
+      // точка и запятая делят слова, кроме дробей и размеров: «18,5», «0.5»
+      var ws=raw[i].replace(/[.,;](?!\d)|(^|[^\d])[.,;]/g,'$1 ').split(' '), w=[], j;
+      for(j=0;j<ws.length;j++) if(ws[j]&&fkeep(ws[j])) w.push(ws[j]);
+      var sw=/[a-zа-я]/.test(raw[i])?fnorm(fswap(raw[i])):'';
+      if(w.length||(sw&&fkeep(sw))) toks.push({ w:w, sw:fkeep(sw)?sw:'' });
+    }
+    var f=function(text){
+      if(!toks.length) return true;
+      var t=fnorm(text), tok=null, sl=null, sc=null;
+      // скелеты считаем, только если понадобились; ищем через письменность: кириллицу — в латинских словах текста, и наоборот
+      function skelIn(lat){
+        if(lat){ if(sl==null) sl=fskel(t.replace(/[^a-z]+/g,' ')); return sl; }
+        if(sc==null) sc=fskel(t.replace(/[^а-я]+/g,' ')); return sc;
+      }
+      // noSk — без скелета: латинская «каша» из русского слова в чужой раскладке («луно» → keyj → «kei» нашёл бы «хоккей»)
+      function has(w,noSk){
+        if(t.indexOf(w)>=0) return true;
+        if(noSk||w.length<3||!/^([a-z]+|[а-я]+)$/.test(w)) return false;
+        var k=fskel(w); return k.length>2&&skelIn(/^[а-я]/.test(w)).indexOf(k)>=0;
+      }
+      function hit(w,noSk){
+        if(w.length===1){ if(tok==null) tok=' '+t.replace(/[^a-zа-я0-9]+/g,' ')+' '; return tok.indexOf(' '+w+' ')>=0; }
+        return has(w,noSk)||(w.length>4&&has(w.slice(0,Math.max(4,w.length-2)),noSk));
+      }
+      for(var a=0;a<toks.length;a++){
+        var k=toks[a], ok=k.w.length>0, b;
+        for(b=0;b<k.w.length&&ok;b++) ok=hit(k.w[b]);
+        if(!ok&&!(k.sw&&hit(k.sw,!/[а-я]/.test(k.sw)))) return false;
+      }
+      return true;
+    };
+    f.empty=!toks.length;
+    return f;
+  };
+  root.twFind.norm=fnorm;
+
   if(typeof document==='undefined'){ demo(); return; }
 
   var d=document, de=d.documentElement, MODE='auto', TMR=0;
@@ -227,6 +304,55 @@
       if(!x){ var bs=t.querySelectorAll('button, a.btn'); for(var i=bs.length-1;i>=0;i--){ if(/^(✕|×|Закрыть|Отмена|Понятно)$/.test((bs[i].textContent||'').trim())){ x=bs[i]; break; } } }
       if(x) x.click();
     });
+  }
+
+  // подсказки <input list="…"> (материалы, комплектующие, поставщики) — тем же поиском twFind, а не браузерным (15.12.2026):
+  // при первом касании поле отдаёт свой datalist нам (list → data-twlist), список рисуем сами под полем
+  if(root.document && !root.__twDl){ root.__twDl=true;
+    var DL={ inp:null, box:null, items:[], sel:-1, quiet:false };
+    var dlEsc=function(s){ return String(s).replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;'); };
+    var dlOf=function(t){
+      if(!t||t.tagName!=='INPUT') return null;
+      if(t.getAttribute('list')){ t.setAttribute('data-twlist', t.getAttribute('list')); t.removeAttribute('list'); t.setAttribute('autocomplete','off'); }
+      return t.getAttribute('data-twlist') ? t : null;
+    };
+    var dlHide=function(){ if(DL.box) DL.box.style.display='none'; DL.inp=null; DL.items=[]; DL.sel=-1; };
+    var dlDraw=function(inp){
+      var dl=root.document.getElementById(inp.getAttribute('data-twlist')); if(!dl){ dlHide(); return; }
+      // ищем по самому значению: в подписи цена и единица («лист · 180 ₽») — «18» цеплялось бы за цену
+      var fit=root.twFind(inp.value), os=dl.getElementsByTagName('option'), it=[], i;
+      for(i=0;i<os.length&&it.length<60;i++){ var v=os[i].value, l=os[i].label!==v?os[i].label:''; if(v&&v!==inp.value&&fit(v)) it.push({ v:v, l:l }); }
+      if(!DL.box){
+        DL.box=root.document.createElement('div'); DL.box.className='tw-dl'; DL.box.style.position='fixed'; DL.box.style.zIndex='10000'; DL.box.style.overflow='auto';
+        DL.box.addEventListener('mousedown', function(e){ e.preventDefault(); var t=e.target; while(t&&t!==DL.box&&!t.getAttribute('data-i')) t=t.parentNode; if(t&&t!==DL.box) dlPick(+t.getAttribute('data-i')); });
+        root.document.body.appendChild(DL.box);
+      }
+      DL.inp=inp; DL.items=it; DL.sel=-1;
+      if(!it.length){ DL.box.style.display='none'; return; }
+      DL.box.innerHTML=it.map(function(x,k){ return '<div class="cb-li" data-i="'+k+'"><span class="cb-lt">'+dlEsc(x.v)+(x.l?'<i>'+dlEsc(x.l)+'</i>':'')+'</span></div>'; }).join('');
+      // под полем, а если внизу тесно (клавиатура телефона) — над ним
+      var r=inp.getBoundingClientRect(), H=root.innerHeight||600, below=H-r.bottom, up=below<180&&r.top>below, s=DL.box.style;
+      s.display='block'; s.left=Math.max(4,r.left)+'px'; s.width=Math.max(r.width,220)+'px';
+      s.maxHeight=Math.max(120,Math.min(320,(up?r.top:below)-12))+'px';
+      s.top=up?'':(r.bottom+2)+'px'; s.bottom=up?(H-r.top+2)+'px':'';
+    };
+    var dlMark=function(){ var c=DL.box.childNodes; for(var i=0;i<c.length;i++) c[i].className='cb-li'+(i===DL.sel?' sel':''); if(c[DL.sel]&&c[DL.sel].scrollIntoView) c[DL.sel].scrollIntoView({ block:'nearest' }); };
+    var dlPick=function(k){
+      var x=DL.items[k], inp=DL.inp; if(!x||!inp) return; dlHide(); inp.value=x.v;
+      // как при выборе из браузерного списка: input и change — страница сохраняет и пересчитывает
+      DL.quiet=true; ['input','change'].forEach(function(n){ var ev=root.document.createEvent('Event'); ev.initEvent(n,true,true); inp.dispatchEvent(ev); }); DL.quiet=false;
+    };
+    root.document.addEventListener('focusin', function(e){ var t=dlOf(e.target); if(t) dlDraw(t); });
+    root.document.addEventListener('input', function(e){ if(DL.quiet) return; var t=dlOf(e.target); if(t) dlDraw(t); });
+    root.document.addEventListener('focusout', function(e){ if(e.target===DL.inp) dlHide(); });
+    root.document.addEventListener('scroll', function(e){ if(DL.inp&&e.target!==DL.box) dlHide(); }, true);
+    root.document.addEventListener('keydown', function(e){
+      if(!DL.inp||e.target!==DL.inp||!DL.items.length) return;
+      var k=e.key;
+      if(k==='ArrowDown'||k==='ArrowUp'){ e.preventDefault(); e.stopPropagation(); DL.sel=Math.max(-1,Math.min(DL.items.length-1,DL.sel+(k==='ArrowDown'?1:-1))); dlMark(); }
+      else if(k==='Enter'&&DL.sel>=0){ e.preventDefault(); e.stopPropagation(); dlPick(DL.sel); }
+      else if(k==='Escape'){ e.stopPropagation(); dlHide(); }
+    }, true);
   }
 
   root.twTheme={ get:function(){ return MODE; }, set:set, now:current, sun:sun, text:nowText, icon:icon };
