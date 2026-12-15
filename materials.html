@@ -46,7 +46,8 @@
   #nOrd label.chip{ cursor:pointer; display:inline-flex; align-items:center; gap:var(--s-1); } .nonly{ display:inline-flex; align-items:center; gap:var(--s-2); cursor:pointer; white-space:nowrap; }
   .nrow{ cursor:pointer; } .nno{ color:var(--red); } .nsub td{ color:var(--muted); font:var(--t-small); background:var(--card2); } .nsub td.h{ padding-left:var(--s-5); }
   .ngap{ background:var(--amber-bg); border-radius:var(--r-ctl); padding:var(--s-2) var(--s-3); margin:0 0 var(--s-2); font:var(--t-small); } .ngap summary{ color:var(--amber); font-weight:600; cursor:pointer; } .ngap>div{ margin:2px 0; }
-  .ntxt{ width:100%; height:50vh; margin:var(--s-2) 0; resize:vertical; font:var(--t-body); }
+  .ntxt{ width:100%; margin:var(--s-2) 0; resize:vertical; font:var(--t-body); }
+  .nsup{ border-top:1px solid var(--line); padding:var(--s-3) 0; } .nsup summary{ cursor:pointer; padding:var(--s-1) 0; } .nsup button{ width:100%; }
   @media (max-width:640px){ #needView .tbl-wrap{ max-height:none; overflow:visible; } .nsub td{ background:none; } .nsub td.h{ padding-left:0; } .nsub td.ne{ display:none; } }
   /* названия 1С: строка сопоставления */
   #oTb td{ vertical-align:top; } #oTb input.m{ width:100%; min-width:190px; } #oTb input.k{ width:76px; text-align:right; } #oTb select{ max-width:150px; }
@@ -132,10 +133,10 @@
 <div id="needView" style="display:none">
   <div class="toolbar">
     <div class="chips" id="nOrd" style="margin:0"></div>
-    <div class="end"><label class="nonly"><input type="checkbox" id="nOnly" onchange="drawNeed()"> только чего не хватает</label><button id="nList" onclick="needList()">🛒 Список закупки</button></div>
+    <div class="end"><label class="nonly"><input type="checkbox" id="nOnly" onchange="drawNeed()"> только чего не хватает</label><button id="nList" onclick="needList()">🛒 Заказать</button></div>
   </div>
   <div id="nGaps"></div>
-  <div class="box tbl-wrap"><table class="tbl mob stk"><thead><tr><th>Материал</th><th class="num">Нужно всего</th><th class="num">Осталось сделать</th><th class="num">На складе</th><th class="num">Не хватает</th></tr></thead><tbody id="nTb"></tbody></table></div>
+  <div class="box tbl-wrap"><table class="tbl mob stk"><thead><tr><th>Материал</th><th class="num">Нужно всего</th><th class="num">Осталось сделать</th><th class="num">На складе</th><th class="num">Едет</th><th class="num">Не хватает</th></tr></thead><tbody id="nTb"></tbody></table></div>
 </div>
 <div id="recView" style="display:none">
   <div class="toolbar">
@@ -784,17 +785,17 @@ var NEED=null, NOFF={}, NOPEN={};
 function nq(x){ x=Number(x)||0; var a=Math.abs(x), v=Number(x.toFixed(a>=100?1:a>=1?2:3)); if(!v&&x>0) return '< 0,001';
   var p=String(v).replace('-','−').split('.'); return p[0].replace(/\B(?=(\d{3})+(?!\d))/g,'\u00a0')+(p[1]?','+p[1]:''); }
 function loadNeed(){
-  if(!NEED) $('nTb').innerHTML='<tr><td colspan=5 class="center muted">Считаю по всем заказам…</td></tr>';
+  if(!NEED) $('nTb').innerHTML='<tr><td colspan=6 class="center muted">Считаю по всем заказам…</td></tr>';
   api({vapi:'matneed'}).then(function(r){
-    if(!r||!r.ok){ $('nTb').innerHTML='<tr><td colspan=5 class="center err">'+esc((r&&r.error)||'нет прав')+'</td></tr>'; return; }
+    if(!r||!r.ok){ $('nTb').innerHTML='<tr><td colspan=6 class="center err">'+esc((r&&r.error)||'нет прав')+'</td></tr>'; return; }
     NEED=r; drawNeed();
-  }).catch(function(){ if(!NEED) $('nTb').innerHTML='<tr><td colspan=5 class="center err">связь оборвалась</td></tr>'; });
+  }).catch(function(){ if(!NEED) $('nTb').innerHTML='<tr><td colspan=6 class="center err">связь оборвалась</td></tr>'; });
 }
 // целое (лист, шт) округляется вверх по сумме отмеченных заказов, мерное (кг, м) — как есть
 function needUp(x,v){ return x.whole?Math.ceil(v-0.0001):Math.round(v*100)/100; }
 function needOf(x){
   var o={ all:0, left:0, wait:[] }; NEED.orders.forEach(function(z){ var b=x.by[z.num]; if(!b) return; if(NOFF[z.num]){ if(b[1]>0.0001) o.wait.push(z.num+' — '+nq(needUp(x,b[1]))); } else { o.all+=b[0]; o.left+=b[1]; } });
-  o.all=needUp(x,o.all); o.left=needUp(x,o.left); o.no=needUp(x,Math.max(0,o.left-Math.max(0,x.stock||0))); return o; }
+  o.all=needUp(x,o.all); o.left=needUp(x,o.left); o.no=needUp(x,Math.max(0,o.left-Math.max(0,x.stock||0)-(x.way||0))); return o; }
 function plur(n,f){ n=Math.abs(n)%100; var d=n%10; return n>10&&n<20?f[2]:d>1&&d<5?f[1]:d===1?f[0]:f[2]; }
 // как заказывать: мерное — целыми упаковками; штучное меньше одной упаковки берут поштучно (то же правило, что в материалах заказа)
 function needBuy(x,no){ var u=nq(no)+' '+(x.unit==='лист'?plur(no,['лист','листа','листов']):x.unit);
@@ -808,30 +809,46 @@ function drawNeed(){
     if(!o.gaps.length) return ''; var by={}, ks=[]; o.gaps.forEach(function(z){ var k=(z.row||z.sku)+'|'+z.what; if(!by[k]){ by[k]=z; ks.push(k); } });
     return '<details class="ngap"><summary>⚠ '+esc(o.num)+' — посчитано не всё: '+ks.length+'</summary>'+ks.map(function(k){ var z=by[k];
       return '<div><b>'+esc(z.row||(z.eq+' · '+z.model))+'</b> — '+esc(z.what)+' <a href="javascript:void(0)" data-sku="'+esc(z.sku)+'" data-det="'+esc(z.row)+'" onclick="needGo(this)">показать →</a></div>'; }).join('')+'</details>'; }).join('');
-  if(!on.length){ $('nTb').innerHTML='<tr><td colspan=5 class="center muted">Отметьте хотя бы один заказ</td></tr>'; $('nList').style.display='none'; return; }
+  var wg=NEED.wayGaps||[]; if(wg.length) $('nGaps').innerHTML+='<details class="ngap"><summary>⚠ В счетах поставщиков не узнано: '+wg.length+' — это в «Едет» не вошло</summary>'+wg.map(function(z){
+    return '<div><b>'+esc(z.sup)+(z.docNo?' № '+esc(z.docNo):'')+' от '+esc(z.date)+'</b>'+(z.name?' — '+esc(z.name):'')+' · '+esc(z.why)+'</div>'; }).join('')+'</details>';
+  if(!on.length){ $('nTb').innerHTML='<tr><td colspan=6 class="center muted">Отметьте хотя бы один заказ</td></tr>'; $('nList').style.display='none'; return; }
   var bad=0, html=NEED.rows.map(function(x,i){ var o=needOf(x), h=''; if(!(o.all>0)) return ''; if(o.no>0) bad++; else if(only) return '';
-    if(x.g!==g){ g=x.g; h='<tr class="mg"><td colspan=5>'+esc(NEED.groups[g]||'')+'</td></tr>'; }
+    if(x.g!==g){ g=x.g; h='<tr class="mg"><td colspan=6>'+esc(NEED.groups[g]||'')+'</td></tr>'; }
     h+='<tr class="nrow" onclick="needRow('+i+')"><td class="h">'+esc(x.name)+', <span class="muted">'+esc(x.unit)+'</span></td><td class="num muted" data-l="Нужно всего">'+nq(o.all)+'</td><td class="num" data-l="Осталось сделать">'+nq(o.left)+'</td>'
       +'<td class="num" data-l="На складе"><div>'+(x.stock==null?'<span class="muted">не пересчитан</span>':'<span'+(x.stock<0?' class="err"':'')+'>'+nq(x.stock)+'</span>')+(o.wait.length?'<div class="sub2 muted">ждёт ещё '+esc(o.wait.join(', '))+'</div>':'')+'</div></td>'
+      +'<td class="num" data-l="Едет">'+(x.way>0?nq(x.way):'<span class="muted">—</span>')+'</td>'
       +'<td class="num" data-l="Не хватает">'+(o.no>0?'<b class="nno">'+nq(o.no)+'</b>':'<span class="muted">хватает</span>')+'</td></tr>';
-    if(NOPEN[i]) on.forEach(function(z){ var b=x.by[z.num]; if(b) h+='<tr class="nsub"><td class="h">'+esc(z.num)+'</td><td class="num" data-l="Нужно всего">'+nq(needUp(x,b[0]))+'</td><td class="num" data-l="Осталось сделать">'+nq(needUp(x,b[1]))+'</td><td class="ne"></td><td class="ne"></td></tr>'; });
+    if(NOPEN[i]) on.forEach(function(z){ var b=x.by[z.num]; if(b) h+='<tr class="nsub"><td class="h">'+esc(z.num)+'</td><td class="num" data-l="Нужно всего">'+nq(needUp(x,b[0]))+'</td><td class="num" data-l="Осталось сделать">'+nq(needUp(x,b[1]))+'</td><td class="ne"></td><td class="ne"></td><td class="ne"></td></tr>'; });
+    if(NOPEN[i]) (x.ways||[]).forEach(function(w){ h+='<tr class="nsub"><td class="h" colspan=4>едет: '+esc(w.sup)+(w.docNo?' · счёт № '+esc(w.docNo):'')+' от '+esc(w.date)+'</td><td class="num" data-l="Едет">'+nq(w.qty)+'</td><td class="ne"></td></tr>'; });
     return h; }).join('');
-  $('nTb').innerHTML=html||'<tr><td colspan=5 class="center muted">'+(only?'Всего хватает':'материалы не посчитаны — у товаров не заполнен состав')+'</td></tr>';
-  $('nList').style.display=bad?'':'none'; $('nList').textContent='🛒 Список закупки — '+bad;
+  $('nTb').innerHTML=html||'<tr><td colspan=6 class="center muted">'+(only?'Всего хватает':'материалы не посчитаны — у товаров не заполнен состав')+'</td></tr>';
+  $('nList').style.display=bad?'':'none'; $('nList').textContent='🛒 Заказать — '+bad;
 }
 function needGo(el){ var sku=el.getAttribute('data-sku'), det=el.getAttribute('data-det')||'';
   try{ if(window.parent!==window&&parent.goFocus&&parent.goFocus('products',det?{ sku:sku, det:det }:{ sku:sku })!==false) return; }catch(e){}
   window.open('products.html?sku='+encodeURIComponent(sku)+(det?'&det='+encodeURIComponent(det):''),'_blank'); }
-// список для поставщика: обычный текст, лишнее вычёркивают прямо в окне
+// заказ по поставщикам (15.12.2026): у кого брали в последний раз; текст — его названиями и в его единицах, лишнее вычёркивают прямо в окне
+// в единицах поставщика — только штучная тара (ведро, упаковка): кубометры и метры для листа продавцу не называют
+function needQty(x,no){ var c=x.sup&&x.sup.coef, u=x.sup&&x.sup.supUnit;
+  if(c>1.0001&&u&&!/^м|куб/i.test(u)){ var n=Math.ceil(no/c-0.0001); return n+' '+u+' ('+nq(n*c)+' '+x.unit+')'; } return needBuy(x,no); }
 function needList(){
-  var g=-1, unk=[], t=NEED.rows.map(function(x){ var o=needOf(x), h=''; if(!(o.no>0)) return ''; if(x.stock==null) unk.push(x.name); if(x.g!==g){ h=(g<0?'':'\n')+(NEED.groups[x.g]||'')+'\n'; g=x.g; }
-    return h+x.name+' — '+needBuy(x,o.no)+'\n'; }).join('');
-  $('ov').className='ov on'; $('modal').innerHTML='<div class="toolbar"><h3 style="flex:1">Список закупки</h3><button class="x" onclick="closeOv()" title="закрыть">✕</button></div>'
-    +'<div class="muted">'+esc(NEED.orders.filter(function(o){ return !NOFF[o.num]; }).map(function(o){ return o.num; }).join(', '))+'</div>'
-    +'<textarea id="nTxt" class="ntxt" aria-label="список закупки"></textarea>'+(unk.length?'<div class="err">Склад не пересчитан, взято полное количество: '+esc(unk.join(', '))+'</div>':'')+'<div class="toolbar"><button id="nCopy" onclick="needCopy()">Скопировать</button></div>';
-  $('nTxt').value=t.trim();
+  var by={}, ks=[], unk=[];
+  NEED.rows.forEach(function(x){ var o=needOf(x); if(!(o.no>0)) return; if(x.stock==null) unk.push(x.name);
+    var k=x.sup?x.sup.id:''; if(!by[k]){ by[k]={ s:x.sup, l:[] }; ks.push(k); } by[k].l.push((x.sup&&x.sup.supName||x.name)+' — '+needQty(x,o.no)); });
+  ks.sort(function(a,b){ return !a?1:!b?-1:by[b].l.length-by[a].l.length; });
+  $('ov').className='ov on'; $('modal').innerHTML='<div class="toolbar"><h3 style="flex:1">Заказать</h3><button class="x" onclick="closeOv()" title="закрыть">✕</button></div>'
+    +'<div class="muted">'+esc(NEED.orders.filter(function(o){ return !NOFF[o.num]; }).map(function(o){ return o.num; }).join(', '))+' · за вычетом склада и того, что едет по счетам</div>'
+    +ks.map(function(k,i){ var g=by[k], s=g.s, t=(s?'Добрый день! Выставьте, пожалуйста, счёт:\n':'')+g.l.map(function(l,j){ return (j+1)+'. '+l; }).join('\n');
+      return '<details class="nsup" ontoggle="needFit(this)"'+(ks.length===1?' open':'')+'><summary><b>'+(s?esc(s.name):'Поставщик не указан')+'</b> <span class="muted">· '+g.l.length+'</span></summary>'
+        +(s?'<div class="muted">'+(s.phone?'<a href="tel:'+esc(s.phone.replace(/[^\d+]/g,''))+'">📞 '+esc(s.phone)+'</a> · ':'телефона нет · ')+'последняя закупка '+esc(s.date.split('-').reverse().join('.'))+'</div>':'<div class="muted">раньше не покупали — у кого брать, решает закупщик</div>')
+        +'<textarea id="nTxt'+i+'" class="ntxt" rows="'+(g.l.length+2)+'" aria-label="текст для поставщика">'+esc(t)+'</textarea>'
+        +'<button id="nCopy'+i+'" onclick="needCopy('+i+')">Скопировать</button></details>'; }).join('')
+    +(unk.length?'<div class="err">Склад не пересчитан, взято полное количество: '+esc(unk.join(', '))+'</div>':'');
+  var d=document.querySelectorAll('.nsup'); for(var i=0;i<d.length;i++) needFit(d[i]);
 }
-function needCopy(){ var t=$('nTxt'), ok=function(){ $('nCopy').textContent='✓ Скопировано'; }, old=function(){ t.focus(); t.select(); try{ if(document.execCommand('copy')) ok(); }catch(e){} };
+// поле по высоте текста: длинные названия поставщика переносятся, и строки по числу позиций не хватает
+function needFit(d){ var t=d.getElementsByTagName('textarea')[0]; if(!t||!d.open) return; t.style.height='auto'; t.style.height=(t.scrollHeight+4)+'px'; }
+function needCopy(i){ var t=$('nTxt'+i), ok=function(){ $('nCopy'+i).textContent='✓ Скопировано'; }, old=function(){ t.focus(); t.select(); try{ if(document.execCommand('copy')) ok(); }catch(e){} };
   if(navigator.clipboard&&navigator.clipboard.writeText) navigator.clipboard.writeText(t.value).then(ok,old); else old(); }
 // ── склад материалов: последний переучёт + накладные − работа ──
 // остаток считает сервер (matstock); материал, который ни разу не считали, числа не имеет
