@@ -129,6 +129,12 @@
   .jrow.pm .ja{ display:flex; justify-content:flex-end; align-items:center; gap:var(--s-1); } .jrow.pm .ja button{ flex:none; }
   .jrow.pm .ja input.kin{ width:52px; min-height:0; height:24px; margin:-3px 0; }
   .jrow > .jle{ grid-column:1 / -1; } .jrow > .jle:empty{ display:none; }
+  /* раскрой: лист — заголовок группы, детали с него — отступом и без черты между собой (15.12.2026) */
+  .jrep .jrow.jsh{ border-top:1px solid var(--line2); } .jrep .jrow.jsh:first-child{ border-top:0; } .jrep .jrow.jkid{ border-top:0; padding-top:0; }
+  @media (min-width:761px){ .jrow.pm.jkid .jd.jdp{ grid-column:d-start / p-end; } }
+  .jrow.jkid .jd{ padding-left:calc(2 * var(--s-3)); text-indent:calc(-1 * var(--s-3)); } .jrow .jk{ color:var(--muted); margin-right:var(--s-1); }
+  /* длинная плашка группы переносится и растёт в высоту, а не наезжает на соседнюю */
+  .jrow .jn .pill{ white-space:normal; height:auto; min-height:22px; padding-top:3px; padding-bottom:3px; border-radius:var(--r-xs); margin:1px 0; }
   .jrow .jn select.vsel{ width:auto; max-width:100%; min-height:0; height:26px; padding:0 var(--s-2); font:inherit; }
   .jwh button.sm{ min-height:0; height:24px; padding:0 var(--s-2); }
   .pact{ display:flex; align-items:center; gap:var(--s-2); flex-wrap:wrap; padding:var(--s-2) var(--s-3); border-top:1px solid var(--line); }
@@ -1751,8 +1757,10 @@ function renderPending0(r){
     var totOf=function(rp){ var b=rp.breakdown||{}; return b.total!=null?b.total:(rp.sum||0); };
     // наряд — карточка: шапка (кто, часы, когда подан, к оплате), строки работ, полоса действий
     var repHtml=function(rp){
-      var rid=rp.report, K=bonKey(rid), pOrd=null, pProd=null;
-      var rows=rp.lines.map(function(l){
+      var rid=rp.report, K=bonKey(rid), pOrd=null, pProd=null, hOrd=null, hProd=null;
+      // ⚠ раскрой ЧПУ (15.12.2026): детали — под своим листом, группой. Плоским списком мастер не видел, какие детали с какого листа,
+      // а «склад цеха» и изделие повторялись в каждой строке. g — группа листа: {head} у строки листа, {kid} у детали с него
+      var rowOf=function(l,g){
         var koef=kOf(l.koef), x=jCells(l), unpaid=l.paid===false;
         // деталь оплачивается листом, а листа в наряде нет — ошибка ввода, говорим о ней строкой; обычное «оплачено листом» — подсказкой у нуля
         var noSheet=unpaid&&l.kind!=='подряд'&&l.kind!=='лист'&&l.redo!=='свой брак'&&!l.sheet&&!l.machine;
@@ -1764,7 +1772,7 @@ function renderPending0(r){
         } else if(master){
           acts=payFixBtn(master,l,rid,1)
             +(isDev(l)?'':'<button class="sm sec" onclick="lineEditOpen(\''+esc(l.id)+'\',\''+attr(l.detail)+'\',\''+attr(l.op)+'\','+l.qty+',\''+attr(l.kind||'')+'\',\''+attr(l.batchId||'')+'\','+(l.toStock?1:0)+',\''+attr(l.colour||'')+'\',\''+attr(l.src?l.src+'|'+l.srcPer:'')+'\')" title="изменить строку: деталь, операция, цвет, количество, заказ">✏️</button>')
-            +'<input class="kin" type="number" step="0.05" min="0" inputmode="decimal" value="'+koef+'" data-rep="'+esc(rid)+'" data-line="'+esc(l.id)+'" data-k0="'+koef+'" oninput="kinChg(this)" title="коэффициент к сумме: 1 — без изменений, 1.2 — +20 %, 0.8 — −20 %. Сохраняется кнопкой «Сохранить» или вместе с «Одобрить»">'
+            +((g&&g.kid&&unpaid)?'':'<input class="kin" type="number" step="0.05" min="0" inputmode="decimal" value="'+koef+'" data-rep="'+esc(rid)+'" data-line="'+esc(l.id)+'" data-k0="'+koef+'" oninput="kinChg(this)" title="коэффициент к сумме: 1 — без изменений, 1.2 — +20 %, 0.8 — −20 %. Сохраняется кнопкой «Сохранить» или вместе с «Одобрить»">')
             +'<button class="sm sec" onclick="appr(\''+esc(l.id)+'\',0)" title="убрать эту строку из наряда">✖</button>';
         } else {   // свой наряд на проверке — можно поправить, пока мастер не подтвердил
           acts='<button class="sm sec" onclick="myEdit(\''+esc(l.id)+'\','+l.qty+')" title="изменить количество">✏️</button>'
@@ -1780,16 +1788,53 @@ function renderPending0(r){
             +l.targets.map(function(t){ var lbl=t.eq+(t.model?' · '+t.model:''); return '<option value="'+esc(t.id)+'"'+(t.id===cur?' selected':'')+'>'+esc(lbl)+'</option>'; }).join('')+'</select>');
         }
         // ⚠ дубль виден сразу: сверять наряды глазами мастер не должен
-        var dupb=l.dup?(' <span class="pill bad" title="'+esc(l.dup)+'">⚠ дубль</span>'):'';
+        // в группе листа предупреждения собраны одной строкой под листом (g.note), у детали — только красное количество
+        var dupb=(l.dup&&!g)?(' <span class="pill bad" title="'+esc(l.dup)+'">⚠ дубль</span>'):'';
         // то же уже подтверждено в другом наряде другим количеством (обычно мастер записал с доски) — одобрение прибавит сверху
-        if(!l.dup&&l.also&&l.also.qty>0) note.push('<span class="pill warn" title="наряд '+esc(l.also.rep)+'">⚠ за этот день уже подтверждено '+l.also.qty+' шт — эта строка прибавится сверху</span>');
+        if(!g&&!l.dup&&l.also&&l.also.qty>0) note.push('<span class="pill warn" title="наряд '+esc(l.also.rep)+'">⚠ за этот день уже подтверждено '+l.also.qty+' шт — эта строка прибавится сверху</span>');
+        if(g&&g.head&&g.note) note.unshift(g.note);
         var ord=batchTag(l), sameO=(ord===pOrd)?' rep':'', sameP=(!x.wide&&sameO&&x.prod===pProd)?' rep':''; pOrd=ord; pProd=x.wide?null:x.prod;
-        return '<div class="'+mcls+'">'
-          +(x.wide?'<span class="jd wide">'+x.wide+'</span>':'<span class="jd">'+kindBadge(l)+x.det+dupb+'</span>')
-          +'<span class="jq">'+x.qty+'</span><span class="js'+(unpaid?' off':'')+'">'+money+'</span><span class="ja">'+acts+'</span>'
-          +'<span class="jx"><span class="jp">'+(x.wide?'':esc(l.op)+colTag(l)+srcTag(l)+rwTag(l)+((master&&l.canMachine)?machBtn(l):machTag(l)))+'</span><span class="jo'+sameO+'">'+(l.kind==='премия'?'':ord)+'</span><span class="jm'+sameP+'">'+(x.wide?'':esc(x.prod))+'</span></span>'
+        var op=esc(l.op), prod=esc(x.prod), det=kindBadge(l,!!g)+x.det, qty=x.qty;
+        if(g){
+          sameO=sameP='';
+          // у соседних листов те же заказ и изделие — приглушены, как у обычных строк
+          if(g.head){ ord=g.ord||ord; prod=g.prod?esc(g.prod):prod; sameO=(ord===hOrd)?' rep':''; sameP=(sameO&&prod===hProd)?' rep':''; hOrd=ord; hProd=prod; }
+          else {
+            // у детали с листа заказ, изделие и «Раскрой» те же, что у листа, — не печатаем
+            if(ord===g.ord) ord=''; if(x.prod===g.prod) prod=''; if(l.op==='Раскрой') op='';
+            det='<span class="jk">↳</span>'+det;
+            if(l.dup||(l.also&&l.also.qty>0)) qty='<span class="err" title="'+esc(l.dup||('за этот день уже подтверждено '+l.also.qty+' шт, наряд '+l.also.rep))+'">⚠ '+qty+'</span>';
+            if(unpaid) money='';
+          }
+          pOrd=pProd=null;
+        }
+        var jpv=x.wide?'':op+colTag(l)+srcTag(l)+rwTag(l)+((master&&l.canMachine)?machBtn(l):machTag(l));
+        return '<div class="'+mcls+(g?(g.head?' jsh':' jkid'):'')+'">'
+          +(x.wide?'<span class="jd wide">'+x.wide+'</span>':'<span class="jd'+(jpv?'':' jdp')+'">'+det+dupb+'</span>')
+          +'<span class="jq">'+qty+'</span><span class="js'+(unpaid?' off':'')+'">'+money+'</span><span class="ja">'+acts+'</span>'
+          +'<span class="jx"><span class="jp">'+jpv+'</span><span class="jo'+sameO+'">'+(l.kind==='премия'?'':ord)+'</span><span class="jm'+sameP+'">'+(x.wide?'':prod)+'</span></span>'
           +(note.length?'<span class="jn">'+note.join(' ')+'</span>':'')
           +'<div class="jle" id="le-'+esc(l.id)+'"></div></div>';
+      };
+      // лист и его детали из этого наряда; деталь, чей лист в другом наряде, остаётся обычной строкой
+      var shIds={}; rp.lines.forEach(function(l){ if(isCutLine(l)) shIds[l.id]=[]; });
+      rp.lines.forEach(function(l){ if(!isCutLine(l)&&l.sheet&&shIds[l.sheet]) shIds[l.sheet].push(l); });
+      var dname=function(k){ return jCells(k).det.replace(/<[^>]*>/g,''); };
+      var rows=rp.lines.map(function(l){
+        if(!isCutLine(l)){ if(l.sheet&&shIds[l.sheet]) return ''; hOrd=hProd=null; return rowOf(l,null); }
+        var kids=shIds[l.id]; if(!kids.length) return rowOf(l,null);
+        var one=function(f){ var v=f(kids[0]); return kids.every(function(k){ return f(k)===v; })?v:''; };
+        var dups=kids.filter(function(k){ return k.dup; }), also=kids.filter(function(k){ return !k.dup&&k.also&&k.also.qty>0; }), nt=[];
+        // предупреждения группы — одной строкой под листом и словами: подсказка при наведении на телефоне не видна
+        // один дубль — одна плашка: «уже подтверждено в наряде Н…: лист 14 л, Площадка 168 шт»
+        var dt={}, dk=[];
+        (l.dup?[{t:l.dup, n:'лист '+l.qty+' л'}]:[]).concat(dups.map(function(k){ return {t:k.dup, n:dname(k)+' '+k.qty+' шт'}; })).forEach(function(d){
+          if(!dt[d.t]){ dt[d.t]=[]; dk.push(d.t); } dt[d.t].push(d.n); });
+        dk.forEach(function(t){ nt.push('<span class="pill bad">⚠ дубль — '+esc(t)+': '+esc(dt[t].join(', '))+'</span>'); });
+        if(also.length) nt.push('<span class="pill warn" title="наряд '+esc(also.map(function(k){ return k.also.rep; }).filter(function(v,i,a){ return a.indexOf(v)===i; }).join(', '))+'">⚠ за этот день уже подтверждено: '
+          +also.map(function(k){ return esc(dname(k))+' '+k.also.qty+' шт'; }).join(', ')+' — строки прибавятся сверху</span>');
+        var g={ord:one(batchTag), prod:one(function(k){ return jCells(k).prod; })};
+        return rowOf(l,{head:1, ord:g.ord, prod:g.prod, note:nt.join(' ')})+kids.map(function(k){ return rowOf(k,{kid:1, ord:g.ord, prod:g.prod}); }).join('');
       }).join('');
       var bd=rp.breakdown||{}, ex=[], notes=[];
       if(bd.premium>0) ex.push('премия за наряд +'+jMoney(bd.premium));
@@ -3107,7 +3152,7 @@ function machFlip(id,on){
   if(!on){ act({vapi:'setmachine',id:id,machine:0}, null, function(r){ loadPending(); if(r&&r.warn) alert(r.warn); }); return; }
   askNum('Минут на станке (0 — время записал напарник):', '', function(m){ act({vapi:'setmachine',id:id,machine:1,minutes:Math.round(m)}, null); }, 1);
 }
-function kindBadge(it){
+function kindBadge(it,inSheet){
   if(!it||isDev(it)) return '';
   if(it.kind==='подряд') return '<span class="pill warn" title="работу выполнил подрядчик: в зарплату не идёт, платим по акту">🤝 подряд</span> ';
   if(it.kind==='повременно') return '<span class="pill mute" title="доплата за работу по времени">💵 доплата</span> ';
@@ -3119,7 +3164,8 @@ function kindBadge(it){
   if(it.redo==='свой брак') return '<span class="pill mute" title="переделка своего брака — без оплаты">🔁 свой брак</span> '+cut;   // не «с листа» (31.10.2026)
   // на станке — не «с листа»: причина нуля названа отметкой у операции
   if(it.machine) return cut;
-  if(it.paid===false) return '<span class="pill info" title="деталь вышла с листа: ЗП уже начислена за лист">🪚 с листа</span> '+cut;
+  // под своим листом «с листа» и так видно
+  if(it.paid===false) return (inSheet?'':'<span class="pill info" title="деталь вышла с листа: ЗП уже начислена за лист">🪚 с листа</span> ')+cut;
   return cut;
 }
 function doRegister(){
