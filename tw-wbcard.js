@@ -28,6 +28,8 @@ function css(){
     +'#twwbc table.tbl td.num, #twwbc table.tbl th.num{ text-align:right; font-variant-numeric:tabular-nums; white-space:nowrap; }'
     +'#twwbc table.tbl tfoot td{ font-weight:600; border-top:1px solid var(--line); }'
     +'#twwbc .ef{ display:grid; grid-template-columns:11em minmax(0,1fr); gap:var(--s-3); margin-bottom:var(--s-3); } #twwbc .ef.one{ grid-template-columns:11em; }'
+    +'#twwbc .tf{ display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:var(--s-3) var(--s-4); margin-bottom:var(--s-3); } #twwbc .tf .wide{ grid-column:1 / -1; } #twwbc .tf label.f.wide{ margin-bottom:0; } #twwbc .tf input{ width:100%; box-sizing:border-box; } #twwbc .tf .f span{ white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }'
+    +'@media (max-width:640px){ #twwbc .tf{ grid-template-columns:minmax(0,1fr); } }'
     +'#twwbc label.f{ display:flex; flex-direction:column; gap:var(--s-1); min-width:0; } #twwbc label.f > span{ font:var(--t-small); color:var(--muted); } #twwbc label.f.wide{ margin-bottom:var(--s-3); }'
     +'#twwbc label.f input, #twwbc label.f select{ width:100%; box-sizing:border-box; }'
     +'#twwbc table.et td{ vertical-align:middle; } #twwbc table.et input, #twwbc table.et select{ width:100%; box-sizing:border-box; margin:0; }'
@@ -137,11 +139,11 @@ function editForm(){
   return h;
 }
 /* перевозка и доверенность (16.12.2026): водителя и машину вписывают после выписки; ТН их не печатает — это поля ТТН */
-var TRANS=[['driver','Водитель (фамилия, инициалы)'],['car','Автомобиль (марка, гос. номер)'],['trailer','Прицеп'],['waybillDoc','Путевой лист №'],['recipient','Товар к доставке принял (должность, Ф.И.О.)'],['proxy','Доверенность (номер, дата)'],['proxyBy','Доверенность выдана (организация)']];
+var TRANS=[['driver','Водитель — фамилия, инициалы'],['car','Автомобиль — марка, гос. номер'],['trailer','Прицеп'],['waybillDoc','Путевой лист №'],['recipient','Товар к доставке принял — должность, Ф.И.О.',1],['proxy','Доверенность — номер, дата'],['proxyBy','Доверенность выдана — организация']];
 function transForm(){
   var t=EDIT.trans; if(!t) return '';
   return '<div class="lbl">Перевозка и доверенность</div>'+(EDIT.tn?'<div class="sm muted">В ТН печатаются только «принял» и доверенность; водитель и автомобиль — в ТТН.</div>':'')
-    +'<div class="ef">'+(EDIT.tn?'':'<label class="f"><span>Пункт разгрузки (адрес)</span>'+inp('address', EDIT.address, 'w')+'</label>')+TRANS.map(function(k){ return '<label class="f"><span>'+esc(k[1])+'</span>'+inp('trans.'+k[0], t[k[0]], 'w')+'</label>'; }).join('')+'</div>';
+    +'<div class="tf">'+(EDIT.tn?'':'<label class="f wide"><span>Пункт разгрузки — адрес</span>'+inp('address', EDIT.address, 'w')+'</label>')+TRANS.map(function(k){ return '<label class="f'+(k[2]?' wide':'')+'"><span title="'+esc(k[1])+'">'+esc(k[1])+'</span>'+inp('trans.'+k[0], t[k[0]], 'w')+'</label>'; }).join('')+'</div>';
 }
 function extraTable(){
   return '<div class="tbl-wrap"><table class="tbl sm mob et"><thead><tr><th>Наименование</th><th class="u">Ед.</th><th class="num">Кол-во</th><th class="num">Цена с НДС за ед.</th><th class="a"></th></tr></thead><tbody>'
