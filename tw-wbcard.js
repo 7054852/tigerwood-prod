@@ -113,7 +113,7 @@ function editForm(){
         +'<td data-l="Цена" class="num">'+inp('lines.'+i+'.price', l.price, 'p', 'number')+'</td><td class="a"><button class="sec sm ic" onclick="twWbCard.del(\'lines\','+i+')" title="убрать строку">✕</button></td></tr>'; }).join('')
       +'</tbody></table></div>'
       +((e.open||[]).length?'<div style="margin-top:var(--s-2)"><select onchange="twWbCard.addOpen(this.value);this.value=\'\'"><option value="">＋ добавить строку заказа…</option>'+e.open.map(function(o,i){ return '<option value="'+i+'">'+esc(o.num+' · '+o.name+' (осталось '+q3(o.max)+')')+'</option>'; }).join('')+'</select></div>':'')
-      +'<div class="lbl">Сверх заказа</div>'+extraTable();
+      +'<div class="lbl">Сверх заказа</div>'+extraTable()+transForm();
   } else if(e.mode==='supplier_return'){
     var cur=(e.docs||[]).filter(function(d){ return d.id===e.doc; })[0]||(e.docs||[])[0]||{lines:[]};
     if(!e.doc&&cur.id) e.doc=cur.id;
@@ -136,6 +136,13 @@ function editForm(){
   }
   return h;
 }
+/* перевозка и доверенность (16.12.2026): водителя и машину вписывают после выписки; ТН их не печатает — это поля ТТН */
+var TRANS=[['driver','Водитель (фамилия, инициалы)'],['car','Автомобиль (марка, гос. номер)'],['trailer','Прицеп'],['waybillDoc','Путевой лист №'],['recipient','Товар к доставке принял (должность, Ф.И.О.)'],['proxy','Доверенность (номер, дата)'],['proxyBy','Доверенность выдана (организация)']];
+function transForm(){
+  var t=EDIT.trans; if(!t) return '';
+  return '<div class="lbl">Перевозка и доверенность</div>'+(EDIT.tn?'<div class="sm muted">В ТН печатаются только «принял» и доверенность; водитель и автомобиль — в ТТН.</div>':'')
+    +'<div class="ef">'+TRANS.map(function(k){ return '<label class="f"><span>'+esc(k[1])+'</span>'+inp('trans.'+k[0], t[k[0]], 'w')+'</label>'; }).join('')+'</div>';
+}
 function extraTable(){
   return '<div class="tbl-wrap"><table class="tbl sm mob et"><thead><tr><th>Наименование</th><th class="u">Ед.</th><th class="num">Кол-во</th><th class="num">Цена с НДС за ед.</th><th class="a"></th></tr></thead><tbody>'
     +EDIT.extra.map(function(x,i){ return '<tr><td data-l="Наименование">'+inp('extra.'+i+'.name', x.name, 'w')+'</td><td data-l="Ед." class="u">'+inp('extra.'+i+'.unit', x.unit, 'q')+'</td><td data-l="Кол-во" class="num">'+inp('extra.'+i+'.qty', x.qty, 'q', 'number')+'</td><td data-l="Цена" class="num">'+inp('extra.'+i+'.price', x.price, 'p', 'number')+'</td><td class="a"><button class="sec sm ic" onclick="twWbCard.del(\'extra\','+i+')">✕</button></td></tr>'; }).join('')
@@ -150,7 +157,8 @@ function msg(cls, t){ var m=$('twwbm'); if(m){ m.className='msg '+cls; m.innerHT
 function save(){
   if(BUSY) return; var e=EDIT, data={date:e.date};
   if(e.mode==='sale'){ data.lines=e.lines.filter(function(l){ return N(l.qty)>0; }).map(function(l){ return {id:l.id, qty:N(l.qty), price:N(l.price)}; });
-    data.extra=e.extra.filter(function(x){ return x.name&&N(x.qty)>0; }).map(function(x){ return {sku:x.sku||'', name:x.name, unit:x.unit, qty:N(x.qty), price:N(x.price)}; }); }
+    data.extra=e.extra.filter(function(x){ return x.name&&N(x.qty)>0; }).map(function(x){ return {sku:x.sku||'', name:x.name, unit:x.unit, qty:N(x.qty), price:N(x.price)}; });
+    if(e.trans) TRANS.forEach(function(k){ data[k[0]]=String(e.trans[k[0]]||'').trim(); }); }
   else if(e.mode==='supplier_return'){ data.basis=e.basis; data.doc=e.doc; data.lines=e.lines.filter(function(l){ return N(l.qty)>0; }).map(function(l){ return {lineId:l.lineId, qty:N(l.qty), price:N(l.price)}; });
     if(data.lines.some(function(l){ return !l.lineId; })){ msg('err','У каждой строки выберите строку накладной поставщика'); return; } }
   else { data.basis=e.basis; data.lines=e.lines.filter(function(l){ return l.name&&N(l.qty)>0; }).map(function(l){ var o={kind:l.kind||'text', name:l.name, unit:l.unit, qty:N(l.qty), price:l.kind==='used'?0:N(l.price)};
