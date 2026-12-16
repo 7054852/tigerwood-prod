@@ -210,6 +210,8 @@ function twWbRender(){
     var ex=(d.extra||[]).length?'<span class="pill info" title="уехало сверх заказа — сделка не менялась">сверх заказа: '+esc(d.extra.map(function(e){ return e.name+' × '+e.qty; }).join('; '))+'</span>':'';
     pills+=ex;
     var pdf=(!bad&&!chk&&!d.paper)?'<a href="#" onclick="twWbPdf(\''+esc(d.id)+'\');return false;" title="одна страница A4, без сетки — для печати на бланке">🖨 PDF для печати</a>':'';
+    // правка из сделки (16.12.2026): та же карточка накладной, сразу в режиме «Изменить» — тот же бланк
+    if(!bad&&window.twWbCard) pdf='<button class="sm" onclick="twWbCard.open(\''+esc(d.id)+'\',{get:get,post:post,edit:true,onChange:twWbRefresh})" title="строки, цены, дата, водитель и машина — документ переформируется на том же бланке">✎ Изменить</button>'+pdf;
     var acts=bad?'':pdf+(d.signedAt?('<a href="'+esc(d.signedUrl)+'" target="_blank" rel="noopener">скан ↗</a><a href="#" onclick="twWbUnsign(\''+esc(d.id)+'\');return false;">убрать скан</a>')
       :'<button class="sec sm" onclick="twWbSignDlg(\''+esc(d.id)+'\')">⬆ Подписанный скан</button>');
     return twFileCard({ href:d.url, tab:1, tag:chk?'ЧЕК':d.type, title:ttl+' '+(d.blank||''), meta:[d.date, twWbMoney(d.sum)+' '+(d.currency||'BYN'), d.qty!=null?(d.qty+' шт.'):'', d.paper?'с бумаги':'', d.error].filter(Boolean).join(' · '),

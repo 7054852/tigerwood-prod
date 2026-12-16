@@ -46,9 +46,9 @@ function shell(){
   document.body.appendChild(b); return b;
 }
 function close(){ var b=$('twwbc'); if(b) b.style.display='none'; C=null; EDIT=null; }
-function open(id, opts){ O=opts||O; shell().style.display='flex'; EDIT=null; $('twwbb').innerHTML='<div class="muted" style="padding:var(--s-4)">Открываю накладную…</div>'; $('twwbv').innerHTML='';
+function open(id, opts){ O=opts||O; var ed=O.edit; O.edit=false; shell().style.display='flex'; EDIT=null; $('twwbb').innerHTML='<div class="muted" style="padding:var(--s-4)">Открываю накладную…</div>'; $('twwbv').innerHTML='';
   O.get({vapi:'wbcard', id:id}).then(function(r){ if(!r||!r.ok){ $('twwbb').innerHTML='<div class="note bad"><div>'+esc((r&&r.error)||'не открылась')+'</div></div>'; return; }
-    C=r; VIEW=r.files.docView?'doc':'scan'; draw(); }).catch(function(e){ $('twwbb').innerHTML='<div class="note bad"><div>Связь оборвалась: '+esc((e&&e.message)||e)+'</div></div>'; }); }
+    C=r; VIEW=r.files.docView?'doc':'scan'; draw(); if(ed&&C.editable) edit(); }).catch(function(e){ $('twwbb').innerHTML='<div class="note bad"><div>Связь оборвалась: '+esc((e&&e.message)||e)+'</div></div>'; }); }
 
 function viewer(){
   var f=C.files, has=f.docView||f.scanView, box=$('twwbv'), dlg=box.parentNode;
