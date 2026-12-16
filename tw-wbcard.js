@@ -141,7 +141,7 @@ var TRANS=[['driver','Водитель (фамилия, инициалы)'],['ca
 function transForm(){
   var t=EDIT.trans; if(!t) return '';
   return '<div class="lbl">Перевозка и доверенность</div>'+(EDIT.tn?'<div class="sm muted">В ТН печатаются только «принял» и доверенность; водитель и автомобиль — в ТТН.</div>':'')
-    +'<div class="ef">'+TRANS.map(function(k){ return '<label class="f"><span>'+esc(k[1])+'</span>'+inp('trans.'+k[0], t[k[0]], 'w')+'</label>'; }).join('')+'</div>';
+    +'<div class="ef">'+(EDIT.tn?'':'<label class="f"><span>Пункт разгрузки (адрес)</span>'+inp('address', EDIT.address, 'w')+'</label>')+TRANS.map(function(k){ return '<label class="f"><span>'+esc(k[1])+'</span>'+inp('trans.'+k[0], t[k[0]], 'w')+'</label>'; }).join('')+'</div>';
 }
 function extraTable(){
   return '<div class="tbl-wrap"><table class="tbl sm mob et"><thead><tr><th>Наименование</th><th class="u">Ед.</th><th class="num">Кол-во</th><th class="num">Цена с НДС за ед.</th><th class="a"></th></tr></thead><tbody>'
@@ -158,7 +158,8 @@ function save(){
   if(BUSY) return; var e=EDIT, data={date:e.date};
   if(e.mode==='sale'){ data.lines=e.lines.filter(function(l){ return N(l.qty)>0; }).map(function(l){ return {id:l.id, qty:N(l.qty), price:N(l.price)}; });
     data.extra=e.extra.filter(function(x){ return x.name&&N(x.qty)>0; }).map(function(x){ return {sku:x.sku||'', name:x.name, unit:x.unit, qty:N(x.qty), price:N(x.price)}; });
-    if(e.trans) TRANS.forEach(function(k){ data[k[0]]=String(e.trans[k[0]]||'').trim(); }); }
+    if(e.trans) TRANS.forEach(function(k){ data[k[0]]=String(e.trans[k[0]]||'').trim(); });
+    if(!e.tn&&String(e.address||'').trim()) data.address=String(e.address).trim(); }
   else if(e.mode==='supplier_return'){ data.basis=e.basis; data.doc=e.doc; data.lines=e.lines.filter(function(l){ return N(l.qty)>0; }).map(function(l){ return {lineId:l.lineId, qty:N(l.qty), price:N(l.price)}; });
     if(data.lines.some(function(l){ return !l.lineId; })){ msg('err','У каждой строки выберите строку накладной поставщика'); return; } }
   else { data.basis=e.basis; data.lines=e.lines.filter(function(l){ return l.name&&N(l.qty)>0; }).map(function(l){ var o={kind:l.kind||'text', name:l.name, unit:l.unit, qty:N(l.qty), price:l.kind==='used'?0:N(l.price)};
