@@ -58,6 +58,7 @@
     plan:'<path d="M3 21V10l5 3V10l5 3V10l8 4v7z"/><path d="M7 21v-3M12 21v-3M17 21v-3"/>',
     prodplan:'<rect x="3" y="5" width="18" height="16" rx="2"/><path d="M3 10h18M8 3v4M16 3v4M7 14h4M7 17h7"/>',
     wipstore:'<path d="M3 9l9-5 9 5v11H3z"/><path d="M8 20v-6h8v6M8 17h8"/>',
+    erip:'<rect x="3" y="6" width="18" height="13" rx="2"/><path d="M3 10h18M7 15h4"/>',
     matstock:'<path d="M12 3l8 4v10l-8 4-8-4V7z"/><path d="M4 7l8 4 8-4M12 11v10"/>',
     transfer:'<path d="M4 4h12l4 4v12H4z"/><path d="M8 10h8M8 14h8M8 18h5"/>',
     contractors:'<path d="M7 11a3 3 0 1 0 0-6 3 3 0 0 0 0 6z"/><path d="M17 13a2.5 2.5 0 1 0 0-5 2.5 2.5 0 0 0 0 5z"/><path d="M2 20c0-3 2.5-5 5-5s5 2 5 5M14 20c0-2.2 1.6-4 3.5-4S21 17.8 21 20"/>',
