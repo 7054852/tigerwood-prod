@@ -86,6 +86,13 @@
   .view .pad>.hi{ display:none; }   /* заголовок экрана уже в шапке оболочки */
   .view .pad{ padding:var(--s-5); }   /* во всю ширину раздела — как страницы в iframe (html.emb) */
   .backdrop{ display:none; }
+  /* раздел сам рисует кнопку меню в своей строке (Планирование): шапки оболочки нет и на компьютере — доске больше места (владелец 16.12.2026) */
+  body.ownb .vhead{ display:none; }
+  body.ownb .view iframe{ height:100vh; height:100dvh; }
+  /* свёрнутое меню: название пункта — плашкой цвета направления при наведении (владелец 16.12.2026: «тяжело найти вкладку») */
+  #stip{ position:fixed; z-index:60; pointer-events:none; display:none; padding:5px 10px; border-radius:var(--r-xs); background:var(--dc); color:#FFFFFF;
+         font:var(--t-small); font-weight:600; white-space:nowrap; box-shadow:var(--shadow-pop); transform:translateY(-50%); }
+  #stip::before{ content:''; position:absolute; left:-5px; top:50%; margin-top:-5px; border:5px solid transparent; border-left:0; border-right-color:var(--dc); }
 
   /* мобилка: меню превращается в выезжающую панель */
   /* телефон лёжа шире 820 (на весь экран — 832), но это тот же телефон: меню — выезжающей панелью, шапки компьютера нет (владелец 01.12.2026) */
@@ -419,6 +426,21 @@ function setTheme(m){
 setInterval(function(){ if(document.getElementById('suntxt')) markTheme(); }, 300000);
 function groupOf(id){ for(var i=0;i<GROUPS.length;i++){ if(GROUPS[i].items.indexOf(id)>=0) return GROUPS[i]; } return { key:'admin', title:'' }; }
 function drawer(open){ document.body.classList.toggle('drawer',!!open); }
+// плашка с названием у свёрнутого меню: родная подсказка title серая и появляется через секунду; пункт развёрнутого меню — только если название обрезано
+document.addEventListener('mouseover',function(e){
+  var n=e.target, it=null; while(n&&n.nodeType===1){ if(n.classList&&n.classList.contains('sitem')){ it=n; break; } n=n.parentNode; }
+  var tip=document.getElementById('stip'); if(!tip){ tip=document.createElement('div'); tip.id='stip'; document.body.appendChild(tip); }
+  var lb=it&&it.querySelector('.lb'), sl=document.body.classList.contains('slim');
+  if(!it||!lb||!(sl||lb.scrollWidth>lb.clientWidth)){ tip.style.display='none'; return; }
+  if(it.title){ it.setAttribute('data-t',it.title); it.removeAttribute('title'); }
+  var r=it.getBoundingClientRect(), g=it.parentNode;
+  tip.textContent=lb.textContent; tip.setAttribute('data-g',(g&&g.getAttribute('data-g'))||'');
+  tip.style.left=(r.right+10)+'px'; tip.style.top=(r.top+r.height/2)+'px'; tip.style.display='block';
+});
+// мышь ушла в раздел (iframe — другой документ, mouseover оттуда не приходит) или пункт нажат — плашку убрать
+function stipOff(){ var t=document.getElementById('stip'); if(t) t.style.display='none'; }
+document.addEventListener('mouseout',function(e){ if(!e.relatedTarget) stipOff(); });
+document.addEventListener('click',stipOff,true);
 // ── Верх экрана на телефоне (владелец 01.12.2026: шапка занимала четверть экрана стоя и половину лёжа) ──
 // 1) Telegram на весь экран (Bot API 8.0, телефон): полоса с названием бота уходит. Пока включено по умолчанию только админу —
 //    на устройствах не проверено; любой может включить и выключить кнопкой внизу меню (выбор помнит браузер, tw_fs).
@@ -437,7 +459,7 @@ function chromeFit(){
   var fs=fsOn(), sa=0, ca=0;
   try{ if(fs){ sa=(TGW.safeAreaInset&&TGW.safeAreaInset.top)||0; ca=(TGW.contentSafeAreaInset&&TGW.contentSafeAreaInset.top)||0; } }catch(e){}
   var row=Math.max(ca,44), phone=!!(window.matchMedia&&window.matchMedia(PHONE_MQ).matches), land=window.innerWidth>window.innerHeight, id=(typeof NAVID==='string')?NAVID:'';
-  var own=!!(id&&OWNB[id]&&phone&&!(fs&&!land)), st=document.documentElement.style;
+  var own=!!(id&&OWNB[id]&&!(phone&&fs&&!land)), st=document.documentElement.style;
   document.body.classList.toggle('tgfs',fs); document.body.classList.toggle('ownb',own);
   st.setProperty('--fs-top',sa+'px'); st.setProperty('--fs-row',row+'px'); st.setProperty('--fs-l',(fs?FS_L:0)+'px'); st.setProperty('--fs-r',(fs?FS_R:0)+'px');
   // разделу — только когда что-то изменилось: resize на телефоне приходит часто
@@ -524,7 +546,7 @@ function showView(id){
 var SECSRC={};
 window.addEventListener('message',function(e){ var d=e&&e.data; if(d&&d.tw==='hello'&&d.sec){ SECSRC[d.sec]=e.source; OWNB[d.sec]=!!d.burger; if(d.burger){ chromeFit.last=''; chromeFit(); } }
   // раздел со своей кнопкой меню просит открыть меню оболочки
-  if(d&&d.tw==='drawer') drawer(true);
+  if(d&&d.tw==='drawer'){ if(window.matchMedia&&window.matchMedia(PHONE_MQ).matches) drawer(true); else slim(); }
   // раздел сообщает, что у него открыто (заказ): пишем в адрес оболочки без перехода — обновление экрана вернёт туда же
   if(d&&d.tw==='loc'&&d.sec&&d.sec===NAVID){ var lq=String(d.q||'').replace(/[^A-Za-z0-9%=&._-]/g,''); try{ history.replaceState(null,'',location.pathname+location.search+'#/'+d.sec+(lq?'?'+lq:'')); }catch(e){} }
   // раздел может попросить перейти в другой раздел («документы теперь тут»)
