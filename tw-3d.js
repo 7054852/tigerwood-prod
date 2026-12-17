@@ -7,6 +7,8 @@ function libs(ok,no,i){ i=i||0; if(i===LIB.length||(window.THREE&&THREE.OrbitCon
 var HEX={'331C':'#A7E6D7','563C':'#6BBBAE','7457C':'#B8DDE1','7458C':'#71B2C9','7402C':'#ECD898','TW1023':'#F0CA00','338C':'#6ECEB2','3028':'#CC2C24','1365C':'#FFB549','5513C':'#CEDDDF','510C':'#EBBECB','CG3C':'#C8C9C7','CG1C':'#D9D9D6','CG4C':'#BBBCBC','5503C':'#94B7BB','508C':'#E1A2B3','CG7C':'#97999B','5155C':'#C9B1C9','5165C':'#D9C8D8','9004':'#2B2B2C'},
  WORD=[['бел','#F5F5F1'],['бирюз','#A7E6D7'],['голуб','#8FC3DB'],['желт','#F0CA4A'],['зелен','#5DAF74'],['красн','#CC2C24'],['оранж','#FFA64A'],['розов','#E1A2B3'],['сер','#B9BBBD'],['син','#2B62A8'],['фиолет','#8D6FA8'],['черн','#2B2B2C']];
 function hex(n){ var s=String(n||''), k, i, l=s.toLowerCase().replace(/ё/g,'е'); for(k in HEX) if(new RegExp('(^|[ ])'+k+'$','i').test(s)) return HEX[k]; for(i=0;i<WORD.length;i++) if(l.indexOf(WORD[i][0])>=0) return WORD[i][1]; return '#d8d8d4'; }
+// МДФ: торец, фаска и дно паза — бурая плита; пласть у ламинированного — цвет плёнки из названия листа, у обычного та же плита. Не МДФ — пусто, лист рисуется фанерой
+var RAW='#9a8268'; function mdf(m){ return !/мдф/i.test(m||'')?null:{raw:RAW,face:/ламин/i.test(m)?hex(m):RAW}; }
 function mk(tag,css,txt){ var e=document.createElement(tag); if(css) e.style.cssText=css; if(txt!=null) e.textContent=txt; return e; }
 
 window.tw3d=function(r){ var wait=mk('div','position:fixed;inset:0;z-index:60;background:var(--bg);display:flex;align-items:center;justify-content:center;color:var(--muted)','Открываю модель…'); document.body.appendChild(wait);
@@ -51,10 +53,12 @@ function show(src,pk){ var r=pk?packed(src):src, T=THREE, rn=new T.WebGLRenderer
     else (p.lay||[]).forEach(function(l){ l.g.forEach(function(rs){ var v=function(q){ return new T.Vector2(q[0],q[1]); }, sh=new T.Shape(rs[0].map(v)); rs.slice(1).forEach(function(h){ sh.holes.push(new T.Path(h.map(v))); });
       var e=new T.ExtrudeGeometry(sh,{depth:l.b-l.a,bevelEnabled:false,curveSegments:1}), P=e.attributes.position, n=e.attributes.normal, u=e.attributes.uv, i; e.translate(0,0,l.a);
       for(i=0;i<P.count;i++) if(Math.abs(n.getZ(i))>0.5) u.setXY(i,P.getX(i)/420,P.getY(i)/210); else u.setXY(i,(P.getX(i)+P.getY(i))/60,P.getZ(i)/(p.T||18)); out.push(e); }); });
+    // крышки слоя: у наружных пластей материал 0, у дна паза свой — 2 (первая половина крышек нижняя, вторая верхняя)
+    if(p.kind==='sheet') (p.lay||[]).reduce(function(i,l){ l.g.forEach(function(){ var e=out[i++], n=e.groups[0].count, all=e.attributes.position.count; e.clearGroups(); e.addGroup(0,n/2,l.a<0.01?0:2); e.addGroup(n/2,n/2,l.b>p.T-0.01?0:2); e.addGroup(n,all-n,1); }); return i; },0);
     return cache[p.id]=out; }
   // краска по цветам: штуки идут в том порядке, в каком цвета записаны в детали
   var used={}; function paint(p){ var k=used[p.id]=(used[p.id]||0)+1, j, c=p.colours||[]; if(p.coat!=='paint'&&p.coat!=='paint1') return ''; for(j=0;j<c.length;j++){ k-=c[j].qty; if(k<=0) return hex(c[j].name); } return c.length?'#d8d8d4':''; }
-  var grp=[]; asm.inst.forEach(function(s){ var p=by[s.id]; if(!p) return; var g=new T.Group(), c=paint(p), m=p.kind==='card'||p.kind==='bag'?mat(null,p.kind==='bag'?'#e59a4c':'#8fa9d6'):p.kind==='stick'?mat(rod,c):[mat(p.B>p.L?faceY:face,c),mat(ply,c)]; geos(p).forEach(function(q){ var k=new T.Mesh(q,m); k.castShadow=k.receiveShadow=!pk; g.add(k); }); g.userData={p:p,f:s.f,ex:s.ex}; sc.add(g); grp.push(g); });
+  var grp=[]; asm.inst.forEach(function(s){ var p=by[s.id]; if(!p) return; var g=new T.Group(), c=paint(p), w=c?null:mdf(p.mat), pl=p.B>p.L?faceY:face, m=p.kind==='card'||p.kind==='bag'?mat(null,p.kind==='bag'?'#e59a4c':'#8fa9d6'):p.kind==='stick'?mat(rod,c):w?[mat(null,w.face),mat(null,w.raw),mat(null,w.raw)]:[mat(pl,c),mat(ply,c),mat(pl,c)]; geos(p).forEach(function(q){ var k=new T.Mesh(q,m); k.castShadow=k.receiveShadow=!pk; g.add(k); }); g.userData={p:p,f:s.f,ex:s.ex}; sc.add(g); grp.push(g); });
 
   // стенки коробки полупрозрачные: видно, что лежит внутри
   if(pk) (function(){ var b=r.box, t=4, m=new T.MeshStandardMaterial({color:new T.Color('#b98a52').convertSRGBToLinear(),roughness:0.9,transparent:true,opacity:0.32,depthWrite:false}), dno=m.clone(); dno.opacity=0.9;
