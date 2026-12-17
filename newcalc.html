@@ -33,6 +33,8 @@
   .pt .pic svg{ max-width:94%; max-height:94%; width:94%; height:94%; }
   .pt .r{ display:flex; gap:var(--s-2); align-items:center; } .pt input, .pt select{ min-width:0; width:100%; box-sizing:border-box; }
   .pt .r .q{ flex:0 0 64px; text-align:right; } .pt .r label{ flex:1 1 0; min-width:0; font:var(--t-tiny); color:var(--muted); }
+  .pt .r button{ margin:0; flex:none; } .pt .r select, .pt .r input{ margin:0; } .pt .cl{ gap:var(--s-1); } .pt .cl select{ padding-left:var(--s-2); padding-right:20px; text-overflow:ellipsis; } .pt .cl .q{ flex-basis:40px; padding-left:var(--s-1); padding-right:var(--s-2); } .pt .cl button{ padding:0; width:24px; border:0; background:none; }
+  .sh .end select{ margin:0; width:auto; min-height:32px; height:32px; padding-top:0; padding-bottom:0; }
   .wood{ fill:#E9CFA6; stroke:#8A6A3B; } .hole{ fill:var(--card); } .pock{ fill:#8FB7DE; stroke:#4E7BA8; }
   .sht{ fill:var(--card); stroke:var(--line2); }
   .chk{ display:flex; gap:var(--s-2); align-items:flex-start; padding:var(--s-1) 0; font:var(--t-small); } .chk .pill{ flex:none; }
@@ -115,7 +117,7 @@ function body(){ var d=V.data||{parts:[],hw:[],questions:[],checks:[],alts:{}}, 
         +'<input placeholder="свой ответ" value="'+esc(q.answer&&q.options.indexOf(q.answer)<0?q.answer:'')+'" onchange="ansT('+i+',this.value)"></div></div>'; }).join('')+'</div>';
   var ck=(d.checks||[]).slice().sort(function(a,c){ return ORD[a.level]-ORD[c.level]; });
   if(d.parts.length) h+='<div class="sec"><div class="sh"><h2>Проверка</h2>'+(ck.length?'':'<span class="pill ok">замечаний нет</span>')+'</div>'+ck.map(function(c){ return '<div class="chk"><span class="pill '+(c.level==='bad'?'bad':'warn')+'">'+(c.level==='bad'?'ошибка':'проверить')+'</span><span>'+(c.part?'<b>'+esc(c.part)+'</b>: ':'')+esc(c.text)+'</span></div>'; }).join('')+'</div>';
-  h+='<div class="sec"><div class="sh"><h2>Детали</h2>'+(d.parts.length?'<span class="sub2">на одно изделие: '+d.parts.reduce(function(a,p){ return a+p.qty; },0)+' шт</span>':'')+(b?'':'<div class="end"><button class="sec sm" onclick="el(\'fc\').click()" title="Файл станка или чертёж: детали возьмутся из него точно">Из файла .tap / .dxf</button><button class="sec sm" onclick="addPart()">＋ Деталь</button></div>')+'</div>'
+  h+='<div class="sec"><div class="sh"><h2>Детали</h2>'+(d.parts.length?'<span class="sub2">на одно изделие: '+d.parts.reduce(function(a,p){ return a+p.qty; },0)+' шт</span>':'')+(b?'':'<div class="end">'+(d.parts.length>1?'<select aria-label="Покрытие всем деталям" onchange="coatAll(this.value)"><option value="">покрытие всем…</option>'+coatOpts('',1)+'</select>':'')+'<button class="sec sm" onclick="el(\'fc\').click()" title="Файл станка или чертёж: детали возьмутся из него точно">Из файла .tap / .dxf</button><button class="sec sm" onclick="addPart()">＋ Деталь</button></div>')+'</div>'
     +(d.parts.length?'<div class="parts">'+d.parts.map(partCard).join('')+'</div>':'<div class="empty">Деталей пока нет</div>')+'</div>';
   if(d.parts.length) h+=sheetsHtml(d)+'<div class="sec cols"><div>'+hwHtml(d)+'</div><div>'+costHtml(d)+'</div></div>';
   el('bd').innerHTML=h; if(b){ var f=el('bd').querySelectorAll('input,select,textarea,.ask button'), i; for(i=0;i<f.length;i++) f[i].disabled=true; } }
@@ -123,11 +125,18 @@ function pic(p,cls){ var g=p.geo; if(p.kind==='stick') return p.L>0&&p.D>0?'<svg
   if(p.kind==='buy') return '<span class="sub2">покупное</span>'; if(!g||!g.ok) return '<span class="sub2">'+esc(g&&g.err||'нет контура')+'</span>';
   var m=Math.max(g.L,g.B)*0.02; return '<svg viewBox="'+(-m)+' '+(-m)+' '+(g.L+2*m)+' '+(g.B+2*m)+'"><g transform="translate(0,'+g.B+') scale(1,-1)">'+shape(g)+'</g></svg>'; }
 function shape(g){ return '<path class="wood" vector-effect="non-scaling-stroke" fill-rule="evenodd" d="'+g.d+'"/>'+(g.pd||[]).map(function(x){ return '<path class="pock" vector-effect="non-scaling-stroke" fill-rule="evenodd" d="'+x[1]+'"><title>карман '+n1(x[0])+' мм</title></path>'; }).join(''); }
+var COATS=[['none','без покрытия'],['lak','лак'],['oil','масло'],['paint','грунт и краска'],['paint1','краска без грунта']];
+function coatOpts(v,all){ return (all?'':'<option value="">покрытие не выбрано</option>')+COATS.map(function(x){ return '<option value="'+x[0]+'"'+(v===x[0]?' selected':'')+'>'+x[1]+'</option>'; }).join(''); }
+function isPaint(c){ return c==='paint'||c==='paint1'; }
+function coatHtml(p,i){ var cs=p.colours||[], h='<div class="r"><select aria-label="Покрытие" onchange="coat('+i+',this.value)">'+coatOpts(p.coat||'')+'</select></div>'; if(!isPaint(p.coat)) return h;
+  h+=cs.map(function(c,j){ return '<div class="r cl"><select aria-label="Цвет" title="'+esc(c.name||'цвет не выбран')+'" onchange="cset('+i+','+j+',\'name\',this.value)"><option value="">цвет не выбран</option>'+V.paints.map(function(x){ return '<option value="'+esc(x)+'"'+(x===c.name?' selected':'')+'>'+esc(x.replace(/^краска\s+/i,''))+'</option>'; }).join('')+'</select><input class="q" inputmode="numeric" value="'+c.qty+'" aria-label="Штук этого цвета" title="Штук этого цвета на изделие" onchange="cset('+i+','+j+',\'qty\',this.value)">'+(cs.length>1?'<button class="sec sm" onclick="cdel('+i+','+j+')" title="Убрать цвет" aria-label="Убрать цвет">×</button>':'')+'</div>'; }).join('');
+  return h+(p.qty>1&&cs.length<p.qty?'<div class="r"><button class="sec sm" onclick="cadd('+i+')">＋ Цвет</button></div>':''); }
 function partCard(p,i){ var c=(V.data.checks||[]).filter(function(x){ return x.part===p.name; }), lv=c.some(function(x){ return x.level==='bad'; })?' bad':c.length?' warn':'', f=function(k,l,dis){ return '<label>'+l+'<input inputmode="decimal" value="'+(p[k]?n1(p[k]):'')+'" onchange="pset('+i+',\''+k+'\',this.value)"'+(dis?' disabled title="Размер берётся из контура"':'')+'></label>'; };
   return '<div class="pt'+lv+'"><div class="pic" onclick="zoomPart('+i+')">'+pic(p)+'</div><div class="r"><input value="'+esc(p.name)+'" aria-label="Название" onchange="pset('+i+',\'name\',this.value)"><input class="q" inputmode="numeric" value="'+p.qty+'" aria-label="Штук" title="Штук на изделие" onchange="pset('+i+',\'qty\',this.value)"></div>'
     +'<div class="r"><select aria-label="Вид детали" onchange="pset('+i+',\'kind\',this.value)">'+[['sheet','из листа'],['stick','черенок'],['buy','покупное']].map(function(k){ return '<option value="'+k[0]+'"'+(p.kind===k[0]?' selected':'')+'>'+k[1]+'</option>'; }).join('')+'</select></div>'
     +(p.kind==='stick'?'<div class="r">'+f('D','⌀, мм')+f('L','длина, мм')+'</div>':'<input list="'+(p.kind==='sheet'?'dlsheet':'dlmat')+'" placeholder="'+(p.kind==='sheet'?'лист':'материал')+'" value="'+esc(p.mat)+'" aria-label="Материал" onchange="pset('+i+',\'mat\',this.value)">')
     +(p.kind==='sheet'?'<div class="r">'+f('L','длина',!!p.outline)+f('B','ширина',!!p.outline)+f('T','толщина')+'</div>':'')
+    +(p.kind==='buy'?'':coatHtml(p,i))
     +(p.joint?'<div class="sub2">'+esc(p.joint)+'</div>':'')+(p.note?'<div class="sub2">принято: '+esc(p.note)+'</div>':'')
     +'<div class="r"><span class="sub2" style="flex:1">'+(p.src==='ai'&&p.conf?'уверенность '+p.conf+' %':p.src==='file'?'из файла станка':'')+'</span>'+(busy()?'':'<button class="sec sm" onclick="pdel('+i+')">Убрать</button>')+'</div></div>'; }
 
@@ -155,25 +164,28 @@ function chart(c){ CH=c; var W=720,H=180,l=44,b=22,t=8, mx=Math.max.apply(null,c
   return '<div class="ch"><div class="sub2">Листы на одно изделие, руб., при партии от 1 до '+c.curve.length+' шт'+(mx>cap?' (самые высокие столбики обрезаны)':'')+'</div><svg viewBox="0 0 '+W+' '+H+'" role="img" aria-label="Стоимость листов на изделие по партиям">'+s+'</svg><div class="tip" id="tip" hidden></div></div>'; }
 function tip(i){ var e=el('tip'); if(!e) return; if(i<0){ e.hidden=true; return; } var x=CH.curve[i]; e.hidden=false; e.innerHTML='партия <b>'+x.n+'</b> шт — <b>'+m2(x.sum)+'</b> руб.'; e.style.left=Math.min(78,(6+i/CH.curve.length*94))+'%'; }
 
-// ═══ крепёж, покрытие, итог ═══
-function hwHtml(d){ return '<div class="sh"><h2>Крепёж</h2>'+(busy()?'':'<div class="end"><button class="sec sm" onclick="hadd()">＋ Крепёж</button></div>')+'</div><div class="tbl-wrap"><table class="tbl sm"><tbody>'+(d.hw.length?d.hw.map(function(h,i){
-    return '<tr><td><input list="dlmat" style="width:100%" value="'+esc(h.mat)+'" placeholder="'+esc(h.name||'материал')+'" onchange="hset('+i+',\'mat\',this.value)" aria-label="Материал">'+(h.why?'<span class="sub2">'+esc(h.why)+'</span>':'')+'</td><td style="width:72px"><input inputmode="decimal" style="width:64px;text-align:right" value="'+n1(h.qty)+'" onchange="hset('+i+',\'qty\',this.value)" aria-label="Количество"></td><td style="width:36px">'+(busy()?'':'<button class="sec sm" onclick="hdel('+i+')" title="Убрать">×</button>')+'</td></tr>'; }).join(''):'<tr><td class="empty">нет</td></tr>')+'</tbody></table></div>'
-  +'<div class="sh" style="margin-top:var(--s-4)"><h2>Покрытие</h2><select onchange="dset(\'coat\',this.value)" aria-label="Покрытие">'+[['none','без покрытия'],['lak','лак'],['oil','масло'],['paint','грунт и краска']].map(function(x){ return '<option value="'+x[0]+'"'+((d.coat||'none')===x[0]?' selected':'')+'>'+x[1]+'</option>'; }).join('')+'</select>'
-  +(d.coat==='paint'?'<select onchange="dset(\'colour\',this.value)" aria-label="Краска"><option value="">выберите краску</option>'+V.paints.map(function(x){ return '<option'+(x===d.colour?' selected':'')+'>'+esc(x)+'</option>'; }).join('')+'</select>':'')+'</div>'; }
+// ═══ крепёж, итог ═══
+function hwHtml(d){ return '<div class="sh"><h2>Крепёж и упаковка</h2>'+(busy()?'':'<div class="end"><button class="sec sm" onclick="hadd()">＋ Крепёж</button></div>')+'</div><div class="tbl-wrap"><table class="tbl sm"><tbody>'+(d.hw.length?d.hw.map(function(h,i){
+    return '<tr><td><input list="dlmat" style="width:100%" value="'+esc(h.mat)+'" placeholder="'+esc(h.name||'материал')+'" onchange="hset('+i+',\'mat\',this.value)" aria-label="Материал">'+(h.why?'<span class="sub2">'+esc(h.why)+'</span>':'')+'</td><td style="width:72px"><input inputmode="decimal" style="width:64px;text-align:right" value="'+n1(h.qty)+'" onchange="hset('+i+',\'qty\',this.value)" aria-label="Количество"></td><td style="width:36px">'+(busy()?'':'<button class="sec sm" onclick="hdel('+i+')" title="Убрать">×</button>')+'</td></tr>'; }).join(''):'<tr><td class="empty">нет</td></tr>')+'</tbody></table></div>'; }
 function costHtml(){ var c=V.cost; if(!c||!V.nest&&c.groups.length||V.nest&&V.nest.stale&&c.groups.length) return '<div class="sh"><h2>Материалы на одно изделие</h2></div><div class="empty">Появятся после раскладки</div>';
   return '<div class="sh"><h2>Материалы на одно изделие</h2></div><div class="tbl-wrap"><table class="tbl sm"><tbody>'+c.lines.map(function(l){ return '<tr><td>'+esc(l.what)+'<span class="sub2">'+(l.qty?'<b>'+esc(l.qty)+'</b>'+(l.from?' · ':''):'')+esc(l.from)+'</span></td><td class="num">'+(l.sum==null?'<span class="pill warn" style="white-space:normal;height:auto">'+esc(l.gap)+'</span>':m2(l.sum))+'</td></tr>'; }).join('')
-    +'<tr><td><b>Итого'+(c.gaps?', без '+c.gaps+' поз. выше':'')+(c.curve.length?', партия '+c.n+' шт':'')+'</b></td><td class="num"><b>'+m2(c.total)+' руб.</b></td></tr></tbody></table></div><div class="sub2" style="margin-top:var(--s-2)">Не входит: работа, упаковка, обрезки черенков. Цены — средние закупок за полгода + 10 %.</div>'; }
+    +'<tr><td><b>Итого'+(c.gaps?', без '+c.gaps+' поз. выше':'')+(c.curve.length?', партия '+c.n+' шт':'')+'</b></td><td class="num"><b>'+m2(c.total)+' руб.</b></td></tr></tbody></table></div><div class="sub2" style="margin-top:var(--s-2)">Не входит: работа, обрезки черенков, упаковка — если её нет в списке крепежа. Цены — средние закупок за полгода + 10 %.</div>'; }
 
 // ═══ правки ═══
 // правки идут по одной: следующая уходит с номером версии, который вернула предыдущая
 var CHAIN=Promise.resolve();
 function save(p){ var id=V.id; CHAIN=CHAIN.then(function(){ if(!V||V.id!==id) return; p.vapi='newcalcsave'; p.id=id; p.rev=V.rev; return api(p).then(function(r){ if(!V||V.id!==id) return; if(r.ok) return show(r); if(r.stale) open1(id); say(r.error,'bad'); }); }); return CHAIN; }
 function put(){ var d=JSON.parse(JSON.stringify(V.data)); d.parts.forEach(function(p){ delete p.geo; }); return save({data:JSON.stringify(d)}); }
-function dset(k,v){ V.data[k]=v; put(); }
-function pset(i,k,v){ var p=V.data.parts[i], t=k==='name'||k==='mat'||k==='kind'; p[k]=t?v:num(v); if(k==='mat'&&p.kind==='sheet'){ var m=/(\d+(?:[.,]\d+)?)\s*мм/.exec(v); if(m) p.T=num(m[1]); } put(); }
+function coat1(p,v){ p.coat=v; if(isPaint(v)&&!(p.colours||[]).length) p.colours=[{name:'',qty:p.qty}]; }
+function coat(i,v){ coat1(V.data.parts[i],v); put(); } function coatAll(v){ if(!v) return; V.data.parts.forEach(function(p){ if(p.kind!=='buy') coat1(p,v); }); put(); }
+function left(p){ return Math.max(0,p.qty-p.colours.reduce(function(a,c){ return a+c.qty; },0)); }
+function cset(i,j,k,v){ V.data.parts[i].colours[j][k]=k==='qty'?Math.round(num(v)):v; put(); } function cdel(i,j){ V.data.parts[i].colours.splice(j,1); put(); }
+// новый цвет забирает нерасписанные штуки; расписаны все — одну штуку у самого большого цвета
+function cadd(i){ var p=V.data.parts[i], q=left(p); if(!q){ p.colours.slice().sort(function(a,b){ return b.qty-a.qty; })[0].qty--; q=1; } p.colours.push({name:'',qty:q}); put(); }
+function pset(i,k,v){ var p=V.data.parts[i], t=k==='name'||k==='mat'||k==='kind'; p[k]=t?v:num(v); if(k==='mat'&&p.kind==='sheet'){ var m=/(\d+(?:[.,]\d+)?)\s*мм/.exec(v); if(m) p.T=num(m[1]); } if(k==='qty'&&(p.colours||[]).length===1) p.colours[0].qty=p.qty; put(); }
 function pdel(i){ V.data.parts.splice(i,1); put(); }
 function nid(){ return 'h'+Math.random().toString(36).slice(2,9); }
-function addPart(){ V.data=V.data||{parts:[],hw:[],questions:[],checks:[],alts:{},coat:'none'}; V.data.parts.push({id:nid(),name:'Деталь '+(V.data.parts.length+1),qty:1,kind:'sheet',mat:'',T:0,D:0,L:100,B:100,src:'hand'}); put(); }
+function addPart(){ V.data=V.data||{parts:[],hw:[],questions:[],checks:[],alts:{}}; V.data.parts.push({id:nid(),name:'Деталь '+(V.data.parts.length+1),qty:1,kind:'sheet',mat:'',T:0,D:0,L:100,B:100,src:'hand'}); put(); }
 function hset(i,k,v){ var h=V.data.hw[i]; h[k]=k==='qty'?num(v):v; if(k==='mat') h.name=v||h.name; put(); }
 function hdel(i){ V.data.hw.splice(i,1); put(); } function hadd(){ V.data.hw.push({name:'крепёж',mat:'',qty:1}); put(); }
 function batch(v){ V.data.batch=Math.round(num(v))===V.cost.best?0:Math.round(num(v)); put(); }
