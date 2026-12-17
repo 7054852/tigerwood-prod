@@ -57,9 +57,12 @@ function show(r){ var T=THREE, rn=new T.WebGLRenderer({antialias:true,alpha:true
     if(play){ play.textContent=names[fold>0.5?1:0]; } dirty=1; }
   function size(list){ var b=new T.Box3(), v=new T.Vector3(); (list||grp).forEach(function(g){ g.updateMatrixWorld(true); g.children.forEach(function(k){ var P=k.geometry.attributes.position, i; for(i=0;i<P.count;i++) b.expandByPoint(v.fromBufferAttribute(P,i).applyMatrix4(k.matrixWorld)); }); }); return b; }
   function dims(b){ var s=b.getSize(new T.Vector3()); return Math.round(s.x)+' × '+Math.round(s.z)+' × '+Math.round(s.y)+' мм'; }
+  // разборка не задана (у всех деталей ex нулевой) — разводим детали от центра изделия; деталь в самом центре уходит вверх
+  if(!asm.inst.some(function(x){ return x.ex&&(x.ex[0]||x.ex[1]||x.ex[2]); })){ pose(); var bA=size(), cA=bA.getCenter(new T.Vector3()), rA=bA.getSize(new T.Vector3()).length()/2||500;
+    grp.forEach(function(g){ var d=size([g]).getCenter(new T.Vector3()).sub(cA); g.userData.ex=d.length()<rA*0.15?[0,rA*0.5,0]:[d.x*0.9,d.y*0.9,d.z*0.9]; }); }
   var last='', b1=null; if(N>1){ fold=1; pose(); b1=size(); last=dims(b1); } fold=0; pose(); var bb=size(), all=b1?b1.union(bb):bb, c0=bb.getCenter(new T.Vector3()), R=bb.getSize(new T.Vector3()).length()/2||500, floor=bb.min.y;
   grp.forEach(function(g){ if(!g.userData.ex||!(g.userData.ex[0]||g.userData.ex[1]||g.userData.ex[2])){ var d=size([g]).getCenter(new T.Vector3()).sub(c0).multiplyScalar(0.5); g.userData.ex=[d.x,d.y,d.z]; } });
-  var base=r.asm?(r.stale?'Детали меняли после сборки — модель может отставать. ':'')+'Длина × ширина × высота: '+dims(bb)+(last&&last!==dims(bb)?'; сложено '+last:''):'Сборка ещё не расставлена — детали лежат рядом. Нажмите на деталь, покажу размер.';
+  var base=r.asm?(r.stale?'Детали меняли после сборки — модель может отставать. ':'')+'Длина × ширина × высота: '+dims(bb)+(last&&last!==dims(bb)&&(!asm.move||asm.move[0]==='Сложить')?'; сложено '+last:''):'Сборка ещё не расставлена — детали лежат рядом. Нажмите на деталь, покажу размер.';
   var fl=new T.Mesh(new T.PlaneGeometry(R*14,R*14),new T.ShadowMaterial({opacity:0.2})); fl.rotation.x=-Math.PI/2; fl.position.y=floor-0.5; fl.receiveShadow=true; sc.add(fl);
   sun.position.set(c0.x+R*1.3,c0.y+R*2.4,c0.z-R*1.6); sun.target.position.copy(c0); var sh=sun.shadow.camera; sh.left=sh.bottom=-R*2; sh.right=sh.top=R*2; sh.near=R*0.2; sh.far=R*7;
   oc.minDistance=R*0.6; oc.maxDistance=R*12;
