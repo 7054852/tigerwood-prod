@@ -46,6 +46,7 @@
   .ch .b{ fill:var(--bar); } .ch .b.on{ fill:var(--barhi); } .ch .hit{ fill:transparent; cursor:pointer; } .ch .hit:hover{ fill:var(--accent-bg); fill-opacity:.5; }
   .ch text{ font:var(--t-tiny); fill:var(--muted); } .ch line{ stroke:var(--line); }
   .tip{ position:absolute; top:var(--s-2); pointer-events:none; background:var(--card); border:1px solid var(--line2); border-radius:var(--r-xs); box-shadow:var(--shadow-pop); padding:var(--s-1) var(--s-2); font:var(--t-small); white-space:nowrap; }
+  .lr{ display:flex; gap:var(--s-2); align-items:center; margin:var(--s-1) 0 2px; } .lr input{ flex:1 1 auto; min-width:0; margin:0; } .lr .sub2{ flex:none; }
   .cols{ display:grid; grid-template-columns:minmax(0,1fr) minmax(0,1fr); gap:var(--s-4); } .cols>div{ min-width:0; }
   #bd .tbl-wrap{ max-height:none; } td.num{ white-space:nowrap; }
   .nm{ flex:1 1 220px; min-width:0; max-width:420px; font:var(--t-heading); }
@@ -58,7 +59,7 @@
 <div class="toolbar" id="bar"></div>
 <div id="msg" role="status"></div>
 <div id="bd"><div class="empty">Загрузка…</div></div>
-<datalist id="dlmat"></datalist><datalist id="dlsheet"></datalist>
+<datalist id="dlmat"></datalist><datalist id="dlsheet"></datalist><datalist id="dlref"></datalist><datalist id="dleq"></datalist>
 <input type="file" id="fp" accept="image/*" multiple style="display:none" onchange="addPhotos(this)">
 <input type="file" id="fc" accept=".tap,.dxf,.nc,.txt" style="display:none" onchange="addFile(this)">
 <div class="scrim" id="zm" style="display:none" onclick="this.style.display='none'"><div class="zoom" id="zmB"></div></div>
@@ -97,6 +98,8 @@ function url(p){ return 'data:'+p.mime+';base64,'+p.b64; }
 function show(r){ var y=window.pageYOffset, same=V&&V.id===r.id; if(r.images) IMGS=r.images.map(url); V=r;
   el('dlmat').innerHTML=r.mats.map(function(m){ return '<option value="'+esc(m.name)+'">'; }).join('');
   el('dlsheet').innerHTML=r.mats.filter(function(m){ return m.W>0&&m.L>0; }).map(function(m){ return '<option value="'+esc(m.name)+'">'; }).join('');
+  if(r.refDets) el('dlref').innerHTML=r.refDets.map(function(n){ return '<option value="'+esc(n)+'">'; }).join('');
+  if(r.refEqs) el('dleq').innerHTML=r.refEqs.map(function(n){ return '<option value="'+esc(n)+'">'; }).join('');
   bar(); body(); if(same) window.scrollTo(0,y);
   if(r.status==='error') say(r.error,'bad'); else say('');
   clearTimeout(T); if(r.status==='running') T=setTimeout(poll,3000); }
@@ -120,7 +123,7 @@ function body(){ var d=V.data||{parts:[],hw:[],questions:[],checks:[],alts:{}}, 
   if(d.parts.length) h+='<div class="sec"><div class="sh"><h2>Проверка</h2>'+(ck.length?'':'<span class="pill ok">замечаний нет</span>')+'</div>'+ck.map(function(c){ return '<div class="chk"><span class="pill '+(c.level==='bad'?'bad':'warn')+'">'+(c.level==='bad'?'ошибка':'проверить')+'</span><span>'+(c.part?'<b>'+esc(c.part)+'</b>: ':'')+esc(c.text)+'</span></div>'; }).join('')+'</div>';
   h+='<div class="sec"><div class="sh"><h2>Детали</h2>'+(d.parts.length?'<span class="sub2">на одно изделие: '+d.parts.reduce(function(a,p){ return a+p.qty; },0)+' шт</span>':'')+(b?'':'<div class="end">'+(d.parts.length>1?'<select aria-label="Покрытие всем деталям" onchange="coatAll(this.value)"><option value="">покрытие всем…</option>'+coatOpts('',1)+'</select>':'')+'<button class="sec sm" onclick="el(\'fc\').click()" title="Файл станка или чертёж: детали возьмутся из него точно">Из файла .tap / .dxf</button><button class="sec sm" onclick="addPart()">＋ Деталь</button></div>')+'</div>'
     +(d.parts.length?'<div class="parts">'+d.parts.map(partCard).join('')+'</div>':'<div class="empty">Деталей пока нет</div>')+'</div>';
-  if(d.parts.length) h+=sheetsHtml(d)+'<div class="sec cols"><div>'+hwHtml(d)+'</div><div>'+costHtml(d)+'</div></div>';
+  if(d.parts.length) h+=sheetsHtml(d)+'<div class="sec cols"><div>'+hwHtml(d)+'</div><div>'+costHtml(d)+'</div></div>'+'<div class="sec cols"><div>'+labHtml()+'</div><div>'+fullHtml()+'</div></div>';
   el('bd').innerHTML=h; if(b){ var f=el('bd').querySelectorAll('input,select,textarea,.ask button'), i; for(i=0;i<f.length;i++) f[i].disabled=true; } }
 function pic(p,cls){ var g=p.geo; if(p.kind==='stick') return p.L>0&&p.D>0?'<svg viewBox="-4 -4 '+(p.L+8)+' '+(p.D+8)+'"><rect class="wood" vector-effect="non-scaling-stroke" width="'+p.L+'" height="'+p.D+'" rx="2"/></svg>':'<span class="sub2">нет размеров</span>';
   if(p.kind==='buy') return '<span class="sub2">покупное</span>'; if(!g||!g.ok) return '<span class="sub2">'+esc(g&&g.err||'нет контура')+'</span>';
@@ -171,6 +174,23 @@ function hwHtml(d){ return '<div class="sh"><h2>Крепёж и упаковка
 function costHtml(){ var c=V.cost; if(!c||!V.nest&&c.groups.length||V.nest&&V.nest.stale&&c.groups.length) return '<div class="sh"><h2>Материалы на одно изделие</h2></div><div class="empty">Появятся после раскладки</div>';
   return '<div class="sh"><h2>Материалы на одно изделие</h2></div><div class="tbl-wrap"><table class="tbl sm"><tbody>'+c.lines.map(function(l){ return '<tr><td>'+esc(l.what)+'<span class="sub2">'+(l.qty?'<b>'+esc(l.qty)+'</b>'+(l.from?' · ':''):'')+esc(l.from)+'</span></td><td class="num">'+(l.sum==null?'<span class="pill warn" style="white-space:normal;height:auto">'+esc(l.gap)+'</span>':m2(l.sum))+'</td></tr>'; }).join('')
     +'<tr><td><b>Итого'+(c.gaps?', без '+c.gaps+' поз. выше':'')+(c.curve.length?', партия '+c.n+' шт':'')+'</b></td><td class="num"><b>'+m2(c.total)+' руб.</b></td></tr></tbody></table></div><div class="sub2" style="margin-top:var(--s-2)">Не входит: работа, обрезки черенков, упаковка — если её нет в списке крепежа. Цены — средние закупок за полгода + 10 %.</div>'; }
+
+// работа: расценки деталей-ориентиров (сервер, labour.ts); ориентир можно поменять — имя детали из реестра
+function labHtml(){ var L=V.labour; if(!L) return ''; var b=busy(), o=function(l){ return l.ops.map(function(x){ return esc(x.op)+' '+m2(x.rate); }).join(' · '); };
+  return '<div class="sh"><h2>Работа на одно изделие</h2><span class="sub2">расценки похожих деталей; где размер другой — с поправкой на площадь</span></div><div class="tbl-wrap"><table class="tbl sm"><tbody>'
+    +L.lines.map(function(l){ return '<tr><td><b>'+esc(l.part)+'</b> × '+l.qty+'<div class="r lr"><span class="sub2">как</span><input list="dlref" value="'+esc(l.auto?'':l.ref)+'" placeholder="'+esc(l.auto&&l.ref?l.ref+' — ближе всех по размеру':'деталь из реестра')+'" onchange="rset('+l.idx+',this.value)" aria-label="Деталь-ориентир"'+(b?' disabled':'')+'>'+(l.k!==1?'<span class="sub2" title="во сколько раз деталь больше ориентира">×'+String(l.k).replace('.',',')+'</span>':'')+'</div>'
+      +(l.gap?'':'<span class="sub2">'+o(l)+'</span>')+'</td><td class="num">'+(l.gap?'<span class="pill warn" style="white-space:normal;height:auto">'+esc(l.gap)+'</span>':m2(l.sum))+'</td></tr>'; }).join('')
+    +'<tr><td><b>Упаковка, фурнитура, коробка</b><div class="r lr"><span class="sub2">как у</span><input list="dleq" value="'+esc(L.pack.eq)+'" placeholder="похожий товар" onchange="eqset(this.value)" aria-label="Похожий товар"'+(b?' disabled':'')+'></div>'
+      +(L.pack.rows.length?'<span class="sub2">'+L.pack.rows.map(function(x){ return esc(x.op)+(x.what&&x.what!==L.pack.eq?' ('+esc(x.what.replace(L.pack.eq,'').trim())+')':'')+' '+m2(x.sum); }).join(' · ')+'</span>':'')+'</td><td class="num">'+(L.pack.gap?'<span class="pill warn" style="white-space:normal;height:auto">'+esc(L.pack.gap)+'</span>':m2(L.pack.sum))+'</td></tr>'
+    +'<tr><td><b>Итого работа'+(L.gaps?', без '+L.gaps+' поз. выше':'')+'</b></td><td class="num"><b>'+m2(L.labor)+' руб.</b></td></tr></tbody></table></div>'
+    +'<div class="sub2" style="margin-top:var(--s-2)">Оценка до образца: работа на серию, не время одного образца.</div>'; }
+function fullHtml(){ var F=V.full; if(!F) return ''; var low=F.gaps?'не меньше ':'', row=function(t,v,b){ return '<tr><td>'+(b?'<b>'+t+'</b>':t)+'</td><td class="num">'+(b?'<b>'+m2(v)+' руб.</b>':m2(v))+'</td></tr>'; };
+  return '<div class="sh"><h2>Себестоимость</h2><span class="sub2">ручки — в разделе «Себестоимость»</span></div><div class="tbl-wrap"><table class="tbl sm"><tbody>'
+    +row('Материалы',F.mat)+row('Работа по расценкам',F.labor)+row('Передачи между операциями и сушка',F.complexity)+row('Снабжение, мастера, начальство, премии — '+n1(F.peoplePct)+' %',F.people)+row('Налоги с зарплаты — '+n1(F.taxPct)+' %',F.tax)
+    +F.other.map(function(x){ return row(esc(x.name),x.rub); }).join('')+row('Себестоимость'+(low?', '+low.trim():''),F.cost,1)+'</tbody></table></div>'
+    +'<div class="note info" style="margin-top:var(--s-2)"><span>Цена при прибыли '+n1(F.profitPct)+' %: <b>'+low+m2(F.target)+' руб.</b> без НДС'+(F.targetEur?' · '+n1(F.targetEur)+' €':'')+' · '+m2(F.targetGross)+' руб. с НДС</span></div>'; }
+function rset(i,v){ V.data.parts[i].ref=String(v||'').trim(); put(); }
+function eqset(v){ V.data.refEq=String(v||'').trim(); put(); }
 
 // ═══ правки ═══
 // правки идут по одной: следующая уходит с номером версии, который вернула предыдущая
