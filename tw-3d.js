@@ -13,20 +13,26 @@ window.tw3d=function(r){ var wait=mk('div','position:fixed;inset:0;z-index:60;ba
   function shut(){ if(wait.parentNode) wait.parentNode.removeChild(wait); }
   libs(function(){ shut(); try{ show(r); }catch(e){ if(window.console) console.error(e); say('3D не открылось: этот браузер не умеет показывать объёмные модели','bad'); } },function(){ shut(); say('3D не открылось: не загрузилась библиотека. Проверьте интернет и нажмите ещё раз','bad'); }); };
 
-function show(r){ var T=THREE, rn=new T.WebGLRenderer({antialias:true,alpha:true,preserveDrawingBuffer:true}), by={}, i; r.parts.forEach(function(p){ by[p.id]=p; });
+/** Укладка в коробку (data.pack) → тот же вид, что у сборки: вкладыши и пакет становятся обычными плоскими деталями. */
+function packed(r){ var ps=r.parts.slice(), inst=r.pack.inst.slice(); r.pack.fill.forEach(function(x,i){ var a=[1e9,1e9,-1e9,-1e9]; x.r[0].forEach(function(q){ a=[Math.min(a[0],q[0]),Math.min(a[1],q[1]),Math.max(a[2],q[0]),Math.max(a[3],q[1])]; });
+    ps.push({id:'fill'+i,name:x.name,qty:1,kind:x.kind,T:x.h,L:a[2]-a[0],B:a[3]-a[1],lay:[{a:0,b:x.h,g:[x.r]}]}); inst.push({id:'fill'+i,f:x.f,ex:x.ex}); });
+  return {name:r.name,parts:ps,asm:{inst:inst},stale:r.packStale,box:r.pack.box}; }
+function show(src,pk){ var r=pk?packed(src):src, T=THREE, rn=new T.WebGLRenderer({antialias:true,alpha:true,preserveDrawingBuffer:true}), by={}, i; r.parts.forEach(function(p){ by[p.id]=p; });
   var asm=r.asm||flat(r.parts), N=1; asm.inst.forEach(function(x){ N=Math.max(N,x.f.length); });
   // ─── окно ───
   var box=mk('div','position:fixed;inset:0;z-index:60;background:var(--bg);overflow:hidden'), was=document.body.style.overflow; box.setAttribute('role','dialog'); box.setAttribute('aria-label','3D: '+r.name); document.body.style.overflow='hidden'; document.body.appendChild(box);
   rn.domElement.style.cssText='display:block;touch-action:none;outline:none'; box.appendChild(rn.domElement);
-  var card='background:var(--card);border:1px solid var(--line);border-radius:var(--r-card);', head=mk('div',card+'position:absolute;left:12px;top:12px;max-width:min(420px,calc(100% - 92px));padding:var(--s-2) var(--s-3)'), ttl=mk('div','font:var(--t-strong);overflow-wrap:anywhere',r.name), inf=mk('div','font:var(--t-small);color:var(--muted);min-height:36px'); head.appendChild(ttl); head.appendChild(inf); box.appendChild(head);
+  var card='background:var(--card);border:1px solid var(--line);border-radius:var(--r-card);', head=mk('div',card+'position:absolute;left:12px;top:12px;max-width:min(420px,calc(100% - 92px));padding:var(--s-2) var(--s-3)'), ttl=mk('div','font:var(--t-strong);overflow-wrap:anywhere',r.name), inf=mk('div','font:var(--t-small);color:var(--muted);min-height:36px'); head.appendChild(ttl);
+  if(src.pack){ var sw=mk('div','display:flex;gap:var(--s-2);margin:var(--s-2) 0'); head.appendChild(sw); [['Изделие',false],['В коробке',true]].forEach(function(v){ var b=mk('button','margin:0',v[0]); b.className=v[1]===!!pk?'sm':'sec sm'; b.setAttribute('aria-pressed',String(v[1]===!!pk)); b.onclick=function(){ if(v[1]!==!!pk){ close(); show(src,v[1]); } }; sw.appendChild(b); }); }
+  head.appendChild(inf); box.appendChild(head);
   var x=mk('button','position:absolute;right:12px;top:12px;margin:0;width:44px;min-height:44px;padding:0','×'); x.className='sec'; x.title='Закрыть'; x.setAttribute('aria-label','Закрыть 3D'); x.onclick=close; box.appendChild(x);
   var dock=mk('div',card+'position:absolute;left:50%;bottom:12px;transform:translateX(-50%);width:min(640px,calc(100% - 24px));box-sizing:border-box;padding:var(--s-3);display:flex;flex-wrap:wrap;gap:var(--s-2) var(--s-3);align-items:center'); box.appendChild(dock);
   function slider(t,fn){ var l=mk('label','flex:1 1 210px;display:flex;align-items:center;gap:var(--s-2);font:var(--t-small);color:var(--muted);margin:0',t), s=mk('input','flex:1;min-width:0;margin:0;padding:0;border:0;background:none;min-height:32px;accent-color:var(--accent)'); s.type='range'; s.min=0; s.max=1000; s.value=0; s.oninput=function(){ fn(s.value/1000); }; l.appendChild(s); dock.appendChild(l); return s; }
   function btn(t,fn,to){ var b=mk('button','margin:0',t); b.className='sec sm'; b.onclick=fn; (to||dock).appendChild(b); return b; }
   var play=null, mv=null, names=asm.move||['Сложить','Разложить']; if(N>1){ play=btn(names[0],function(){ run={to:fold>0.5?0:1}; }); mv=slider('Движение',function(v){ run=null; fold=v; pose(); }); }
-  if(r.asm) slider('Разобрать',function(v){ exp=v; pose(); });
+  if(r.asm) slider(pk?'Растянуть':'Разобрать',function(v){ exp=v; pose(); });
   var vs=mk('div','display:flex;gap:var(--s-2)'); dock.appendChild(vs);
-  [['Объём',[0.74,0.42,-0.66]],['Сбоку',[0,0.04,-1]],['Спереди',[1,0.06,0]]].forEach(function(v){ btn(v[0],function(){ look(v[1]); },vs); });
+  (pk?[['Объём',[-0.3,0.8,0.62]],['Сверху',[0,1,0.01]],['Сбоку',[0,0.04,1]]]:[['Объём',[0.74,0.42,-0.66]],['Сбоку',[0,0.04,-1]],['Спереди',[1,0.06,0]]]).forEach(function(v){ btn(v[0],function(){ look(v[1]); },vs); });
 
   // ─── сцена ───
   rn.setPixelRatio(Math.min(2,window.devicePixelRatio||1)); rn.outputEncoding=T.sRGBEncoding; rn.shadowMap.enabled=true; rn.shadowMap.type=T.PCFSoftShadowMap;
@@ -48,7 +54,11 @@ function show(r){ var T=THREE, rn=new T.WebGLRenderer({antialias:true,alpha:true
     return cache[p.id]=out; }
   // краска по цветам: штуки идут в том порядке, в каком цвета записаны в детали
   var used={}; function paint(p){ var k=used[p.id]=(used[p.id]||0)+1, j, c=p.colours||[]; if(p.coat!=='paint'&&p.coat!=='paint1') return ''; for(j=0;j<c.length;j++){ k-=c[j].qty; if(k<=0) return hex(c[j].name); } return c.length?'#d8d8d4':''; }
-  var grp=[]; asm.inst.forEach(function(s){ var p=by[s.id]; if(!p) return; var g=new T.Group(), c=paint(p), m=p.kind==='stick'?mat(rod,c):[mat(p.B>p.L?faceY:face,c),mat(ply,c)]; geos(p).forEach(function(q){ var k=new T.Mesh(q,m); k.castShadow=k.receiveShadow=true; g.add(k); }); g.userData={p:p,f:s.f,ex:s.ex}; sc.add(g); grp.push(g); });
+  var grp=[]; asm.inst.forEach(function(s){ var p=by[s.id]; if(!p) return; var g=new T.Group(), c=paint(p), m=p.kind==='card'||p.kind==='bag'?mat(null,p.kind==='bag'?'#e59a4c':'#8fa9d6'):p.kind==='stick'?mat(rod,c):[mat(p.B>p.L?faceY:face,c),mat(ply,c)]; geos(p).forEach(function(q){ var k=new T.Mesh(q,m); k.castShadow=k.receiveShadow=!pk; g.add(k); }); g.userData={p:p,f:s.f,ex:s.ex}; sc.add(g); grp.push(g); });
+
+  // стенки коробки полупрозрачные: видно, что лежит внутри
+  if(pk) (function(){ var b=r.box, t=4, m=new T.MeshStandardMaterial({color:new T.Color('#b98a52').convertSRGBToLinear(),roughness:0.9,transparent:true,opacity:0.32,depthWrite:false}), dno=m.clone(); dno.opacity=0.9;
+    [[b.L+2*t,t,b.W+2*t,b.L/2,-t/2,-b.W/2],[b.L+2*t,b.H,t,b.L/2,b.H/2,t/2],[b.L+2*t,b.H,t,b.L/2,b.H/2,-b.W-t/2],[t,b.H,b.W,-t/2,b.H/2,-b.W/2],[t,b.H,b.W,b.L+t/2,b.H/2,-b.W/2]].forEach(function(q,i){ var k=new T.Mesh(new T.BoxGeometry(q[0],q[1],q[2]),i?m:dno); k.position.set(q[3],q[4],q[5]); k.receiveShadow=!i; sc.add(k); }); })();
 
   // ─── положение ───
   var fold=0, exp=0, run=null, dirty=1, A=new T.Quaternion(), B=new T.Quaternion();
@@ -60,15 +70,15 @@ function show(r){ var T=THREE, rn=new T.WebGLRenderer({antialias:true,alpha:true
   // разборка не задана (у всех деталей ex нулевой) — разводим детали от центра изделия; деталь в самом центре уходит вверх
   if(!asm.inst.some(function(x){ return x.ex&&(x.ex[0]||x.ex[1]||x.ex[2]); })){ pose(); var bA=size(), cA=bA.getCenter(new T.Vector3()), rA=bA.getSize(new T.Vector3()).length()/2||500;
     grp.forEach(function(g){ var d=size([g]).getCenter(new T.Vector3()).sub(cA); g.userData.ex=d.length()<rA*0.15?[0,rA*0.5,0]:[d.x*0.9,d.y*0.9,d.z*0.9]; }); }
-  var last='', b1=null; if(N>1){ fold=1; pose(); b1=size(); last=dims(b1); } fold=0; pose(); var bb=size(), all=b1?b1.union(bb):bb, c0=bb.getCenter(new T.Vector3()), R=bb.getSize(new T.Vector3()).length()/2||500, floor=bb.min.y;
+  var last='', b1=null; if(N>1){ fold=1; pose(); b1=size(); last=dims(b1); } fold=0; if(pk){ exp=1; pose(); b1=size(); exp=0; } pose(); var bb=size(); if(pk) bb.expandByPoint(new T.Vector3(-4,-4,4)).expandByPoint(new T.Vector3(r.box.L+4,r.box.H,-r.box.W-4)); var all=b1?b1.union(bb):bb, c0=(pk?all:bb).getCenter(new T.Vector3()), R=bb.getSize(new T.Vector3()).length()/2||500, floor=bb.min.y;
   grp.forEach(function(g){ if(!g.userData.ex||!(g.userData.ex[0]||g.userData.ex[1]||g.userData.ex[2])){ var d=size([g]).getCenter(new T.Vector3()).sub(c0).multiplyScalar(0.5); g.userData.ex=[d.x,d.y,d.z]; } });
-  var base=r.asm?(r.stale?'Детали меняли после сборки — модель может отставать. ':'')+'Длина × ширина × высота: '+dims(bb)+(last&&last!==dims(bb)&&(!asm.move||asm.move[0]==='Сложить')?'; сложено '+last:''):'Сборка ещё не расставлена — детали лежат рядом. Нажмите на деталь, покажу размер.';
+  var base=pk?(r.stale?'Детали меняли после укладки — схема может отставать. ':'')+'Коробка внутри '+r.box.L+' × '+r.box.W+' × '+r.box.H+' мм. Нажмите на деталь — покажу, что это.':r.asm?(r.stale?'Детали меняли после сборки — модель может отставать. ':'')+'Длина × ширина × высота: '+dims(bb)+(last&&last!==dims(bb)&&(!asm.move||asm.move[0]==='Сложить')?'; сложено '+last:''):'Сборка ещё не расставлена — детали лежат рядом. Нажмите на деталь, покажу размер.';
   var fl=new T.Mesh(new T.PlaneGeometry(R*14,R*14),new T.ShadowMaterial({opacity:0.2})); fl.rotation.x=-Math.PI/2; fl.position.y=floor-0.5; fl.receiveShadow=true; sc.add(fl);
   sun.position.set(c0.x+R*1.3,c0.y+R*2.4,c0.z-R*1.6); sun.target.position.copy(c0); var sh=sun.shadow.camera; sh.left=sh.bottom=-R*2; sh.right=sh.top=R*2; sh.near=R*0.2; sh.far=R*7;
   oc.minDistance=R*0.6; oc.maxDistance=R*12;
 
   // ─── камера ───
-  var W=1, H=1, fly=null, dir=r.asm?[0.74,0.42,-0.66]:[0.1,0.95,-0.3];
+  var W=1, H=1, fly=null, dir=pk?[-0.3,0.8,0.62]:r.asm?[0.74,0.42,-0.66]:[0.1,0.95,-0.3];
   // отъезжаем ровно настолько, чтобы изделие (и сложенное тоже) встало между шапкой и полосой управления
   function far(v){ var d=R*4, t=new T.PerspectiveCamera(32,W/H,10,90000), free=1-(dock.offsetHeight+24+(W<700?head.offsetHeight+12:0))/H, i, k, m, p=new T.Vector3(); for(i=0;i<6;i++){ t.position.copy(v).multiplyScalar(d).add(c0); t.lookAt(c0); t.updateMatrixWorld(true); t.updateProjectionMatrix(); for(k=0,m=0;k<8;k++){ p.set(k&1?all.max.x:all.min.x,k&2?all.max.y:all.min.y,k&4?all.max.z:all.min.z).project(t); m=Math.max(m,Math.abs(p.x)/0.86,Math.abs(p.y)/(free*0.9)); } d*=m; } return Math.max(d,R*1.5); }
   function look(v,now){ dir=v; var n=new T.Vector3(v[0],v[1],v[2]).normalize(), q=n.clone().multiplyScalar(far(n)).add(c0); if(now){ cam.position.copy(q); oc.target.copy(c0); fly=null; } else fly={a:cam.position.clone(),b:q,c:oc.target.clone(),t:0}; dirty=1; }
