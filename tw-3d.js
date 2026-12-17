@@ -56,9 +56,27 @@ function show(src,pk){ var r=pk?packed(src):src, T=THREE, rn=new T.WebGLRenderer
     // крышки слоя: у наружных пластей материал 0, у дна паза свой — 2 (первая половина крышек нижняя, вторая верхняя)
     if(p.kind==='sheet') (p.lay||[]).reduce(function(i,l){ l.g.forEach(function(){ var e=out[i++], n=e.groups[0].count, all=e.attributes.position.count; e.clearGroups(); e.addGroup(0,n/2,l.a<0.01?0:2); e.addGroup(n/2,n/2,l.b>p.T-0.01?0:2); e.addGroup(n,all-n,1); }); return i; },0);
     return cache[p.id]=out; }
+  // ─── крепёж: форма и размер из названия («Конфирмат 7x50», «Шкант 8x30»). Ось — z: наружный торец в нуле, вкручен в сторону +z ───
+  var steel=mat(null,'#c3c8cd'), hole=mat(null,'#33373c'), thr=tex(8,64,function(g){ g.fillStyle='#b4babf'; g.fillRect(0,0,8,64); g.fillStyle='#6f767d'; g.fillRect(0,36,8,28); }); steel.metalness=0.45; steel.roughness=0.35;
+  function hwParts(name){ var m=/(\d+(?:[.,]\d+)?)\s*[xх×*]\s*(\d+)(?:\s*[xх×*]\s*(\d+))?/i.exec(name), a=m?parseFloat(m[1].replace(',','.')):6, L=m?+(m[3]||m[2]):12, out=[];
+    function cyl(r1,r2,z0,z1,w,seg){ var g=new T.CylinderGeometry(r2,r1,z1-z0,seg||28); g.rotateX(Math.PI/2); g.translate(0,0,(z0+z1)/2); out.push([g,w||'s']); }
+    function screw(r,z0,z1){ var g=new T.CylinderGeometry(r,r,z1-z0,28), u=g.attributes.uv, i; for(i=0;i<u.count;i++) u.setY(i,u.getY(i)*(z1-z0)/1.6); g.rotateX(Math.PI/2); g.translate(0,0,(z0+z1)/2); out.push([g,'t']); }
+    function hex(z,r){ cyl(r,r,z-0.15,z+0.3,'h',6); }
+    if(/шкант/i.test(name)){ cyl(a/2-1,a/2,0,1.5,'w'); cyl(a/2,a/2,1.5,L-1.5,'w'); cyl(a/2,a/2-1,L-1.5,L,'w'); }
+    else if(/конфирмат/i.test(name)){ cyl(5,5,-0.6,0.8); cyl(5,3.4,0.8,4); cyl(3.1,3.1,4,12); screw(a/2-0.4,12,L-5); cyl(a/2-0.4,1.2,L-5,L); hex(-0.6,2.3); }
+    else if(/rampa|рампа/i.test(name)){ var R=m?+m[2]/2:5, s=new T.Shape(), p=new T.Path(); s.absarc(0,0,R,0,Math.PI*2); p.absarc(0,0,a/2-0.4,0,Math.PI*2); s.holes.push(p); var e=new T.ExtrudeGeometry(s,{depth:L,bevelEnabled:false,curveSegments:24}), u=e.attributes.uv, P=e.attributes.position, i; e.translate(0,0,-0.3); for(i=0;i<P.count;i++) u.setXY(i,0,P.getZ(i)/1.8); out.push([e,'s','t']); }
+    else if(/ericson|эриксон/i.test(name)){ cyl(7,8,-1.4,0); cyl(3.9,3.9,0,12); hex(-1.4,2.3); }
+    else if(/установочн/i.test(name)){ screw(a/2,0,L); hex(0,1.7); }
+    else if(/гайк/i.test(name)) cyl(a*0.9,a*0.9,0,a*0.8,'s',6);
+    else { cyl(a*0.8,a*0.88,-a*0.55,0); screw(a/2,0,L); hex(-a*0.55,a*0.38); }
+    return out; }
   // краска по цветам: штуки идут в том порядке, в каком цвета записаны в детали
   var used={}; function paint(p){ var k=used[p.id]=(used[p.id]||0)+1, j, c=p.colours||[]; if(p.coat!=='paint'&&p.coat!=='paint1') return ''; for(j=0;j<c.length;j++){ k-=c[j].qty; if(k<=0) return hex(c[j].name); } return c.length?'#d8d8d4':''; }
-  var grp=[]; asm.inst.forEach(function(s){ var p=by[s.id]; if(!p) return; var g=new T.Group(), c=paint(p), w=c?null:mdf(p.mat), pl=p.B>p.L?faceY:face, m=p.kind==='card'||p.kind==='bag'?mat(null,p.kind==='bag'?'#e59a4c':'#8fa9d6'):p.kind==='stick'?mat(rod,c):w?[mat(null,w.face),mat(null,w.raw),mat(null,w.raw)]:[mat(pl,c),mat(ply,c),mat(pl,c)]; geos(p).forEach(function(q){ var k=new T.Mesh(q,m); k.castShadow=k.receiveShadow=!pk; g.add(k); }); g.userData={p:p,f:s.f,ex:s.ex}; sc.add(g); grp.push(g); });
+  var grp=[]; asm.inst.forEach(function(s){ var p=by[s.id]; if(!p) return; var g=new T.Group(), c=paint(p), w=c?null:mdf(p.mat), pl=p.B>p.L?faceY:face, m=p.kind==='card'||p.kind==='bag'?mat(null,p.kind==='bag'?'#e59a4c':'#8fa9d6'):p.kind==='stick'?mat(rod,c):w?[mat(null,w.face),mat(null,w.raw),mat(null,w.raw)]:[mat(pl,c),mat(ply,c),mat(pl,c)]; geos(p).forEach(function(q){ var k=new T.Mesh(q,m); k.castShadow=k.receiveShadow=!pk; g.add(k); }); g.userData={p:p,f:s.f,ex:s.ex}; sc.add(g); grp.push(g); s.g=g; });
+  var hws=[], hn={}, hp={}; (asm.hw||[]).forEach(function(h){ hn[h.name]=(hn[h.name]||0)+1; });
+  (asm.hw||[]).forEach(function(h){ var o=asm.inst[h.of], g=new T.Group(); if(!o||!o.g) return; var d=new T.Vector3(h.d[0],h.d[1],h.d[2]).normalize(), m={s:steel.clone(),t:new T.MeshStandardMaterial({map:thr,metalness:0.45,roughness:0.4}),h:hole.clone(),w:mat(rod)};
+    (hp[h.name]=hp[h.name]||hwParts(h.name)).forEach(function(q){ var k=new T.Mesh(q[0],q[2]?[m[q[1]],m[q[2]]]:m[q[1]]); k.castShadow=k.receiveShadow=true; g.add(k); });
+    g.userData={p:{name:h.name,kind:'hw',qty:hn[h.name]},of:o.g,at:new T.Vector3(h.p[0],h.p[1],h.p[2]),out:d.clone().multiplyScalar(-(h.ex==null?60:h.ex)),q:new T.Quaternion().setFromUnitVectors(new T.Vector3(0,0,1),d)}; sc.add(g); hws.push(g); });
 
   // стенки коробки полупрозрачные: видно, что лежит внутри
   if(pk) (function(){ var b=r.box, t=4, m=new T.MeshStandardMaterial({color:new T.Color('#b98a52').convertSRGBToLinear(),roughness:0.9,transparent:true,opacity:0.32,depthWrite:false}), dno=m.clone(); dno.opacity=0.9;
@@ -68,6 +86,7 @@ function show(src,pk){ var r=pk?packed(src):src, T=THREE, rn=new T.WebGLRenderer
   var fold=0, exp=0, run=null, dirty=1, A=new T.Quaternion(), B=new T.Quaternion();
   function pose(){ grp.forEach(function(g){ var f=g.userData.f, t=fold*(f.length-1), a=Math.min(f.length-1,Math.floor(t)), b=Math.min(f.length-1,a+1), k=t-a, u=f[a], w=f[b], e=g.userData.ex||[0,0,0];
       g.position.set(u[0]+(w[0]-u[0])*k+e[0]*exp,u[1]+(w[1]-u[1])*k+e[1]*exp,u[2]+(w[2]-u[2])*k+e[2]*exp); A.set(u[3],u[4],u[5],u[6]).normalize(); B.set(w[3],w[4],w[5],w[6]).normalize(); g.quaternion.copy(A).slerp(B,k); });
+    hws.forEach(function(g){ var u=g.userData; g.position.copy(u.out).multiplyScalar(exp).add(u.at).applyQuaternion(u.of.quaternion).add(u.of.position); g.quaternion.copy(u.of.quaternion).multiply(u.q); });
     if(play){ play.textContent=names[fold>0.5?1:0]; } dirty=1; }
   function size(list){ var b=new T.Box3(), v=new T.Vector3(); (list||grp).forEach(function(g){ g.updateMatrixWorld(true); g.children.forEach(function(k){ var P=k.geometry.attributes.position, i; for(i=0;i<P.count;i++) b.expandByPoint(v.fromBufferAttribute(P,i).applyMatrix4(k.matrixWorld)); }); }); return b; }
   function dims(b){ var s=b.getSize(new T.Vector3()); return Math.round(s.x)+' × '+Math.round(s.z)+' × '+Math.round(s.y)+' мм'; }
@@ -92,10 +111,10 @@ function show(src,pk){ var r=pk?packed(src):src, T=THREE, rn=new T.WebGLRenderer
   var on=true; function close(){ on=false; window.removeEventListener('resize',fit); document.removeEventListener('keydown',key,true); document.body.style.overflow=was; box.parentNode.removeChild(box); oc.dispose(); rn.dispose(); if(rn.forceContextLoss) rn.forceContextLoss(); }
 
   // ─── выбор детали ───
-  var sel=null; function choose(g){ sel=g; grp.forEach(function(q){ q.children.forEach(function(k){ [].concat(k.material).forEach(function(m){ m.emissive.setHex(q===g?0x1b3f94:0); }); }); }); inf.textContent='';
-    if(!g) inf.textContent=base; else { var p=g.userData.p, d=function(v){ return String(Math.round(v*10)/10).replace('.',','); }; inf.appendChild(mk('b','color:var(--fg)',p.name)); inf.appendChild(document.createTextNode(' — '+(p.kind==='stick'?'⌀'+d(p.D)+' × '+d(p.L):d(Math.max(p.L,p.B))+' × '+d(Math.min(p.L,p.B))+' × '+d(p.T))+' мм, '+p.qty+' шт')); } dirty=1; }
+  var sel=null; function choose(g){ sel=g; grp.concat(hws).forEach(function(q){ q.children.forEach(function(k){ [].concat(k.material).forEach(function(m){ m.emissive.setHex(q===g?0x1b3f94:0); }); }); }); inf.textContent='';
+    if(!g) inf.textContent=base; else { var p=g.userData.p, d=function(v){ return String(Math.round(v*10)/10).replace('.',','); }; inf.appendChild(mk('b','color:var(--fg)',p.name)); inf.appendChild(document.createTextNode(p.kind==='hw'?' — крепёж, '+p.qty+' шт':' — '+(p.kind==='stick'?'⌀'+d(p.D)+' × '+d(p.L):d(Math.max(p.L,p.B))+' × '+d(Math.min(p.L,p.B))+' × '+d(p.T))+' мм, '+p.qty+' шт')); } dirty=1; }
   var dn=null, ray=new T.Raycaster(); rn.domElement.addEventListener('pointerdown',function(e){ dn=[e.clientX,e.clientY]; fly=null; });
-  rn.domElement.addEventListener('pointerup',function(e){ if(!dn||Math.abs(e.clientX-dn[0])+Math.abs(e.clientY-dn[1])>9) return; ray.setFromCamera({x:e.clientX/W*2-1,y:1-e.clientY/H*2},cam); var h=ray.intersectObjects(grp,true)[0], g=h&&h.object.parent; choose(g&&g!==sel?g:null); });
+  rn.domElement.addEventListener('pointerup',function(e){ if(!dn||Math.abs(e.clientX-dn[0])+Math.abs(e.clientY-dn[1])>9) return; ray.setFromCamera({x:e.clientX/W*2-1,y:1-e.clientY/H*2},cam); var h=ray.intersectObjects(grp.concat(hws),true)[0], g=h&&h.object.parent; choose(g&&g!==sel?g:null); });
 
   var t0=0; function tick(n){ if(!on) return; requestAnimationFrame(tick); var dt=Math.min(0.05,(n-t0)/1000), d, v, k; t0=n;
     if(run){ d=run.to-fold; v=dt/3.6; if(Math.abs(d)<=v){ fold=run.to; run=null; } else fold+=d>0?v:-v; mv.value=fold*1000; pose(); }
