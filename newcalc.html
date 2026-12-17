@@ -1,0 +1,213 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<script src="tw-theme.js?v=2026121701"></script>
+<script src="tw-config.js"></script>
+<title>Тигервуд — Расчёт нового изделия</title>
+<!-- Расчёт нового изделия (владелец 17.12.2026): фото с разных сторон → детали картинками → раскладка на листы → партия и материалы на штуку.
+     Считает сервер (prohub/src/newcalc, vapi newcalc*); страница показывает и даёт поправить. В каталог само ничего не попадает. ES5. -->
+<style>
+  .cards{ display:grid; grid-template-columns:repeat(auto-fill,minmax(220px,1fr)); gap:var(--s-3); }
+  .cc{ background:var(--card); border:1px solid var(--line); border-radius:var(--r-card); padding:var(--s-3); cursor:pointer; text-align:left; color:var(--fg); font:var(--t-body); display:block; width:100%; min-height:0; }
+  .cc:hover{ border-color:var(--line2); background:var(--card2); }
+  .cc .im{ height:140px; border-radius:var(--r-xs); background:var(--bg2); display:flex; align-items:center; justify-content:center; overflow:hidden; color:var(--muted); font:var(--t-small); margin-bottom:var(--s-2); }
+  .cc .im img{ width:100%; height:100%; object-fit:contain; }
+  .cc b{ display:block; font:var(--t-strong); overflow-wrap:anywhere; }
+  .sub2{ font:var(--t-small); color:var(--muted); }
+  .sec{ margin:0 0 var(--s-5); }
+  .sh{ display:flex; gap:var(--s-2) var(--s-3); align-items:center; flex-wrap:wrap; margin:0 0 var(--s-2); }
+  .sh h2{ font:var(--t-heading); margin:0; } .sh .end{ margin-left:auto; display:flex; gap:var(--s-2); flex-wrap:wrap; }
+  .top{ display:grid; grid-template-columns:minmax(0,3fr) minmax(0,2fr); gap:var(--s-4); }
+  .top textarea{ width:100%; min-height:128px; box-sizing:border-box; }
+  .phs{ display:flex; flex-wrap:wrap; gap:var(--s-2); }
+  .ph{ position:relative; width:128px; height:128px; border-radius:var(--r-ctl); border:1px solid var(--line); overflow:hidden; background:var(--bg2); }
+  .ph img{ width:100%; height:100%; object-fit:cover; cursor:zoom-in; display:block; }
+  .ph button{ position:absolute; right:4px; top:4px; width:28px; min-height:28px; padding:0; border-radius:var(--r-pill); background:var(--card); color:var(--fg); border:1px solid var(--line2); }
+  .ph.add{ display:flex; flex-direction:column; align-items:center; justify-content:center; text-align:center; border-style:dashed; border-color:var(--line2); color:var(--accent-text); cursor:pointer; font:var(--t-small); padding:var(--s-2); box-sizing:border-box; }
+  .parts{ display:grid; grid-template-columns:repeat(auto-fill,minmax(250px,1fr)); gap:var(--s-3); }
+  .pt{ background:var(--card); border:1px solid var(--line); border-radius:var(--r-card); padding:var(--s-3); display:flex; flex-direction:column; gap:var(--s-2); min-width:0; }
+  .pt.bad{ border-color:var(--red); } .pt.warn{ border-color:var(--amber); }
+  .pt .pic{ height:170px; display:flex; align-items:center; justify-content:center; background:var(--bg2); border-radius:var(--r-xs); cursor:zoom-in; }
+  .pt .pic svg{ max-width:94%; max-height:94%; width:94%; height:94%; }
+  .pt .r{ display:flex; gap:var(--s-2); align-items:center; } .pt input, .pt select{ min-width:0; width:100%; box-sizing:border-box; }
+  .pt .r .q{ flex:0 0 64px; text-align:right; } .pt .r label{ flex:1 1 0; min-width:0; font:var(--t-tiny); color:var(--muted); }
+  .wood{ fill:#E9CFA6; stroke:#8A6A3B; } .hole{ fill:var(--card); } .pock{ fill:#8FB7DE; stroke:#4E7BA8; }
+  .sht{ fill:var(--card); stroke:var(--line2); }
+  .chk{ display:flex; gap:var(--s-2); align-items:flex-start; padding:var(--s-1) 0; font:var(--t-small); } .chk .pill{ flex:none; }
+  .ask{ padding:var(--s-3); border:1px solid var(--line); border-radius:var(--r-ctl); margin-bottom:var(--s-2); background:var(--card); } .ask .chips{ margin-top:var(--s-2); } .ask input{ flex:1 1 180px; min-width:0; }
+  .shs{ display:flex; flex-wrap:wrap; gap:var(--s-3); } .shc{ background:var(--card); border:1px solid var(--line); border-radius:var(--r-card); padding:var(--s-3); flex:0 1 440px; min-width:0; }
+  .shc svg{ width:100%; height:auto; display:block; cursor:zoom-in; max-height:460px; }
+  .ch{ position:relative; background:var(--card); border:1px solid var(--line); border-radius:var(--r-card); padding:var(--s-3); } .ch svg{ width:100%; height:auto; display:block; }
+  .ch .b{ fill:var(--bar); } .ch .b.on{ fill:var(--barhi); } .ch .hit{ fill:transparent; cursor:pointer; } .ch .hit:hover{ fill:var(--accent-bg); fill-opacity:.5; }
+  .ch text{ font:var(--t-tiny); fill:var(--muted); } .ch line{ stroke:var(--line); }
+  .tip{ position:absolute; top:var(--s-2); pointer-events:none; background:var(--card); border:1px solid var(--line2); border-radius:var(--r-xs); box-shadow:var(--shadow-pop); padding:var(--s-1) var(--s-2); font:var(--t-small); white-space:nowrap; }
+  .cols{ display:grid; grid-template-columns:minmax(0,1fr) minmax(0,1fr); gap:var(--s-4); } .cols>div{ min-width:0; }
+  #bd .tbl-wrap{ max-height:none; } td.num{ white-space:nowrap; }
+  .nm{ flex:1 1 220px; min-width:0; max-width:420px; font:var(--t-heading); }
+  .zoom{ max-width:96vw; max-height:92vh; background:var(--card); border-radius:var(--r-card); padding:var(--s-3); overflow:auto; } .zoom img, .zoom svg{ max-width:92vw; max-height:86vh; display:block; } .zoom svg{ width:92vw; height:80vh; }
+  @media (max-width:760px){ .top, .cols{ grid-template-columns:1fr; } .ph{ width:100px; height:100px; } .nm{ max-width:none; } }
+</style>
+</head>
+<body>
+<div id="twload"><i></i></div>
+<div class="toolbar" id="bar"></div>
+<div id="msg" role="status"></div>
+<div id="bd"><div class="empty">Загрузка…</div></div>
+<datalist id="dlmat"></datalist><datalist id="dlsheet"></datalist>
+<input type="file" id="fp" accept="image/*" multiple style="display:none" onchange="addPhotos(this)">
+<input type="file" id="fc" accept=".tap,.dxf,.nc,.txt" style="display:none" onchange="addFile(this)">
+<div class="scrim" id="zm" style="display:none" onclick="this.style.display='none'"><div class="zoom" id="zmB"></div></div>
+<div class="scrim" id="dlg" style="display:none"><div class="modal dlg md"><h3 id="dlgT"></h3><div id="dlgB"></div><div class="dlg-btns" id="dlgF"></div></div></div>
+<script>
+var BASE=(window.TW_CFG&&TW_CFG.hub)||'https://prohub.tigerwood.by/exec', APP='tw7prod';
+function qp(n){ var m=new RegExp('[?&]'+n+'=([^&]*)').exec(location.search); return m?decodeURIComponent(m[1]):''; }
+var TGID=qp('tgid')||(function(){try{return localStorage.getItem('tw_tgid')||'';}catch(e){return '';}})();
+(function(){ var t=qp('tok'); if(t){ try{ localStorage.setItem('tw_tok',t); }catch(e){} } })();
+function twTok(){ try{ return qp('tok')||localStorage.getItem('tw_tok')||''; }catch(e){ return qp('tok')||''; } }
+function el(id){ return document.getElementById(id); }
+function esc(s){ return String(s==null?'':s).replace(/[&<>"]/g,function(c){return {'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c];}); }
+function num(v){ var n=Number(String(v==null?'':v).replace(',','.').replace(/\s/g,'')); return isFinite(n)?n:0; }
+function m2(x){ if(x==null) return '—'; var s=Math.abs(x).toFixed(2).split('.'); return (x<0?'−':'')+s[0].replace(/\B(?=(\d{3})+(?!\d))/g,' ')+','+s[1]; }
+function n1(x){ return String(Math.round(x*10)/10).replace('.',','); }
+function qs(p){ var t=twTok(); if(t) p.tok=t; p.app=APP; if(TGID) p.tgid=TGID; return Object.keys(p).map(function(k){ return k+'='+encodeURIComponent(p[k]==null?'':p[k]); }).join('&'); }
+var LD=0; function load(on){ LD=Math.max(0,LD+(on?1:-1)); el('twload').style.display=LD?'block':'none'; }
+function api(p,quiet){ if(!quiet) load(1); return fetch(BASE,{method:'POST',headers:{'Content-Type':'application/x-www-form-urlencoded'},body:qs(p)}).then(function(r){ return r.json(); }).then(function(r){ if(!quiet) load(0);
+  if(r&&r.needAuth){ document.body.innerHTML='<div class="note warn">🔒 '+esc(r.error||'Нужен вход')+'</div>'; throw new Error('auth'); } return r; },function(){ if(!quiet) load(0); return {ok:false,error:'Нет связи с сервером. Проверьте интернет и повторите'}; }); }
+function say(t,k){ el('msg').innerHTML=t?'<div class="note '+(k||'info')+'">'+esc(t)+'</div>':''; }
+
+// ═══ список ═══
+var LIST=[], V=null, IMGS=[], T=null, Q='';
+function home(){ V=null; clearTimeout(T); say('');
+  el('bar').innerHTML='<input id="q" type="search" class="search" placeholder="🔎 изделие" value="'+esc(Q)+'" oninput="Q=this.value;cards()"><div class="end"><button class="sec" onclick="rules()">Правила соединений</button><button onclick="make()">＋ Новое изделие</button></div>';
+  api({vapi:'newcalclist'}).then(function(r){ if(V) return; if(!r.ok){ el('bd').innerHTML=''; return say(r.error,'bad'); } LIST=r.rows; cards(); }); }
+function cards(){ var fit=window.twFind?twFind(Q):function(){ return true; }, h=LIST.filter(function(x){ return fit(x.name); }).map(function(x){
+    return '<button class="cc" onclick="open1(\''+x.id+'\')"><span class="im">'+(x.thumb?'<img src="'+esc(x.thumb)+'" alt="">':'нет фото')+'</span><b>'+esc(x.name)+'</b><span class="sub2">'
+      +(x.status==='running'?'⏳ '+esc(x.stage||'считаю'):x.status==='error'?'последний расчёт не удался':x.total!=null?'материалы '+m2(x.total)+' руб.'+(x.gaps?' · без '+x.gaps+' поз.':'')+' · партия '+x.batch:x.parts?'деталей: '+x.parts+', не разложено':'ещё не разобрано')+'</span></button>'; }).join('');
+  el('bd').innerHTML=h?'<div class="cards">'+h+'</div>':'<div class="empty">'+(LIST.length?'Ничего не нашлось':'Добавьте изделие: несколько фото с разных сторон — и программа сама найдёт детали, разложит их на листы и посчитает материал')+'</div>'; }
+function make(){ api({vapi:'newcalcnew',name:'Новое изделие'}).then(function(r){ if(!r.ok) return say(r.error,'bad'); show(r); var n=el('nm'); if(n){ n.focus(); n.select(); } }); }
+function open1(id){ clearTimeout(T); api({vapi:'newcalcget',id:id,img:'1'}).then(function(r){ if(!r.ok) return say(r.error,'bad'); show(r); }); }
+
+// ═══ карточка расчёта ═══
+function url(p){ return 'data:'+p.mime+';base64,'+p.b64; }
+function show(r){ var y=window.pageYOffset, same=V&&V.id===r.id; if(r.images) IMGS=r.images.map(url); V=r;
+  el('dlmat').innerHTML=r.mats.map(function(m){ return '<option value="'+esc(m.name)+'">'; }).join('');
+  el('dlsheet').innerHTML=r.mats.filter(function(m){ return m.W>0&&m.L>0; }).map(function(m){ return '<option value="'+esc(m.name)+'">'; }).join('');
+  bar(); body(); if(same) window.scrollTo(0,y);
+  if(r.status==='error') say(r.error,'bad'); else say('');
+  clearTimeout(T); if(r.status==='running') T=setTimeout(poll,3000); }
+function poll(){ if(!V) return; var id=V.id; api({vapi:'newcalcget',id:id},1).then(function(r){ if(!V||V.id!==id) return; if(!r.ok){ T=setTimeout(poll,6000); return; } if(r.status==='running'){ V.stage=r.stage; if(el('stg')) el('stg').textContent=r.stage||'считаю'; T=setTimeout(poll,3000); } else show(r); }); }
+function busy(){ return V.status==='running'; }
+function bar(){ var b=busy(), d=V.data, has=d&&d.parts.length;
+  el('bar').innerHTML='<button class="sec ib" onclick="home()" title="К списку">←</button><input id="nm" class="nm" value="'+esc(V.name)+'" onchange="save({name:this.value})" aria-label="Название изделия"'+(b?' disabled':'')+'>'
+    +(b?'<span class="pill info">⏳ <span id="stg">'+esc(V.stage||'считаю')+'</span></span><button class="sec sm" onclick="stop()">Остановить</button>':'')
+    +'<div class="end">'+(V.usage?'<span class="meta" title="Сколько стоило распознавание этого изделия">распознавание '+n1(V.usage.usd*100)/100+' $</span>':'')
+    +'<button class="sec ib" onclick="del()" title="Удалить расчёт">🗑</button>'
+    +(b?'':'<button class="'+(has?'sec':'')+'" onclick="ai()">'+(has?'Разобрать заново':'Разобрать по фото')+'</button>'+(has?'<button onclick="nest()">Разложить на листы</button>':''))+'</div>'; }
+var ORD={bad:0,warn:1};
+function body(){ var d=V.data||{parts:[],hw:[],questions:[],checks:[],alts:{}}, h='', b=busy();
+  h+='<div class="sec top"><div><div class="phs">'+IMGS.map(function(u,i){ return '<div class="ph"><img src="'+u+'" alt="Фото '+(i+1)+'" onclick="zoomImg('+i+')">'+(b?'':'<button onclick="dropPhoto('+i+')" title="Убрать фото" aria-label="Убрать фото">×</button>')+'</div>'; }).join('')
+    +(!b&&IMGS.length<6?'<div class="ph add" role="button" tabindex="0" onclick="el(\'fp\').click()" onkeydown="if(event.key===\'Enter\')el(\'fp\').click()"><span style="font:var(--t-title)">＋</span>'+(IMGS.length?'ещё фото':'фото: общий вид, сбоку, места соединений')+'</div>':'')+'</div></div>'
+    +'<div><textarea id="note" placeholder="Что важно знать: габариты, материал, чем крепится, что съёмное" onchange="save({note:this.value})"'+(b?' disabled':'')+'>'+esc(V.note)+'</textarea></div></div>';
+  var qs1=d.questions||[]; if(qs1.length) h+='<div class="sec"><div class="sh"><h2>Чего не видно на фото</h2><span class="sub2">первый вариант уже взят в расчёт; ответите иначе — нажмите «Разобрать заново»</span></div>'+qs1.map(function(q,i){
+      return '<div class="ask">'+esc(q.text)+'<div class="chips">'+q.options.map(function(o,j){ return '<button class="chip'+(q.answer===o?' on':'')+'" onclick="ans('+i+','+j+')">'+esc(o)+'</button>'; }).join('')
+        +'<input placeholder="свой ответ" value="'+esc(q.answer&&q.options.indexOf(q.answer)<0?q.answer:'')+'" onchange="ansT('+i+',this.value)"></div></div>'; }).join('')+'</div>';
+  var ck=(d.checks||[]).slice().sort(function(a,c){ return ORD[a.level]-ORD[c.level]; });
+  if(d.parts.length) h+='<div class="sec"><div class="sh"><h2>Проверка</h2>'+(ck.length?'':'<span class="pill ok">замечаний нет</span>')+'</div>'+ck.map(function(c){ return '<div class="chk"><span class="pill '+(c.level==='bad'?'bad':'warn')+'">'+(c.level==='bad'?'ошибка':'проверить')+'</span><span>'+(c.part?'<b>'+esc(c.part)+'</b>: ':'')+esc(c.text)+'</span></div>'; }).join('')+'</div>';
+  h+='<div class="sec"><div class="sh"><h2>Детали</h2>'+(d.parts.length?'<span class="sub2">на одно изделие: '+d.parts.reduce(function(a,p){ return a+p.qty; },0)+' шт</span>':'')+(b?'':'<div class="end"><button class="sec sm" onclick="el(\'fc\').click()" title="Файл станка или чертёж: детали возьмутся из него точно">Из файла .tap / .dxf</button><button class="sec sm" onclick="addPart()">＋ Деталь</button></div>')+'</div>'
+    +(d.parts.length?'<div class="parts">'+d.parts.map(partCard).join('')+'</div>':'<div class="empty">Деталей пока нет</div>')+'</div>';
+  if(d.parts.length) h+=sheetsHtml(d)+'<div class="sec cols"><div>'+hwHtml(d)+'</div><div>'+costHtml(d)+'</div></div>';
+  el('bd').innerHTML=h; if(b){ var f=el('bd').querySelectorAll('input,select,textarea,.ask button'), i; for(i=0;i<f.length;i++) f[i].disabled=true; } }
+function pic(p,cls){ var g=p.geo; if(p.kind==='stick') return p.L>0&&p.D>0?'<svg viewBox="-4 -4 '+(p.L+8)+' '+(p.D+8)+'"><rect class="wood" vector-effect="non-scaling-stroke" width="'+p.L+'" height="'+p.D+'" rx="2"/></svg>':'<span class="sub2">нет размеров</span>';
+  if(p.kind==='buy') return '<span class="sub2">покупное</span>'; if(!g||!g.ok) return '<span class="sub2">'+esc(g&&g.err||'нет контура')+'</span>';
+  var m=Math.max(g.L,g.B)*0.02; return '<svg viewBox="'+(-m)+' '+(-m)+' '+(g.L+2*m)+' '+(g.B+2*m)+'"><g transform="translate(0,'+g.B+') scale(1,-1)">'+shape(g)+'</g></svg>'; }
+function shape(g){ return '<path class="wood" vector-effect="non-scaling-stroke" fill-rule="evenodd" d="'+g.d+'"/>'+(g.pd||[]).map(function(x){ return '<path class="pock" vector-effect="non-scaling-stroke" fill-rule="evenodd" d="'+x[1]+'"><title>карман '+n1(x[0])+' мм</title></path>'; }).join(''); }
+function partCard(p,i){ var c=(V.data.checks||[]).filter(function(x){ return x.part===p.name; }), lv=c.some(function(x){ return x.level==='bad'; })?' bad':c.length?' warn':'', f=function(k,l,dis){ return '<label>'+l+'<input inputmode="decimal" value="'+(p[k]?n1(p[k]):'')+'" onchange="pset('+i+',\''+k+'\',this.value)"'+(dis?' disabled title="Размер берётся из контура"':'')+'></label>'; };
+  return '<div class="pt'+lv+'"><div class="pic" onclick="zoomPart('+i+')">'+pic(p)+'</div><div class="r"><input value="'+esc(p.name)+'" aria-label="Название" onchange="pset('+i+',\'name\',this.value)"><input class="q" inputmode="numeric" value="'+p.qty+'" aria-label="Штук" title="Штук на изделие" onchange="pset('+i+',\'qty\',this.value)"></div>'
+    +'<div class="r"><select aria-label="Вид детали" onchange="pset('+i+',\'kind\',this.value)">'+[['sheet','из листа'],['stick','черенок'],['buy','покупное']].map(function(k){ return '<option value="'+k[0]+'"'+(p.kind===k[0]?' selected':'')+'>'+k[1]+'</option>'; }).join('')+'</select></div>'
+    +(p.kind==='stick'?'<div class="r">'+f('D','⌀, мм')+f('L','длина, мм')+'</div>':'<input list="'+(p.kind==='sheet'?'dlsheet':'dlmat')+'" placeholder="'+(p.kind==='sheet'?'лист':'материал')+'" value="'+esc(p.mat)+'" aria-label="Материал" onchange="pset('+i+',\'mat\',this.value)">')
+    +(p.kind==='sheet'?'<div class="r">'+f('L','длина',!!p.outline)+f('B','ширина',!!p.outline)+f('T','толщина')+'</div>':'')
+    +(p.joint?'<div class="sub2">'+esc(p.joint)+'</div>':'')+(p.note?'<div class="sub2">принято: '+esc(p.note)+'</div>':'')
+    +'<div class="r"><span class="sub2" style="flex:1">'+(p.src==='ai'&&p.conf?'уверенность '+p.conf+' %':p.src==='file'?'из файла станка':'')+'</span>'+(busy()?'':'<button class="sec sm" onclick="pdel('+i+')">Убрать</button>')+'</div></div>'; }
+
+// ═══ листы и партия ═══
+function grp(key){ var g=V.nest?V.nest.groups:[], i; for(i=0;i<g.length;i++) if(g[i].key===key) return g[i]; return null; }
+function sheetSvg(g,sh){ var by={}; V.data.parts.forEach(function(p){ by[p.id]=p; }); var m=8, stk=function(q){ var p=by[g.ids[q.t]]; return p&&p.geo&&p.geo.ok?'<g transform="translate('+q.x+','+q.y+') rotate('+q.a+')">'+shape(p.geo)+'</g>':''; };
+  return '<svg viewBox="'+(-m)+' '+(-m)+' '+(g.W+2*m)+' '+(g.H+2*m)+'"><g transform="translate(0,'+g.H+') scale(1,-1)"><rect class="sht" vector-effect="non-scaling-stroke" width="'+g.W+'" height="'+g.H+'"/>'+sh.map(stk).join('')+'</g></svg>'; }
+var SH=[];
+function sheetsHtml(d){ var c=V.cost, N=V.nest, h='<div class="sec"><div class="sh"><h2>Листы и партия</h2>'; SH=[];
+  if(!d.parts.some(function(p){ return p.kind==='sheet'; })) return '';
+  if(!N) return h+'</div><div class="empty">Нажмите «Разложить на листы»</div></div>';
+  if(N.stale) return h+'<span class="pill warn">детали изменились</span></div><div class="note warn">Раскладка старая — нажмите «Разложить на листы», и партия с материалами пересчитаются.</div></div>';
+  if(c.curve.length) h+='<span>партия <input id="bt" inputmode="numeric" style="width:72px;text-align:right" value="'+c.n+'" onchange="batch(this.value)" aria-label="Партия, шт"> шт</span>'+(c.n!==c.best?'<button class="chip" onclick="batch('+c.best+')">выгоднее от '+c.best+'</button>':'<span class="pill ok">самая маленькая выгодная</span>');
+  h+='</div>'; if(c.curve.length) h+=chart(c);
+  h+='<div class="shs" style="margin-top:var(--s-3)">'+c.picks.map(function(p,gi){ var gr=c.groups[gi], sheet=p.sheet||gr.opts[0].sheet, g=grp(p.mat+' → '+sheet), o='<div class="shc"><div class="sh"><b>'+esc(sheet||'Лист не выбран')+'</b>';
+      var alt='<div class="chips" style="margin-top:var(--s-2)">'+gr.opts.map(function(x,oi){ var t=x.err?x.sheet+': '+x.err:x.sheet+' — '+n1(x.per)+' компл. с листа, выход '+Math.round(x.fill*100)+' %'; return '<span class="chip'+(x.sheet===sheet?' on':'')+'">'+esc(t)+(oi?'<button class="sec sm" style="min-height:0;padding:0 4px;border:0;background:none" title="Убрать формат" onclick="altDel('+gi+','+oi+')">×</button>':'')+'</span>'; }).join('')+(busy()?'':'<input list="dlsheet" placeholder="＋ другой лист для сравнения" style="flex:1 1 200px;min-width:0" onchange="altAdd('+gi+',this.value)">')+'</div>';
+      if(!g||!g.patterns) return o+'</div><div class="note bad">'+esc(gr.opts[0].err||'не разложено')+'</div>'+alt+'</div>';
+      o+='<button class="sec sm" style="margin-left:auto" onclick="dxf('+gi+')" title="Чертёж листов в миллиметрах: открывается в CorelDRAW и программах станка">DXF для Corel</button></div>';
+      p.picks.forEach(function(k){ var pt=g.patterns[k[0]]; pt.sheets.forEach(function(sh,si){ SH.push([g,sh]); o+='<div style="margin-bottom:var(--s-2)" onclick="zoomSheet('+(SH.length-1)+')">'+sheetSvg(g,sh)+'</div><div class="sub2">'+(pt.sheets.length>1?'лист '+(si+1)+' из '+pt.sheets.length+' на '+pt.n+' компл.':pt.n+' компл. на листе')+(k[1]>1?' × '+k[1]+(pt.sheets.length>1?'':' л.'):'')+' · занято '+Math.round(pt.fill*100)+' %'+(pt.gap<900?' · между деталями не меньше '+n1(pt.gap)+' мм':'')+'</div>'; }); });
+      return o+alt+'</div>'; }).join('')+'</div></div>'; return h; }
+var CH=null;
+function chart(c){ CH=c; var W=720,H=180,l=44,b=22,t=8, mx=Math.max.apply(null,c.curve.map(function(x){ return x.sum; })), cap=Math.min(mx,c.low*3), st=(W-l)/c.curve.length, y=function(v){ return t+(H-b-t)*(1-Math.min(v,cap)/cap); }, s='';
+  [0,0.5,1].forEach(function(k){ var v=cap*k; s+='<line x1="'+l+'" x2="'+W+'" y1="'+y(v)+'" y2="'+y(v)+'"/><text x="'+(l-6)+'" y="'+(y(v)+4)+'" text-anchor="end">'+n1(v)+'</text>'; });
+  c.curve.forEach(function(x,i){ var X=l+i*st; s+='<rect class="b'+(x.n===c.n?' on':'')+'" x="'+(X+1)+'" width="'+(st-2)+'" y="'+y(x.sum)+'" height="'+(H-b-y(x.sum))+'" rx="2"/><rect class="hit" x="'+X+'" width="'+st+'" y="0" height="'+(H-b)+'" onmouseover="tip('+i+')" onmouseout="tip(-1)" onclick="batch('+x.n+')"/>'; if(x.n%10===0||x.n===1) s+='<text x="'+(X+st/2)+'" y="'+(H-6)+'" text-anchor="middle">'+x.n+'</text>'; });
+  return '<div class="ch"><div class="sub2">Листы на одно изделие, руб., при партии от 1 до '+c.curve.length+' шт'+(mx>cap?' (самые высокие столбики обрезаны)':'')+'</div><svg viewBox="0 0 '+W+' '+H+'" role="img" aria-label="Стоимость листов на изделие по партиям">'+s+'</svg><div class="tip" id="tip" hidden></div></div>'; }
+function tip(i){ var e=el('tip'); if(!e) return; if(i<0){ e.hidden=true; return; } var x=CH.curve[i]; e.hidden=false; e.innerHTML='партия <b>'+x.n+'</b> шт — <b>'+m2(x.sum)+'</b> руб.'; e.style.left=Math.min(78,(6+i/CH.curve.length*94))+'%'; }
+
+// ═══ крепёж, покрытие, итог ═══
+function hwHtml(d){ return '<div class="sh"><h2>Крепёж</h2>'+(busy()?'':'<div class="end"><button class="sec sm" onclick="hadd()">＋ Крепёж</button></div>')+'</div><div class="tbl-wrap"><table class="tbl sm"><tbody>'+(d.hw.length?d.hw.map(function(h,i){
+    return '<tr><td><input list="dlmat" style="width:100%" value="'+esc(h.mat)+'" placeholder="'+esc(h.name||'материал')+'" onchange="hset('+i+',\'mat\',this.value)" aria-label="Материал">'+(h.why?'<span class="sub2">'+esc(h.why)+'</span>':'')+'</td><td style="width:72px"><input inputmode="decimal" style="width:64px;text-align:right" value="'+n1(h.qty)+'" onchange="hset('+i+',\'qty\',this.value)" aria-label="Количество"></td><td style="width:36px">'+(busy()?'':'<button class="sec sm" onclick="hdel('+i+')" title="Убрать">×</button>')+'</td></tr>'; }).join(''):'<tr><td class="empty">нет</td></tr>')+'</tbody></table></div>'
+  +'<div class="sh" style="margin-top:var(--s-4)"><h2>Покрытие</h2><select onchange="dset(\'coat\',this.value)" aria-label="Покрытие">'+[['none','без покрытия'],['lak','лак'],['oil','масло'],['paint','грунт и краска']].map(function(x){ return '<option value="'+x[0]+'"'+((d.coat||'none')===x[0]?' selected':'')+'>'+x[1]+'</option>'; }).join('')+'</select>'
+  +(d.coat==='paint'?'<select onchange="dset(\'colour\',this.value)" aria-label="Краска"><option value="">выберите краску</option>'+V.paints.map(function(x){ return '<option'+(x===d.colour?' selected':'')+'>'+esc(x)+'</option>'; }).join('')+'</select>':'')+'</div>'; }
+function costHtml(){ var c=V.cost; if(!c||!V.nest&&c.groups.length||V.nest&&V.nest.stale&&c.groups.length) return '<div class="sh"><h2>Материалы на одно изделие</h2></div><div class="empty">Появятся после раскладки</div>';
+  return '<div class="sh"><h2>Материалы на одно изделие</h2></div><div class="tbl-wrap"><table class="tbl sm"><tbody>'+c.lines.map(function(l){ return '<tr><td>'+esc(l.what)+'<span class="sub2">'+(l.qty?'<b>'+esc(l.qty)+'</b>'+(l.from?' · ':''):'')+esc(l.from)+'</span></td><td class="num">'+(l.sum==null?'<span class="pill warn" style="white-space:normal;height:auto">'+esc(l.gap)+'</span>':m2(l.sum))+'</td></tr>'; }).join('')
+    +'<tr><td><b>Итого'+(c.gaps?', без '+c.gaps+' поз. выше':'')+(c.curve.length?', партия '+c.n+' шт':'')+'</b></td><td class="num"><b>'+m2(c.total)+' руб.</b></td></tr></tbody></table></div><div class="sub2" style="margin-top:var(--s-2)">Не входит: работа, упаковка, обрезки черенков. Цены — средние закупок за полгода + 10 %.</div>'; }
+
+// ═══ правки ═══
+// правки идут по одной: следующая уходит с номером версии, который вернула предыдущая
+var CHAIN=Promise.resolve();
+function save(p){ var id=V.id; CHAIN=CHAIN.then(function(){ if(!V||V.id!==id) return; p.vapi='newcalcsave'; p.id=id; p.rev=V.rev; return api(p).then(function(r){ if(!V||V.id!==id) return; if(r.ok) return show(r); if(r.stale) open1(id); say(r.error,'bad'); }); }); return CHAIN; }
+function put(){ var d=JSON.parse(JSON.stringify(V.data)); d.parts.forEach(function(p){ delete p.geo; }); return save({data:JSON.stringify(d)}); }
+function dset(k,v){ V.data[k]=v; put(); }
+function pset(i,k,v){ var p=V.data.parts[i], t=k==='name'||k==='mat'||k==='kind'; p[k]=t?v:num(v); if(k==='mat'&&p.kind==='sheet'){ var m=/(\d+(?:[.,]\d+)?)\s*мм/.exec(v); if(m) p.T=num(m[1]); } put(); }
+function pdel(i){ V.data.parts.splice(i,1); put(); }
+function nid(){ return 'h'+Math.random().toString(36).slice(2,9); }
+function addPart(){ V.data=V.data||{parts:[],hw:[],questions:[],checks:[],alts:{},coat:'none'}; V.data.parts.push({id:nid(),name:'Деталь '+(V.data.parts.length+1),qty:1,kind:'sheet',mat:'',T:0,D:0,L:100,B:100,src:'hand'}); put(); }
+function hset(i,k,v){ var h=V.data.hw[i]; h[k]=k==='qty'?num(v):v; if(k==='mat') h.name=v||h.name; put(); }
+function hdel(i){ V.data.hw.splice(i,1); put(); } function hadd(){ V.data.hw.push({name:'крепёж',mat:'',qty:1}); put(); }
+function batch(v){ V.data.batch=Math.round(num(v))===V.cost.best?0:Math.round(num(v)); put(); }
+function altAdd(gi,v){ if(!v) return; var m=V.cost.groups[gi].mat; V.data.alts[m]=(V.data.alts[m]||[]).concat([v]); put(); }
+function altDel(gi,oi){ var m=V.cost.groups[gi].mat; V.data.alts[m].splice(oi-1,1); put(); }
+function ans(i,j){ var q=V.data.questions[i]; q.answer=q.answer===q.options[j]?'':q.options[j]; put(); } function ansT(i,v){ V.data.questions[i].answer=v; put(); }
+
+// ═══ фото и файлы ═══
+function shrink(src,max,q){ return new Promise(function(ok,no){ var m=new Image(); m.onload=function(){ var k=Math.min(1,max/Math.max(m.width,m.height),Math.sqrt(3.5e6/(m.width*m.height))), c=document.createElement('canvas'); c.width=Math.round(m.width*k); c.height=Math.round(m.height*k); var x=c.getContext('2d'); x.fillStyle='#fff'; x.fillRect(0,0,c.width,c.height); x.drawImage(m,0,0,c.width,c.height); ok(c.toDataURL('image/jpeg',q)); }; m.onerror=function(){ no(new Error('Этот файл не открывается как картинка')); }; m.src=src; }); }
+function readAs(f,how){ return new Promise(function(ok,no){ var r=new FileReader(); r.onload=function(){ ok(r.result); }; r.onerror=no; r[how](f); }); }
+function addPhotos(inp){ var fs=Array.prototype.slice.call(inp.files,0,6-IMGS.length), over=inp.files.length>fs.length; inp.value=''; if(!fs.length) return; load(1);
+  Promise.all(fs.map(function(f){ return readAs(f,'readAsDataURL').then(function(u){ return shrink(u,2200,0.9); }); })).then(function(u){ load(0); return photos(IMGS.concat(u)).then(function(){ if(over) say('Больше 6 фото не берём — лишние пропущены','warn'); }); },function(e){ load(0); say(e.message||'Фото не открылось','bad'); }); }
+function dropPhoto(i){ var a=IMGS.slice(); a.splice(i,1); photos(a); }
+function photos(a){ return (a.length?shrink(a[0],420,0.8):Promise.resolve('')).then(function(t){ IMGS=a; return save({images:JSON.stringify(a),thumb:t}); }); }
+function addFile(inp){ var f=inp.files[0]; inp.value=''; if(!f) return; say('Читаю файл «'+f.name+'»…'); readAs(f,'readAsText').then(function(t){ return api({vapi:'newcalcimport',file:f.name,text:t}); }).then(function(r){ if(!r.ok) return say(r.error,'bad'); V.data.parts=V.data.parts.concat(r.parts); return put().then(function(){ say('Из файла взято разных деталей: '+r.parts.length+'. Количество — сколько на листе: поставьте, сколько нужно на одно изделие, и выберите лист.','ok'); }); }); }
+
+// ═══ действия ═══
+function run(v){ api({vapi:v,id:V.id}).then(function(r){ if(!r.ok) return say(r.error,'bad'); show(r); }); }
+function nest(){ CHAIN.then(function(){ run('newcalcnest'); }); }
+function ai(){ if(!IMGS.length) return say('Сначала добавьте фото изделия','warn'); if(!(V.data&&V.data.parts.length)) return CHAIN.then(function(){ run('newcalcai'); });
+  ask('Разобрать заново?','Список деталей и крепежа соберётся с нуля по фото, заметке и вашим ответам. Ручные правки деталей пропадут.','Разобрать',function(){ CHAIN.then(function(){ run('newcalcai'); }); }); }
+function stop(){ api({vapi:'newcalcstop',id:V.id}); }
+function del(){ ask('Удалить расчёт?','«'+V.name+'» пропадёт из списка.','Удалить',function(){ api({vapi:'newcalcdel',id:V.id}).then(function(r){ if(!r.ok) return say(r.error,'bad'); home(); }); }); }
+var OK1=null; function ask(t,b,ok,fn){ OK1=fn; el('dlgT').textContent=t; el('dlgB').textContent=b; el('dlgF').innerHTML='<button class="sec" onclick="shut()">Отмена</button><button onclick="shut();OK1()">'+ok+'</button>'; el('dlg').style.display='flex'; }
+function shut(){ el('dlg').style.display='none'; }
+function rules(){ api({vapi:'newcalcrules'}).then(function(r){ if(!r.ok) return say(r.error,'bad'); el('dlgT').textContent='Как мы соединяем детали'; el('dlgB').innerHTML='<div class="sub2" style="margin-bottom:var(--s-2)">Этого не видно на фото, поэтому программа берёт отсюда. Чем точнее правила, тем меньше ошибок.</div><textarea id="rl" style="width:100%;min-height:46vh;box-sizing:border-box">'+esc(r.text)+'</textarea>';
+  el('dlgF').innerHTML='<button class="sec" onclick="shut()">Отмена</button><button onclick="rulesSave()">Сохранить</button>'; el('dlg').style.display='flex'; }); }
+function rulesSave(){ api({vapi:'newcalcrules',text:el('rl').value}).then(function(r){ shut(); say(r.ok?'Правила сохранены':r.error,r.ok?'ok':'bad'); }); }
+function dxf(gi){ var p=V.cost.picks[gi]; api({vapi:'newcalcdxf',id:V.id,mat:p.mat,sheet:p.sheet,picks:p.picks.map(function(k){ return k[0]; }).join(',')}).then(function(r){ if(!r.ok) return say(r.error,'bad'); var a=document.createElement('a'); a.href=URL.createObjectURL(new Blob([r.dxf],{type:'application/dxf'})); a.download=(V.name+' — '+p.sheet).replace(/[\\\/:*?"<>|]/g,' ')+'.dxf'; document.body.appendChild(a); a.click(); document.body.removeChild(a); }); }
+function zoom(h){ el('zmB').innerHTML=h; el('zm').style.display='flex'; }
+function zoomImg(i){ zoom('<img src="'+IMGS[i]+'" alt="">'); } function zoomSheet(i){ zoom(sheetSvg(SH[i][0],SH[i][1])); }
+function zoomPart(i){ var p=V.data.parts[i]; zoom('<b>'+esc(p.name)+'</b> <span class="sub2">'+(p.kind==='stick'?'⌀'+n1(p.D)+' × '+n1(p.L):n1(p.L)+' × '+n1(p.B)+' × '+n1(p.T))+' мм'+(p.pockets&&p.pockets.length?' · голубое — карманы':'')+'</span>'+pic(p)); }
+document.onkeydown=function(e){ if((e.key||'')==='Escape'){ el('zm').style.display='none'; shut(); } };
+home();
+</script>
+</body>
+</html>
