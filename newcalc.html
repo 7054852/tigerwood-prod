@@ -89,7 +89,7 @@ function home(){ V=null; clearTimeout(T); say('');
 function cards(){ var fit=window.twFind?twFind(Q):function(){ return true; }, h=LIST.filter(function(x){ return fit(x.name); }).map(function(x){
     return '<button class="cc" onclick="open1(\''+x.id+'\')"><span class="im">'+(x.thumb?'<img src="'+esc(x.thumb)+'" alt="">':'нет фото')+'</span><b>'+esc(x.name)+'</b><span class="sub2">'
       +(x.status==='running'?'⏳ '+esc(x.stage||'считаю'):x.status==='error'?'последний расчёт не удался':x.total!=null?'материалы '+m2(x.total)+' руб.'+(x.gaps?' · без '+x.gaps+' поз.':'')+' · партия '+x.batch:x.parts?'деталей: '+x.parts+', не разложено':'ещё не разобрано')+'</span></button>'; }).join('');
-  el('bd').innerHTML=h?'<div class="cards">'+h+'</div>':'<div class="empty">'+(LIST.length?'Ничего не нашлось':'Добавьте изделие: несколько фото с разных сторон — и программа сама найдёт детали, разложит их на листы и посчитает материал')+'</div>'; }
+  el('bd').innerHTML=h?'<div class="cards">'+h+'</div>':'<div class="empty">'+(LIST.length?'Ничего не нашлось':'Новые изделия разбираем в чате с Claude: готовый расчёт появится здесь')+'</div>'; }
 function make(){ api({vapi:'newcalcnew',name:'Новое изделие'}).then(function(r){ if(!r.ok) return say(r.error,'bad'); show(r); var n=el('nm'); if(n){ n.focus(); n.select(); } }); }
 function open1(id){ clearTimeout(T); api({vapi:'newcalcget',id:id,img:'1'}).then(function(r){ if(!r.ok) return say(r.error,'bad'); show(r); }); }
 
@@ -110,13 +110,13 @@ function bar(){ var b=busy(), d=V.data, has=d&&d.parts.length;
     +(b?'<span class="pill info">⏳ <span id="stg">'+esc(V.stage||'считаю')+'</span></span><button class="sec sm" onclick="stop()">Остановить</button>':'')
     +'<div class="end">'+(V.usage?'<span class="meta" title="Сколько стоило распознавание этого изделия">распознавание '+n1(V.usage.usd*100)/100+' $</span>':'')
     +'<button class="sec ib" onclick="del()" title="Удалить расчёт">🗑</button>'
-    +(has?'<button class="sec" onclick="open3d()" title="Покрутить изделие, сложить, разобрать на детали">3D</button>':'')+(b?'':'<button class="'+(has?'sec':'')+'" onclick="ai()">'+(has?'Разобрать заново':'Разобрать по фото')+'</button>'+(has?'<button onclick="nest()">Разложить на листы</button>':''))+'</div>'; }
+    +(has?'<button class="sec" onclick="open3d()" title="Покрутить изделие, сложить, разобрать на детали">3D</button>':'')+(!b&&has?'<button onclick="nest()">Разложить на листы</button>':'')+'</div>'; }
 var ORD={bad:0,warn:1};
 function body(){ var d=V.data||{parts:[],hw:[],questions:[],checks:[],alts:{}}, h='', b=busy();
   h+='<div class="sec top"><div><div class="phs">'+IMGS.map(function(u,i){ return '<div class="ph"><img src="'+u+'" alt="Фото '+(i+1)+'" onclick="zoomImg('+i+')">'+(b?'':'<button onclick="dropPhoto('+i+')" title="Убрать фото" aria-label="Убрать фото">×</button>')+'</div>'; }).join('')
     +(!b&&IMGS.length<6?'<div class="ph add" role="button" tabindex="0" onclick="el(\'fp\').click()" onkeydown="if(event.key===\'Enter\')el(\'fp\').click()"><span style="font:var(--t-title)">＋</span>'+(IMGS.length?'ещё фото':'фото: общий вид, сбоку, места соединений')+'</div>':'')+'</div></div>'
     +'<div><textarea id="note" placeholder="Что важно знать: габариты, материал, чем крепится, что съёмное" onchange="save({note:this.value})"'+(b?' disabled':'')+'>'+esc(V.note)+'</textarea></div></div>';
-  var qs1=d.questions||[]; if(qs1.length) h+='<div class="sec"><div class="sh"><h2>Чего не видно на фото</h2><span class="sub2">первый вариант уже взят в расчёт; ответите иначе — нажмите «Разобрать заново»</span></div>'+qs1.map(function(q,i){
+  var qs1=d.questions||[]; if(qs1.length) h+='<div class="sec"><div class="sh"><h2>Чего не видно на фото</h2><span class="sub2">первый вариант уже взят в расчёт; другой ответ напишите в чат Claude</span></div>'+qs1.map(function(q,i){
       return '<div class="ask">'+esc(q.text)+'<div class="chips">'+q.options.map(function(o,j){ return '<button class="chip'+(q.answer===o?' on':'')+'" onclick="ans('+i+','+j+')">'+esc(o)+'</button>'; }).join('')
         +'<input placeholder="свой ответ" value="'+esc(q.answer&&q.options.indexOf(q.answer)<0?q.answer:'')+'" onchange="ansT('+i+',this.value)"></div></div>'; }).join('')+'</div>';
   var ck=(d.checks||[]).slice().sort(function(a,c){ return ORD[a.level]-ORD[c.level]; });
@@ -227,13 +227,11 @@ function addFile(inp){ var f=inp.files[0]; inp.value=''; if(!f) return; say('Ч�
 function run(v){ api({vapi:v,id:V.id}).then(function(r){ if(!r.ok) return say(r.error,'bad'); show(r); }); }
 function open3d(){ CHAIN.then(function(){ return api({vapi:'newcalc3d',id:V.id}); }).then(function(r){ if(!r.ok) return say(r.error,'bad'); var m={}; V.data.parts.forEach(function(p){ m[p.id]=p.mat; }); r.parts.forEach(function(p){ p.mat=m[p.id]; }); tw3d(r); }); }
 function nest(){ CHAIN.then(function(){ run('newcalcnest'); }); }
-function ai(){ if(!IMGS.length) return say('Сначала добавьте фото изделия','warn'); if(!(V.data&&V.data.parts.length)) return CHAIN.then(function(){ run('newcalcai'); });
-  ask('Разобрать заново?','Список деталей и крепежа соберётся с нуля по фото, заметке и вашим ответам. Ручные правки деталей пропадут.','Разобрать',function(){ CHAIN.then(function(){ run('newcalcai'); }); }); }
 function stop(){ api({vapi:'newcalcstop',id:V.id}); }
 function del(){ ask('Удалить расчёт?','«'+V.name+'» пропадёт из списка.','Удалить',function(){ api({vapi:'newcalcdel',id:V.id}).then(function(r){ if(!r.ok) return say(r.error,'bad'); home(); }); }); }
 var OK1=null; function ask(t,b,ok,fn){ OK1=fn; el('dlgT').textContent=t; el('dlgB').textContent=b; el('dlgF').innerHTML='<button class="sec" onclick="shut()">Отмена</button><button onclick="shut();OK1()">'+ok+'</button>'; el('dlg').style.display='flex'; }
 function shut(){ el('dlg').style.display='none'; }
-function rules(){ api({vapi:'newcalcrules'}).then(function(r){ if(!r.ok) return say(r.error,'bad'); el('dlgT').textContent='Как мы соединяем детали'; el('dlgB').innerHTML='<div class="sub2" style="margin-bottom:var(--s-2)">Этого не видно на фото, поэтому программа берёт отсюда. Чем точнее правила, тем меньше ошибок.</div><textarea id="rl" style="width:100%;min-height:46vh;box-sizing:border-box">'+esc(r.text)+'</textarea>';
+function rules(){ api({vapi:'newcalcrules'}).then(function(r){ if(!r.ok) return say(r.error,'bad'); el('dlgT').textContent='Как мы соединяем детали'; el('dlgB').innerHTML='<div class="sub2" style="margin-bottom:var(--s-2)">Этого не видно на фото. По этим правилам Claude собирает новое изделие в чате.</div><textarea id="rl" style="width:100%;min-height:46vh;box-sizing:border-box">'+esc(r.text)+'</textarea>';
   el('dlgF').innerHTML='<button class="sec" onclick="shut()">Отмена</button><button onclick="rulesSave()">Сохранить</button>'; el('dlg').style.display='flex'; }); }
 function rulesSave(){ api({vapi:'newcalcrules',text:el('rl').value}).then(function(r){ shut(); say(r.ok?'Правила сохранены':r.error,r.ok?'ok':'bad'); }); }
 function dxf(gi){ var p=V.cost.picks[gi]; api({vapi:'newcalcdxf',id:V.id,mat:p.mat,sheet:p.sheet,picks:p.picks.map(function(k){ return k[0]; }).join(',')}).then(function(r){ if(!r.ok) return say(r.error,'bad'); var a=document.createElement('a'); a.href=URL.createObjectURL(new Blob([r.dxf],{type:'application/dxf'})); a.download=(V.name+' — '+p.sheet).replace(/[\\\/:*?"<>|]/g,' ')+'.dxf'; document.body.appendChild(a); a.click(); document.body.removeChild(a); }); }
