@@ -47,6 +47,10 @@
   .ch text{ font:var(--t-tiny); fill:var(--muted); } .ch line{ stroke:var(--line); }
   .tip{ position:absolute; top:var(--s-2); pointer-events:none; background:var(--card); border:1px solid var(--line2); border-radius:var(--r-xs); box-shadow:var(--shadow-pop); padding:var(--s-1) var(--s-2); font:var(--t-small); white-space:nowrap; }
   .lr{ display:flex; gap:var(--s-2); align-items:center; margin:var(--s-1) 0 2px; } .lr input{ flex:1 1 auto; min-width:0; margin:0; } .lr .sub2{ flex:none; }
+  .pals{ display:grid; grid-template-columns:repeat(auto-fit,minmax(260px,1fr)); gap:var(--s-3); } .palc{ background:var(--card); border:1px solid var(--line); border-radius:var(--r-card); padding:var(--s-3); min-width:0; }
+  .palc .pn{ font:var(--t-heading); margin:2px 0; } .palc svg{ width:100%; height:auto; display:block; margin-top:var(--s-2); }
+  .palw{ fill:#D8CDBB; stroke:#9A8A6E; } .pbx{ fill:#E9CFA6; stroke:#8A6A3B; } .pst{ fill:#C79A5B; stroke:#6F5330; } .pout{ fill:none; stroke:var(--accent); stroke-dasharray:26 16; }
+  .palc text{ font-size:54px; fill:var(--muted); } .palc text.pl{ fill:var(--accent-text); } .palc line{ stroke:var(--muted); }
   .cols{ display:grid; grid-template-columns:minmax(0,1fr) minmax(0,1fr); gap:var(--s-4); } .cols>div{ min-width:0; }
   #bd .tbl-wrap{ max-height:none; } td.num{ white-space:nowrap; }
   .nm{ flex:1 1 220px; min-width:0; max-width:420px; font:var(--t-heading); }
@@ -123,7 +127,7 @@ function body(){ var d=V.data||{parts:[],hw:[],questions:[],checks:[],alts:{}}, 
   if(d.parts.length) h+='<div class="sec"><div class="sh"><h2>Проверка</h2>'+(ck.length?'':'<span class="pill ok">замечаний нет</span>')+'</div>'+ck.map(function(c){ return '<div class="chk"><span class="pill '+(c.level==='bad'?'bad':'warn')+'">'+(c.level==='bad'?'ошибка':'проверить')+'</span><span>'+(c.part?'<b>'+esc(c.part)+'</b>: ':'')+esc(c.text)+'</span></div>'; }).join('')+'</div>';
   h+='<div class="sec"><div class="sh"><h2>Детали</h2>'+(d.parts.length?'<span class="sub2">на одно изделие: '+d.parts.reduce(function(a,p){ return a+p.qty; },0)+' шт</span>':'')+(b?'':'<div class="end">'+(d.parts.length>1?'<select aria-label="Покрытие всем деталям" onchange="coatAll(this.value)"><option value="">покрытие всем…</option>'+coatOpts('',1)+'</select>':'')+'<button class="sec sm" onclick="el(\'fc\').click()" title="Файл станка или чертёж: детали возьмутся из него точно">Из файла .tap / .dxf</button><button class="sec sm" onclick="addPart()">＋ Деталь</button></div>')+'</div>'
     +(d.parts.length?'<div class="parts">'+d.parts.map(partCard).join('')+'</div>':'<div class="empty">Деталей пока нет</div>')+'</div>';
-  if(d.parts.length) h+=sheetsHtml(d)+'<div class="sec cols"><div>'+hwHtml(d)+'</div><div>'+costHtml(d)+'</div></div>'+'<div class="sec cols"><div>'+labHtml()+'</div><div>'+fullHtml()+'</div></div>';
+  if(d.parts.length) h+=sheetsHtml(d)+'<div class="sec cols"><div>'+hwHtml(d)+'</div><div>'+costHtml(d)+'</div></div>'+'<div class="sec cols"><div>'+labHtml()+'</div><div>'+fullHtml()+'</div></div>'+palHtml();
   el('bd').innerHTML=h; if(b){ var f=el('bd').querySelectorAll('input,select,textarea,.ask button'), i; for(i=0;i<f.length;i++) f[i].disabled=true; } }
 function pic(p,cls){ var g=p.geo; if(p.kind==='stick') return p.L>0&&p.D>0?'<svg viewBox="-4 -4 '+(p.L+8)+' '+(p.D+8)+'"><rect class="wood" vector-effect="non-scaling-stroke" width="'+p.L+'" height="'+p.D+'" rx="2"/></svg>':'<span class="sub2">нет размеров</span>';
   if(p.kind==='buy') return '<span class="sub2">покупное</span>'; if(!g||!g.ok) return '<span class="sub2">'+esc(g&&g.err||'нет контура')+'</span>';
@@ -184,6 +188,18 @@ function labHtml(){ var L=V.labour; if(!L) return ''; var b=busy(), o=function(l
       +(L.pack.rows.length?'<span class="sub2">'+L.pack.rows.map(function(x){ return esc(x.op)+(x.what&&x.what!==L.pack.eq?' ('+esc(x.what.replace(L.pack.eq,'').trim())+')':'')+' '+m2(x.sum); }).join(' · ')+'</span>':'')+'</td><td class="num">'+(L.pack.gap?'<span class="pill warn" style="white-space:normal;height:auto">'+esc(L.pack.gap)+'</span>':m2(L.pack.sum))+'</td></tr>'
     +'<tr><td><b>Итого работа'+(L.gaps?', без '+L.gaps+' поз. выше':'')+'</b></td><td class="num"><b>'+m2(L.labor)+' руб.</b></td></tr></tbody></table></div>'
     +'<div class="sub2" style="margin-top:var(--s-2)">Оценка до образца: работа на серию, не время одного образца.</div>'; }
+// Палета: считает сервер (pallet.ts), здесь только рисуем. Два варианта рядом в одном масштабе — видно, насколько груз шире поддона.
+function palSvg(v){ var x0=1e9,y0=1e9,x1=-1e9,y1=-1e9, h='', i, r;
+  for(i=0;i<5;i++) h+='<rect class="palw" stroke-width="4" x="0" y="'+(i*170)+'" width="1200" height="120"/>';
+  for(i=0;i<v.rects.length;i++){ r=v.rects[i]; x0=Math.min(x0,r[0]); y0=Math.min(y0,r[1]); x1=Math.max(x1,r[0]+r[2]); y1=Math.max(y1,r[1]+r[3]); h+='<rect class="'+(r[4]?'pst':'pbx')+'" stroke-width="5" x="'+r[0]+'" y="'+r[1]+'" width="'+r[2]+'" height="'+r[3]+'"/>'; }
+  h+='<rect class="pout" stroke-width="9" x="0" y="0" width="1200" height="800"/><text class="pl" x="0" y="-125">поддон 1200 × 800</text>';
+  if(v.rects.length){ var by=Math.max(800,y1)+70, bx=Math.max(1200,x1)+70;
+    h+='<line stroke-width="4" x1="'+x0+'" x2="'+x1+'" y1="'+by+'" y2="'+by+'"/><line stroke-width="4" x1="'+x0+'" x2="'+x0+'" y1="'+(by-22)+'" y2="'+(by+22)+'"/><line stroke-width="4" x1="'+x1+'" x2="'+x1+'" y1="'+(by-22)+'" y2="'+(by+22)+'"/><text text-anchor="middle" x="'+((x0+x1)/2)+'" y="'+(by+66)+'">'+v.L+' мм</text>'
+      +'<line stroke-width="4" x1="'+bx+'" x2="'+bx+'" y1="'+y0+'" y2="'+y1+'"/><line stroke-width="4" x1="'+(bx-22)+'" x2="'+(bx+22)+'" y1="'+y0+'" y2="'+y0+'"/><line stroke-width="4" x1="'+(bx-22)+'" x2="'+(bx+22)+'" y1="'+y1+'" y2="'+y1+'"/><text text-anchor="middle" transform="translate('+(bx+62)+','+((y0+y1)/2)+') rotate(90)">'+v.W+' мм</text>'; }
+  return '<svg viewBox="-130 -200 1640 1280" role="img" aria-label="Раскладка коробок на поддоне, вид сверху">'+h+'</svg>'; }
+function palHtml(){ var P=V.pallet; if(!P) return '';
+  return '<div class="sec"><div class="sh"><h2>На палете</h2><span class="sub2">высота до 1,80 м'+(P.gross?', вес до 1 т':'')+' · коробка снаружи '+P.out.join(' × ')+' мм'+(P.gross?', '+n1(P.gross)+' кг':'')+'</span></div><div class="pals">'+P.vars.map(function(v){
+    return '<div class="palc"><b>'+(v.over?'Со свесом до 10 см':'Без свеса')+'</b>'+(v.n?'<div class="pn">'+v.n+' шт'+(v.kg?' · '+v.kg+' кг':'')+'</div><div class="sub2">'+(v.stand?v.flat+' плашмя + '+v.stand+' стоя':v.per+' в ряду × '+v.rows+' '+(v.rows%10===1&&v.rows%100!==11?'ряд':v.rows%10>1&&v.rows%10<5&&(v.rows%100<10||v.rows%100>20)?'ряда':'рядов'))+' · высота '+String((v.high/1000).toFixed(2)).replace('.',',')+' м'+(v.cut?' · меньше, чтобы уложиться в 1 т':'')+(v.kg?'':' · вес коробки не задан')+'</div>':'<div class="pn">не помещается</div>')+palSvg(v)+'</div>'; }).join('')+'</div></div>'; }
 function fullHtml(){ var F=V.full; if(!F) return ''; var low=F.gaps?'не меньше ':'', row=function(t,v,b){ return '<tr><td>'+(b?'<b>'+t+'</b>':t)+'</td><td class="num">'+(b?'<b>'+m2(v)+' руб.</b>':m2(v))+'</td></tr>'; };
   return '<div class="sh"><h2>Себестоимость</h2><span class="sub2">ручки — в разделе «Себестоимость»</span></div><div class="tbl-wrap"><table class="tbl sm"><tbody>'
     +row('Материалы',F.mat)+row('Работа по расценкам',F.labor)+row('Передачи между операциями и сушка',F.complexity)+row('Снабжение, мастера, начальство, премии — '+n1(F.peoplePct)+' %',F.people)+row('Налоги с зарплаты — '+n1(F.taxPct)+' %',F.tax)
