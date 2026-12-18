@@ -7,6 +7,7 @@
 <script src="tw-config.js"></script>
 <script src="tw-shape.js?v=5"></script>
 <script src="tw-detcard.js?v=15"></script>
+<script src="tw-pallet.js?v=1"></script>
 <title>Тигервуд — Товары</title>
 <style>
   .card{ margin-bottom:var(--s-4); } .card + .card{ margin-top:0; }
@@ -180,11 +181,8 @@ var REGCOLS=[
   {k:'boxSize',t:'Коробка', edit:1, cls:'dim'},
   {k:'boxW',   t:'Брутто кор., кг', edit:1, cls:'dim'},
   {k:'boxNet', t:'Нетто кор., кг', edit:1, cls:'dim'},
-  {k:'palL',   t:'Пал: Д', edit:1, cls:'dim'},
-  {k:'palW',   t:'Пал: Ш', edit:1, cls:'dim'},
-  {k:'palH',   t:'Пал: В', edit:1, cls:'dim'},
-  {k:'palQty', t:'Пал: шт', edit:1, cls:'dim'},
-  {k:'palGross',t:'Пал: брутто', edit:1, cls:'dim'},
+  // палету считает сервер от размера и веса коробки: без свеса · со свесом до 10 см (18.12.2026)
+  {k:'_pal',   t:'На палете'},
   {k:'warranty',t:'Гар.', edit:1, cls:'dim'}
 ];
 var ARTPARTS=[['brand','Бренд'],['equip','Оборудование'],['model','Модель'],['size','Размер'],['color','Цвет'],['pack','Комплектация']];
@@ -229,6 +227,8 @@ function applyData(pr,ac,cat,mc){
     p._mat=ci.matAssembled?'✔':'';
     p._share=(ci.laborShare!=null)?ci.laborShare:'';
     p._hasComp=!!ci.hasComp;
+    // для сортировки колонки «На палете»: по числу без свеса
+    p._pal=p.pal?('00000'+p.pal[0]).slice(-5):'';
   });
 }
 function cacheSave(pr,ac,cat,mc){
@@ -329,7 +329,7 @@ function renderBody(){
   regBar('','');                   // счётчик и «колонки / развернуть» — только на самом реестре
   var ap=$('app'); if(ap) ap.className=(CMPV||CARD!==null)?'incard':'';
   if(CMPV){ b.innerHTML=compareHtml(); return; }
-  if(CARD!==null){ b.innerHTML=cardView(); compRender(); cardTab(CTAB);
+  if(CARD!==null){ b.innerHTML=cardView(); compRender(); cardTab(CTAB); palCard();
     var cm=$('cardMain'); if(cm){ cm.addEventListener('input',cardTouched); cm.addEventListener('change',cardTouched); }
     return; }
   if(TAB==='reg'){
@@ -485,6 +485,8 @@ function regView(){
         if(c.k==='_cost') return '<td onclick="openCard(\''+sq+'\')" style="text-align:right;font-variant-numeric:tabular-nums">'+(p._cost?p._cost.toLocaleString('ru-RU',{minimumFractionDigits:2}):'')+'</td>';
         if(c.k==='_mcost') return '<td onclick="openCard(\''+sq+'\')" style="text-align:right;font-variant-numeric:tabular-nums;white-space:nowrap"'+(p._mgaps?' title="не посчитано строк: '+p._mgaps+' — материалов не меньше этой суммы; что не заполнено — в карточке, вкладка «Состав»"':'')+'>'
           +(p._mcost?(p._mgaps?'<span class="dim">≥ </span>':'')+p._mcost.toLocaleString('ru-RU',{minimumFractionDigits:2}):(p._mgaps?'<span class="dim" title="материалы не посчитаны">—</span>':''))+'</td>';
+        if(c.k==='_pal') return '<td class="dim" onclick="openCard(\''+sq+'\')" style="white-space:nowrap" title="на палете до 1,80 м: без свеса · со свесом до 10 см">'
+          +(p.pal?p.pal[0]+' · '+p.pal[1]+(String(p.boxW||'').trim()?'':' <span style="color:var(--muted)">нет веса</span>'):'<span style="color:var(--muted)">нет размера</span>')+'</td>';
         if(c.k==='_share') return '<td class="dim" onclick="openCard(\''+sq+'\')" style="text-align:right">'+(p._share!==''?p._share+'%':'')+'</td>';
         if(c.k==='_asm') return '<td style="text-align:center;white-space:nowrap">'
           +'<span class="pill '+(p._asm?'ok':'mute')+'" style="cursor:pointer" onclick="asmTgl(\''+sq+'\')" title="отметка директора: товар полностью расписан по операциям">оп. '+(p._asm?'✔':'☐')+'</span> '
@@ -851,6 +853,19 @@ function detBack(force){ var b=BACKTO; if(!b) return;
   cardBack(1);
   if(b.sec&&window.top!==window){ try{ window.top.postMessage({tw:'go',id:b.sec},'*'); }catch(e){} } else history.back();
 }
+// «Возим сейчас» одной строкой: штук · размер палеты · брутто
+function palFact(d){ var a=[], t=function(v){ return String(v||'').trim(); };
+  if(t(d.palQty)) a.push(t(d.palQty)+' шт'); if(t(d.palL)||t(d.palW)||t(d.palH)) a.push([t(d.palL)||'?',t(d.palW)||'?',t(d.palH)||'?'].join('×')+' мм'); if(t(d.palGross)) a.push(t(d.palGross)+' кг');
+  return a.length?a.join(' · '):'не записано'; }
+// Блок «На палете» в карточке: считает сервер и по ещё не сохранённым размеру и весу
+var PALC={key:null,html:''}, PALT=0;
+function palCardSoon(){ clearTimeout(PALT); PALT=setTimeout(palCard,500); }
+function palCard(){ var b=$('palBox'), s=$('c_boxSize'), w=$('c_boxW'); if(!b||!s) return;
+  var key=s.value.trim()+'|'+(w?w.value.trim():''); if(key===PALC.key){ b.innerHTML=PALC.html; return; }
+  if(!s.value.trim()){ PALC={key:key,html:'<span style="font:var(--t-small);color:var(--muted)">На палете: впишите размер коробки — посчитается само</span>'}; b.innerHTML=PALC.html; return; }
+  api({vapi:'palletcalc',box:s.value.trim(),gross:w?w.value.trim():''}).then(function(r){ var P=r&&r.pallet;
+    PALC={key:key,html:P?'<div style="font:var(--t-small);color:var(--muted);margin-bottom:var(--s-2)">На палете · считается само, до 1,80 м'+(P.gross?' и до 1 т':'')+'</div>'+twPalletCards(P):'<span style="font:var(--t-small);color:var(--muted)">На палете: размер коробки — три числа, например 630*440*70</span>'};
+    var x=$('palBox'), s2=$('c_boxSize'), w2=$('c_boxW'); if(x&&s2&&s2.value.trim()+'|'+(w2?w2.value.trim():'')===key) x.innerHTML=PALC.html; }); }
 function fld(id,label,val,ph,wide,listId,oninput){
   return '<div'+(wide?' style="grid-column:1/-1"':'')+'><label class="f">'+label+'</label><input id="c_'+id+'" value="'+esc(val||'')+'"'
     +(ph?' placeholder="'+esc(ph)+'"':'')+(listId?' list="'+listId+'"':'')+(oninput?' oninput="'+oninput+'"':'')+'></div>';
@@ -957,16 +972,19 @@ function cardView(){
       +'</div></div>';
   }
   h+='<div class="card"><b>📦 Упаковка и логистика</b><div class="grid" style="margin-top:var(--s-2)">'
-    +fld('boxSize','Размер коробки',d.boxSize,'630*440*70')
-    +fld('boxW','Брутто коробки, кг',d.boxW,'паллетовка: брутто строки = штук × это')
+    +fld('boxSize','Коробка снаружи, мм',d.boxSize,'630*440*70',0,'','palCardSoon()')
+    +fld('boxW','Брутто коробки, кг',d.boxW,'паллетовка: брутто строки = штук × это',0,'','palCardSoon()')
     +fld('boxNet','Нетто коробки, кг',d.boxNet,'паллетовка: нетто строки = штук × это')
+    +'</div><div id="palBox" style="margin-top:var(--s-3)"></div>'
+    // что записано руками про палету, не пересчитывается: так возим сейчас
+    +'<details class="dsum"><summary>Возим сейчас: '+esc(palFact(d))+'</summary><div class="grid" style="margin-top:var(--s-2)">'
     +fld('palL','Паллета: длина',d.palL)
     +fld('palW','Паллета: ширина',d.palW)
     +fld('palH','Паллета: высота',d.palH)
     +fld('palQty','На паллете, шт',d.palQty)
     +fld('palNet','Паллета: нетто, кг',d.palNet)
     +fld('palGross','Паллета: брутто, кг',d.palGross)
-    +'</div></div>';
+    +'</div></details></div>';
   h+='</div>';
   if(!isNew) h+='<div id="cardComp" style="display:none"><div id="bomSec"></div><div id="compSec"></div><div id="bomMatSec"></div></div><div id="cardMats" style="display:none"><div id="matsSec"></div></div>';
   return h;
