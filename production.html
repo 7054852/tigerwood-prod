@@ -1252,11 +1252,11 @@ function loadAudit(){
 
 // ── ДЕТАЛЬ: полная карточка одного заказа ──
 // печать открываем ОТДЕЛЬНОЙ вкладкой: из iframe шелла на бумагу уехал бы весь интерфейс
-function inventSheet(id){
+function inventSheet(id,block){
   // ⚠ ТОКЕН В ССЫЛКУ ОБЯЗАТЕЛЕН. Ведомость открывается ОТДЕЛЬНОЙ вкладкой, а из Telegram это
   // внешний браузер — у него свой localStorage, токена там нет, и страница встречала
   // «🔒 Нужен вход». Один ?tgid= строгий режим не пускает: личность берётся из подписи.
-  var u='inventory.html?batch='+encodeURIComponent(id)+(TGID?('&tgid='+encodeURIComponent(TGID)):'');
+  var u='inventory.html?batch='+encodeURIComponent(id)+(block?'&block='+encodeURIComponent(block):'')+(TGID?('&tgid='+encodeURIComponent(TGID)):'');
   var tk=twTok(); if(tk) u+='&tok='+encodeURIComponent(tk);
   window.open(u,'_blank');
 }
@@ -1827,6 +1827,8 @@ function summaryMatrixHtml(id,r){
   // новый учёт: у каждой операции детали есть место (деталь × отделка) — строки строим по местам, без стрелок
   var LED=all.every(function(o){ return o.level==='изделие'||o.place; });
   var CM=LED&&cntOn(id); if(CM) CNT.info={};
+  // переучёт одного блока (владелец 19.12.2026: «по шведским стенкам, не задевая весь заказ»): на экране только он
+  if(CM&&CNT.block){ CNT.common=sharedOf(blocks[COMMON],CNT.block); if(blocks[CNT.block]) order=[CNT.block]; }
   return (CNTDONE&&CNTDONE.id===id&&!CM?cntDoneHtml():'')+order.map(function(key,bi){
     var b=blocks[key], cols=opColumns(b.ops), rows=[], idx={}, grp=opGroups(b.ops), qc=opQc(b.ops);
     b.ops.forEach(function(o){
@@ -1933,7 +1935,8 @@ function summaryMatrixHtml(id,r){
       :(left>0.001?'<div class="sumtodo muted">ждущих деталей нет — всё, что осталось, упирается в предыдущие операции</div>':'<div class="sumtodo ok">✓ все операции закрыты</div>');
     return '<div class="pcard'+(isOpen?' open':'')+'" id="'+cid+'">'
       +'<div class="phead" onclick="this.parentNode.classList.toggle(\'open\');fitWraps()"><span class="pcar">▸</span>'
-      +'<span class="pname">'+esc(b.title)+' <span class="muted">· '+plural(rows.filter(function(x){ return !x.sub&&!x.cont; }).length,'деталь','детали','деталей')+' · осталось '+r1(left)+' · лежит '+r1(lying)+'</span></span></div>'
+      +'<span class="pname">'+esc(b.title)+' <span class="muted">· '+plural(rows.filter(function(x){ return !x.sub&&!x.cont; }).length,'деталь','детали','деталей')+' · осталось '+r1(left)+' · лежит '+r1(lying)+'</span></span>'
+        +(LED&&!CM&&!isPart(id)?'<button class="sec sm" title="пересчитать только этот блок — остальной заказ не изменится" data-b="'+esc(key)+'" onclick="event.stopPropagation();cntStart(\''+id+'\',this.getAttribute(\'data-b\'))">📋 Переучёт</button>':'')+'</div>'
       +'<div class="pbody">'+todoLine+packLine(rows)+(key===COMMON?'':matSlot(id,'e',key,bi))+'<div class="tbl-wrap flwrap"><table class="tbl floor mx">'+mxHead(cols,false,grp,qc)+'<tbody>'+body+'</tbody></table></div></div></div>';
   }).join('')
   +(CM?cntBarHtml(id):'')
@@ -1945,19 +1948,24 @@ function summaryMatrixHtml(id,r){
 var CNT=null, CNTDONE=null, CSEP='§§';
 function cntOn(id){ return !!(CNT&&CNT.id===id&&CNT.K); }
 function ledOrder(r){ var n=0, ok=true; ((r&&r.products)||[]).forEach(function(p){ (p.ops||[]).forEach(function(o){ if(o.level==='изделие') return; n++; if(!o.place) ok=false; }); }); return ok&&n>0; }
-function countBtn(id){ if(cntOn(id)){ showPTab(id,'sum'); return; } var r=OPSR[id]; if(r&&!isPart(id)&&ledOrder(r)) cntStart(id); else inventSheet(id); }
+/* имена общих деталей, которые входят и в этот блок: они считаются своим блоком «Общие детали» */
+function sharedOf(b,eq){ var l=[]; ((b&&b.ops)||[]).forEach(function(o){ if(o.eq===eq&&l.indexOf(o.detail)<0) l.push(o.detail); }); return l; }
+function cntBlk(b){ return b==='§общие'?'Общие детали':(b||''); }
+function countBtn(id){ if(cntOn(id)&&!CNT.block){ showPTab(id,'sum'); return; } var r=OPSR[id]; if(r&&!isPart(id)&&ledOrder(r)) cntStart(id); else inventSheet(id); }
 function cntIso(){ var d=new Date(), z=function(n){ return (n<10?'0':'')+n; }; return d.getFullYear()+'-'+z(d.getMonth()+1)+'-'+z(d.getDate()); }
 function cntRu(iso){ return String(iso||'').split('-').reverse().join('.'); }
 function cntDraw(id){ var sum=$('pan_sum_'+id); if(sum&&OPSR[id]){ sum.innerHTML=sumHtml(id); fitWraps(); } }
-function cntStart(id){
+function cntStart(id,block){
+  // уже считаем другой блок или весь заказ — сначала дописать его цифры, он останется черновиком
+  if(CNT){ cntFlush(function(ok){ if(!ok){ flashMsg('Не все цифры записались — повторите'); return; } CNT=null; cntStart(id,block); }); return; }
   showPTab(id,'sum'); flashMsg('Готовлю переучёт…');
-  api({vapi:'invstart',batch:id,date:cntRu(cntIso())}).then(function(s){
+  api({vapi:'invstart',batch:id,date:cntRu(cntIso()),block:block||''}).then(function(s){
     if(!s||!s.ok){ flashMsg((s&&s.error)||'не удалось начать переучёт'); return; }
     return api({vapi:'invkeys',inv:s.invId}).then(function(k){
       if(!k||!k.ok){ flashMsg((k&&k.error)||'не удалось начать переучёт'); return; }
-      CNT={ id:id, inv:s.invId, K:k, vals:{}, colv:k.colVals||{}, pend:{}, mark:{}, info:{}, saving:0, t:null };
+      CNT={ id:id, inv:s.invId, block:k.block||'', K:k, vals:{}, colv:k.colVals||{}, pend:{}, mark:{}, info:{}, saving:0, t:null };
       Object.keys(k.vals||{}).forEach(function(x){ CNT.vals[x]=String(k.vals[x]); });
-      CNTDONE=null; cntDraw(id);
+      CNTDONE=null; cntDraw(id); if(CNT.block){ var sp=$('pan_sum_'+id), cd=sp&&sp.querySelector('.pcard'); if(cd){ cd.classList.add('open'); fitWraps(); cd.style.scrollMarginTop='120px'; cd.scrollIntoView(true); } }
       var n=Object.keys(CNT.vals).length; if(s.resumed&&n) flashMsg('Продолжаем начатый переучёт: в нём уже '+plural(n,'цифра','цифры','цифр'));
     });
   }).catch(function(){ flashMsg('сеть недоступна'); });
@@ -2050,9 +2058,9 @@ function cntFlush(cb){
   }).catch(function(){ fail('сеть недоступна'); });
 }
 function cntBarHtml(id){
-  return '<div class="cntbar"><b>📋 Переучёт</b><span class="muted small" title="серая цифра в клетке — сколько сейчас по программе; пустая клетка — не считали; Enter — клетка ниже">впишите, сколько лежит после операции</span><span class="msg" id="cntst"></span>'
-    +'<span class="end"><button class="sec" title="печатный лист, фото листа, история переучётов" onclick="inventSheet(\''+id+'\')">🖨 Лист и история</button>'
-    +'<button class="sec" title="выйти из ввода; вписанное сохранится черновиком — продолжите кнопкой «Переучёт»" onclick="cntClose()">Отложить</button>'
+  return '<div class="cntbar"><b>📋 Переучёт'+(CNT.block?': '+esc(cntBlk(CNT.block)):'')+'</b><span class="muted small" title="серая цифра в клетке — сколько сейчас по программе; пустая клетка — не считали; Enter — клетка ниже">впишите, сколько лежит после операции</span><span class="msg" id="cntst"></span>'
+    +'<span class="end"><button class="sec" title="печатный лист, фото листа, история переучётов" onclick="inventSheet(\''+id+'\',CNT&&CNT.block)">🖨 Лист и история</button>'
+    +'<button class="sec" title="выйти из ввода; вписанное сохранится черновиком — продолжите той же кнопкой «Переучёт»" onclick="cntClose()">Отложить</button>'
     +'<button class="sec" onclick="cntDiscard()">Удалить черновик</button>'
     +'<button onclick="cntApplyAsk()">Провести…</button></span></div>';
 }
@@ -2071,30 +2079,30 @@ function cntPreview(partial){
     if(has){ n++; if(Math.abs(v-i.was)>0.001||re) ch.push({ i:i, now:r1(v)+(re?' · по цветам: '+(cl.list.filter(function(c){ return by[c.id]>0; }).map(function(c){ return esc(c.name)+' '+r1(by[c.id]); }).join(', ')||'цвет не указан'):'') }); } else if(!partial&&i.was>0.001){ zero.push(i); zq+=i.was; } });
   return { n:n, ch:ch, zero:zero, zq:r1(zq) };
 }
-function cntApplyAsk(){ if(!CNT) return; cntSt('записываю…'); cntFlush(function(ok){ if(!ok){ flashMsg('Не все цифры записались — повторите'); return; } cntSt('<span class="ok">✓ записано</span>'); cntApplyDlg(true); }); }
+function cntApplyAsk(){ if(!CNT) return; cntSt('записываю…'); cntFlush(function(ok){ if(!ok){ flashMsg('Не все цифры записались — повторите'); return; } cntSt('<span class="ok">✓ записано</span>'); cntApplyDlg(!CNT.block); }); }
 function cntApplyDlg(partial){
   var p=cntPreview(partial), line=function(i){ return esc(i.name)+(i.tag?' · '+esc(i.tag):'')+' · '+esc(i.op); };
   var day=(document.getElementById('cntdate')||{}).value||cntIso();
-  var body='<div class="tabs seg"><button class="'+(partial?'on':'')+'" onclick="cntApplyDlg(true)">Только вписанное</button><button class="'+(partial?'':'on')+'" onclick="cntApplyDlg(false)">Полный переучёт</button></div>'
-    +'<div class="small" style="margin:var(--s-2) 0">'+(partial?'Меняются только вписанные клетки, остальные остаются как были.':'Пересчитан весь заказ: в системе останутся ровно вписанные цифры, <b>пустая клетка = 0</b>.'+(CNT&&CNT.K.shop?' Детали на участках общие — ноль встанет для всех заказов.':''))+'</div>'
+  var body='<div class="tabs seg"><button class="'+(partial?'on':'')+'" onclick="cntApplyDlg(true)">Только вписанное</button><button class="'+(partial?'':'on')+'" onclick="cntApplyDlg(false)">'+(CNT.block?'Весь блок':'Полный переучёт')+'</button></div>'
+    +'<div class="small" style="margin:var(--s-2) 0">'+(partial?'Меняются только вписанные клетки, остальные остаются как были.':(CNT.block?'Пересчитан блок «'+esc(cntBlk(CNT.block))+'»: в нём останутся':'Пересчитан весь заказ: в системе останутся')+' ровно вписанные цифры, <b>пустая клетка = 0</b>.'+(CNT.block?' Остальные блоки не меняются.'+(CNT.common&&CNT.common.length?' Общие детали ('+esc(CNT.common.join(', '))+') тоже — они в блоке «Общие детали».':''):'')+(CNT&&CNT.K.shop?' Детали на участках общие — ноль встанет для всех заказов.':''))+'</div>'
     +'<label class="small">Дата переучёта <input type="date" id="cntdate" value="'+day+'" max="'+cntIso()+'"></label>'
     +'<div class="small" style="margin-top:var(--s-2)">Вписано клеток: <b>'+p.n+'</b> · изменят остаток: <b>'+p.ch.length+'</b></div>'
     +(p.ch.length?'<div class="cntlist">'+p.ch.map(function(x){ return '<div>'+line(x.i)+': '+x.i.was+' → <b>'+x.now+'</b></div>'; }).join('')+'</div>':'')
     +(p.zero.length?'<div class="small err" style="margin-top:var(--s-2)">Станут нулём (не вписаны): '+plural(p.zero.length,'клетка','клетки','клеток')+', сейчас там лежит '+p.zq+' шт</div><div class="cntlist">'+p.zero.map(function(i){ return '<div>'+line(i)+': '+i.was+' → <b>0</b></div>'; }).join('')+'</div>':'')
     +'<div class="small muted" style="margin-top:var(--s-2)">Наряды и зарплата не меняются. Проведённый переучёт можно отменить целиком.</div>';
-  askDlg('Провести переучёт', body, function(ov, close){
+  askDlg('Провести переучёт'+(CNT.block?' · '+cntBlk(CNT.block):''), body, function(ov, close){
     if(partial&&!p.n){ pdaskErr(ov,'ничего не вписано'); return false; }
     var me=CNT, ok=ov.querySelector('#pdaskOk'), d=(ov.querySelector('#cntdate')||{}).value||cntIso();
     ok.disabled=true; pdaskErr(ov,''); var m=ov.querySelector('#pdaskM'); if(m){ m.className='msg'; m.textContent='провожу…'; }
     api({vapi:'invapply',inv:me.inv,date:cntRu(d),partial:partial?'1':''}).then(function(r){
       if(!r||!r.ok){ ok.disabled=false; pdaskErr(ov,(r&&r.error)||'сервер не ответил'); return; }
-      close(); CNT=null; CNTDONE={ id:me.id, inv:r.invId||me.inv, changed:p.ch.length+p.zero.length, partial:partial }; loadOps(me.id);
+      close(); CNT=null; CNTDONE={ id:me.id, inv:r.invId||me.inv, changed:p.ch.length+p.zero.length, partial:partial, block:me.block }; loadOps(me.id);
     }).catch(function(){ ok.disabled=false; pdaskErr(ov,'сеть недоступна'); });
-    return false; }, partial?'Провести':'Провести полный');
+    return false; }, partial?'Провести':CNT.block?'Провести блок':'Провести полный');
 }
 function cntDoneHtml(){
-  return '<div class="cntdone"><b>✓ Переучёт проведён</b><span class="small">'+(CNTDONE.partial?'только вписанное':'полный')+' · изменено клеток: '+CNTDONE.changed+'</span>'
-    +'<span class="end" style="margin-left:auto;display:flex;gap:var(--s-2)"><button class="sec" onclick="inventSheet(\''+CNTDONE.id+'\')">Отчёт и история</button><button class="sec" onclick="cntUndo()">↩ Отменить переучёт</button>'
+  return '<div class="cntdone"><b>✓ Переучёт проведён</b><span class="small">'+(CNTDONE.block?esc(cntBlk(CNTDONE.block))+' · ':'')+(CNTDONE.partial?'только вписанное':CNTDONE.block?'весь блок':'полный')+' · изменено клеток: '+CNTDONE.changed+'</span>'
+    +'<span class="end" style="margin-left:auto;display:flex;flex-wrap:wrap;gap:var(--s-2)"><button class="sec" onclick="inventSheet(\''+CNTDONE.id+'\')">Отчёт и история</button><button class="sec" onclick="cntUndo()">↩ Отменить переучёт</button>'
     +'<button class="sec" onclick="CNTDONE=null;cntDraw(CUR)">Скрыть</button></span></div>';
 }
 function cntUndo(){
