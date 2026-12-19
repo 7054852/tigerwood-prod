@@ -20,13 +20,13 @@ window.tw3d=function(r){ var wait=mk('div','position:fixed;inset:0;z-index:60;ba
 function packed(r){ var ps=r.parts.slice(), inst=r.pack.inst.slice(); r.pack.fill.forEach(function(x,i){ var a=[1e9,1e9,-1e9,-1e9]; x.r[0].forEach(function(q){ a=[Math.min(a[0],q[0]),Math.min(a[1],q[1]),Math.max(a[2],q[0]),Math.max(a[3],q[1])]; });
     ps.push({id:'fill'+i,name:x.name,qty:1,kind:x.kind,T:x.h,L:a[2]-a[0],B:a[3]-a[1],lay:[{a:0,b:x.h,g:[x.r]}]}); inst.push({id:'fill'+i,f:x.f,ex:x.ex}); });
   return {name:r.name,parts:ps,asm:{inst:inst},stale:r.packStale,box:r.pack.box}; }
-function show(src,pk){ var r=pk?packed(src):src, T=THREE, rn=new T.WebGLRenderer({antialias:true,alpha:true,preserveDrawingBuffer:true}), by={}, i; r.parts.forEach(function(p){ by[p.id]=p; });
+function show(src,pk,lk){ var r=pk?packed(src):src, T=THREE, rn=new T.WebGLRenderer({antialias:true,alpha:true,preserveDrawingBuffer:true}), by={}, i; r.parts.forEach(function(p){ by[p.id]=p; });
   var asm=r.asm||flat(r.parts), N=1; asm.inst.forEach(function(x){ N=Math.max(N,x.f.length); });
   // ─── окно ───
   var box=mk('div','position:fixed;inset:0;z-index:60;background:var(--bg);overflow:hidden'), was=document.body.style.overflow; box.setAttribute('role','dialog'); box.setAttribute('aria-label','3D: '+r.name); document.body.style.overflow='hidden'; document.body.appendChild(box);
   rn.domElement.style.cssText='display:block;touch-action:none;outline:none'; box.appendChild(rn.domElement);
   var card='background:var(--card);border:1px solid var(--line);border-radius:var(--r-card);', head=mk('div',card+'position:absolute;left:12px;top:12px;max-width:min(420px,calc(100% - 92px));padding:var(--s-2) var(--s-3)'), ttl=mk('div','font:var(--t-strong);overflow-wrap:anywhere',r.name), inf=mk('div','font:var(--t-small);color:var(--muted);min-height:36px'); head.appendChild(ttl);
-  if(src.pack){ var sw=mk('div','display:flex;gap:var(--s-2);margin:var(--s-2) 0'); head.appendChild(sw); [['Изделие',false],['В коробке',true]].forEach(function(v){ var b=mk('button','margin:0',v[0]); b.className=v[1]===!!pk?'sm':'sec sm'; b.setAttribute('aria-pressed',String(v[1]===!!pk)); b.onclick=function(){ if(v[1]!==!!pk){ close(); show(src,v[1]); } }; sw.appendChild(b); }); }
+  if(src.pack){ var sw=mk('div','display:flex;gap:var(--s-2);margin:var(--s-2) 0'); head.appendChild(sw); [['Изделие',false],['В коробке',true]].forEach(function(v){ var b=mk('button','margin:0',v[0]); b.className=v[1]===!!pk?'sm':'sec sm'; b.setAttribute('aria-pressed',String(v[1]===!!pk)); b.onclick=function(){ if(v[1]!==!!pk){ close(); show(src,v[1],cur); } }; sw.appendChild(b); }); }
   head.appendChild(inf); box.appendChild(head);
   var x=mk('button','position:absolute;right:12px;top:12px;margin:0;width:44px;min-height:44px;padding:0','×'); x.className='sec'; x.title='Закрыть'; x.setAttribute('aria-label','Закрыть 3D'); x.onclick=close; box.appendChild(x);
   var dock=mk('div',card+'position:absolute;left:50%;bottom:12px;transform:translateX(-50%);width:min(640px,calc(100% - 24px));box-sizing:border-box;padding:var(--s-3);display:flex;flex-wrap:wrap;gap:var(--s-2) var(--s-3);align-items:center'); box.appendChild(dock);
@@ -49,7 +49,8 @@ function show(src,pk){ var r=pk?packed(src):src, T=THREE, rn=new T.WebGLRenderer
   var faceY=face.clone(); faceY.needsUpdate=true; faceY.rotation=Math.PI/2;
   var ply=tex(64,256,function(g){ for(var i=0;i<13;i++){ g.fillStyle=i%2?'#b98f5c':'#e8d0a8'; g.fillRect(0,i*256/13,64,256/13+1); } });
   var rod=tex(256,64,function(g){ g.fillStyle='#ecd8b6'; g.fillRect(0,0,256,64); for(var i=0;i<70;i++){ g.strokeStyle='rgba(176,134,84,'+(0.05+rnd()*0.16)+')'; g.beginPath(); var y=rnd()*256; g.moveTo(y,0); g.lineTo(y,64); g.stroke(); } });
-  function mat(map,c){ return new T.MeshStandardMaterial(c?{color:new T.Color(c).convertSRGBToLinear(),roughness:0.55}:{map:map,roughness:0.62}); }
+  // v — деталь под лаком или маслом: дерево чуть темнее и с блеском, так покрытое отличается от шлифованного
+  function mat(map,c,v){ var m=new T.MeshStandardMaterial(c?{color:new T.Color(c).convertSRGBToLinear(),roughness:0.55}:{map:map,roughness:v?0.4:0.62}); if(v&&!c) m.color=new T.Color('#f9ebd2').convertSRGBToLinear(); return m; }
   var cache={};
   function geos(p){ if(cache[p.id]) return cache[p.id]; var out=[], g;
     if(p.kind==='stick'){ if(p.D>0&&p.L>0){ g=new T.CylinderGeometry(p.D/2,p.D/2,p.L,32); g.rotateZ(-Math.PI/2); g.translate(p.L/2,0,0); out.push(g); } }
@@ -78,8 +79,14 @@ function show(src,pk){ var r=pk?packed(src):src, T=THREE, rn=new T.WebGLRenderer
     else { cyl(a*0.8,a*0.88,-a*0.55,0); screw(a/2,0,L); hex(-a*0.55,a*0.38); }
     return out; }
   // краска по цветам: штуки идут в том порядке, в каком цвета записаны в детали
-  var used={}; function paint(p){ var k=used[p.id]=(used[p.id]||0)+1, j, c=p.colours||[]; if(p.coat!=='paint'&&p.coat!=='paint1') return ''; for(j=0;j<c.length;j++){ k-=c[j].qty; if(k<=0) return hex(c[j].name); } return c.length?'#d8d8d4':''; }
-  var grp=[]; asm.inst.forEach(function(s){ var p=by[s.id]; if(!p) return; var g=new T.Group(), c=paint(p), w=c?null:mdf(p.mat), pl=p.B>p.L?faceY:face, m=p.kind==='card'||p.kind==='bag'?mat(null,p.kind==='bag'?'#e59a4c':'#8fa9d6'):p.kind==='stick'?mat(rod,c):w?[mat(null,w.face),mat(null,w.raw),mat(null,w.raw)]:[mat(pl,c),mat(ply,c),mat(pl,c)]; geos(p).forEach(function(q){ var k=new T.Mesh(q,m); k.castShadow=k.receiveShadow=!pk; g.add(k); }); g.userData={p:p,f:s.f,ex:s.ex}; sc.add(g); grp.push(g); s.g=g; });
+  // расцветки (looks): первая — покрытие самих деталей, дальше варианты; у детали из варианта своё покрытие и цвета
+  var LK=src.looks&&src.looks.length?[{name:src.look||'Основной',parts:{}}].concat(src.looks):[], cur=Math.min(lk||0,Math.max(0,LK.length-1));
+  function coated(p,i){ return LK.length&&LK[i].parts[p.id]||p; }
+  function named(){ ttl.textContent=r.name+(LK.length?' · '+LK[cur].name:''); } named();
+  var used={}; function paint(p0){ var p=coated(p0,cur), k=used[p0.id]=(used[p0.id]||0)+1, j, c=p.colours||[]; if(p.coat!=='paint'&&p.coat!=='paint1') return ''; for(j=0;j<c.length;j++){ k-=c[j].qty; if(k<=0) return hex(c[j].name); } return c.length?'#d8d8d4':''; }
+  function skin(p){ var c=paint(p), w=c?null:mdf(p.mat), pl=p.B>p.L?faceY:face, o=coated(p,cur), v=o.coat==='lak'||o.coat==='oil';
+    return p.kind==='card'||p.kind==='bag'?mat(null,p.kind==='bag'?'#e59a4c':'#8fa9d6'):p.kind==='stick'?mat(rod,c,v):w?[mat(null,w.face),mat(null,w.raw),mat(null,w.raw)]:[mat(pl,c,v),mat(ply,c,v),mat(pl,c,v)]; }
+  var grp=[]; asm.inst.forEach(function(s){ var p=by[s.id]; if(!p) return; var g=new T.Group(), m=skin(p); geos(p).forEach(function(q){ var k=new T.Mesh(q,m); k.castShadow=k.receiveShadow=!pk; g.add(k); }); g.userData={p:p,f:s.f,ex:s.ex}; sc.add(g); grp.push(g); s.g=g; });
   var hws=[], hn={}, hp={}; (asm.hw||[]).forEach(function(h){ hn[h.name]=(hn[h.name]||0)+1; });
   (asm.hw||[]).forEach(function(h){ var o=asm.inst[h.of], g=new T.Group(); if(!o||!o.g) return; var d=new T.Vector3(h.d[0],h.d[1],h.d[2]).normalize(), m={s:steel.clone(),t:new T.MeshStandardMaterial({map:thr,metalness:0.45,roughness:0.4}),h:hole.clone(),w:mat(rod)};
     (hp[h.name]=hp[h.name]||hwParts(h.name)).forEach(function(q){ var k=new T.Mesh(q[0],q[2]?[m[q[1]],m[q[2]]]:m[q[1]]); k.castShadow=k.receiveShadow=true; g.add(k); });
@@ -88,6 +95,17 @@ function show(src,pk){ var r=pk?packed(src):src, T=THREE, rn=new T.WebGLRenderer
   // стенки коробки полупрозрачные: видно, что лежит внутри
   if(pk) (function(){ var b=r.box, t=4, m=new T.MeshStandardMaterial({color:new T.Color('#b98a52').convertSRGBToLinear(),roughness:0.9,transparent:true,opacity:0.32,depthWrite:false}), dno=m.clone(); dno.opacity=0.9;
     [[b.L+2*t,t,b.W+2*t,b.L/2,-t/2,-b.W/2],[b.L+2*t,b.H,t,b.L/2,b.H/2,t/2],[b.L+2*t,b.H,t,b.L/2,b.H/2,-b.W-t/2],[t,b.H,b.W,-t/2,b.H/2,-b.W/2],[t,b.H,b.W,b.L+t/2,b.H/2,-b.W/2]].forEach(function(q,i){ var k=new T.Mesh(new T.BoxGeometry(q[0],q[1],q[2]),i?m:dno); k.position.set(q[3],q[4],q[5]); k.receiveShadow=!i; sc.add(k); }); })();
+
+  // квадратик расцветки: полоски её красок; красок нет — тон дерева (под лаком темнее)
+  var sws=[]; if(LK.length){ var sw2=mk('div','display:flex;gap:var(--s-2);align-items:center;flex-wrap:wrap'); sw2.setAttribute('role','group'); sw2.setAttribute('aria-label','Расцветка'); dock.appendChild(sw2);
+    LK.forEach(function(l,i){ var cs=[], seen={}, wood='';
+      src.parts.forEach(function(p){ var o=coated(p,i), w=mdf(p.mat); if(o.coat==='paint'||o.coat==='paint1') (o.colours||[]).forEach(function(x){ var c=hex(x.name); if(x.name&&!seen[c]){ seen[c]=1; cs.push(c); } }); else if(!wood) wood=w?w.face:o.coat==='lak'||o.coat==='oil'?'#d9b77f':'#ecd8b6'; });
+      if(!cs.length) cs=[wood||'#ecd8b6']; cs=cs.slice(0,8);
+      var b=mk('button','margin:0;padding:0;width:40px;min-width:40px;min-height:40px;border:1px solid var(--line);border-radius:10px;background:linear-gradient(90deg,'+cs.map(function(c,j){ return c+' '+(j*100/cs.length)+'% '+((j+1)*100/cs.length)+'%'; }).join(',')+')');
+      b.title=l.name; b.setAttribute('aria-label','Расцветка: '+l.name); b.onclick=function(){ dress(i); }; sw2.appendChild(b); sws.push(b); }); }
+  function marks(){ sws.forEach(function(b,j){ b.setAttribute('aria-pressed',String(j===cur)); b.style.outline=j===cur?'2px solid var(--accent)':'none'; b.style.outlineOffset='2px'; }); } marks();
+  // сменить расцветку: материалы деталей ставятся заново, штуки одного вида получают цвета в прежнем порядке
+  function dress(i){ cur=i; used={}; grp.forEach(function(g){ var old=g.children[0]&&g.children[0].material, m=skin(g.userData.p); g.children.forEach(function(k){ k.material=m; }); [].concat(old||[]).forEach(function(x){ x.dispose(); }); }); named(); marks(); choose(sel); }
 
   // ─── положение ───
   var fold=0, exp=0, run=null, dirty=1, A=new T.Quaternion(), B=new T.Quaternion();
