@@ -39,6 +39,7 @@
   .sh .end select{ margin:0; width:auto; min-height:32px; height:32px; padding-top:0; padding-bottom:0; }
   .wood{ fill:#E9CFA6; stroke:#8A6A3B; } .hole{ fill:var(--card); } .pock{ fill:#8FB7DE; stroke:#4E7BA8; }
   .sht{ fill:var(--card); stroke:var(--line2); }
+  .rst{ fill:rgba(60,160,90,.10); stroke:#3C9A5A; stroke-dasharray:6 4; } .rstt{ fill:#2E7D46; font-weight:600; }
   .chk{ display:flex; gap:var(--s-2); align-items:flex-start; padding:var(--s-1) 0; font:var(--t-small); } .chk .pill{ flex:none; }
   .ask{ padding:var(--s-3); border:1px solid var(--line); border-radius:var(--r-ctl); margin-bottom:var(--s-2); background:var(--card); } .ask .chips{ margin-top:var(--s-2); } .ask input{ flex:1 1 180px; min-width:0; }
   .shs{ display:flex; flex-wrap:wrap; gap:var(--s-3); } .shc{ background:var(--card); border:1px solid var(--line); border-radius:var(--r-card); padding:var(--s-3); flex:0 1 440px; min-width:0; }
@@ -147,8 +148,12 @@ function partCard(p,i){ var c=(V.data.checks||[]).filter(function(x){ return x.p
 
 // ═══ листы и партия ═══
 function grp(key){ var g=V.nest?V.nest.groups:[], i; for(i=0;i<g.length;i++) if(g[i].key===key) return g[i]; return null; }
-function sheetSvg(g,sh){ var by={}; V.data.parts.forEach(function(p){ by[p.id]=p; }); var m=8, stk=function(q){ var p=by[g.ids[q.t]]; return p&&p.geo&&p.geo.ok?'<g transform="translate('+q.x+','+q.y+') rotate('+q.a+')">'+shape(p.geo)+'</g>':''; };
-  return '<svg viewBox="'+(-m)+' '+(-m)+' '+(g.W+2*m)+' '+(g.H+2*m)+'"><g transform="translate(0,'+g.H+') scale(1,-1)"><rect class="sht" vector-effect="non-scaling-stroke" width="'+g.W+'" height="'+g.H+'"/>'+sh.map(stk).join('')+'</g></svg>'; }
+// остаток листа: свободные прямоугольники с размерами, чтобы было видно, какой кусок уйдёт на склад
+function restSvg(rs){ return (rs||[]).map(function(r){ var x=r[0], y=r[1], w=r[2], h=r[3], up=w<h&&w<420, f=Math.max(26,Math.min(64,(up?h:w)/7,(up?w:h)/1.6));
+  return '<rect class="rst" vector-effect="non-scaling-stroke" x="'+x+'" y="'+y+'" width="'+w+'" height="'+h+'"/><text class="rstt" font-size="'+f+'" text-anchor="middle" transform="translate('+(x+w/2)+','+(y+h/2)+') scale(1,-1)'+(up?' rotate(-90)':'')+'" dy="'+f*0.35+'">'+w+' × '+h+'</text>'; }).join(''); }
+function restTxt(rs){ return rs&&rs.length?' · остаток '+rs.map(function(r){ return r[2]+'×'+r[3]; }).join(' и ')+' мм':''; }
+function sheetSvg(g,sh,rs){ var by={}; V.data.parts.forEach(function(p){ by[p.id]=p; }); var m=8, stk=function(q){ var p=by[g.ids[q.t]]; return p&&p.geo&&p.geo.ok?'<g transform="translate('+q.x+','+q.y+') rotate('+q.a+')">'+shape(p.geo)+'</g>':''; };
+  return '<svg viewBox="'+(-m)+' '+(-m)+' '+(g.W+2*m)+' '+(g.H+2*m)+'"><g transform="translate(0,'+g.H+') scale(1,-1)"><rect class="sht" vector-effect="non-scaling-stroke" width="'+g.W+'" height="'+g.H+'"/>'+restSvg(rs)+sh.map(stk).join('')+'</g></svg>'; }
 var SH=[];
 function sheetsHtml(d){ var c=V.cost, N=V.nest, h='<div class="sec"><div class="sh"><h2>Листы и партия</h2>'; SH=[];
   if(!d.parts.some(function(p){ return p.kind==='sheet'; })) return '';
@@ -160,7 +165,7 @@ function sheetsHtml(d){ var c=V.cost, N=V.nest, h='<div class="sec"><div class="
       var alt='<div class="chips" style="margin-top:var(--s-2)">'+gr.opts.map(function(x,oi){ var t=x.err?x.sheet+': '+x.err:x.sheet+' — '+n1(x.per)+' компл. с листа, выход '+Math.round(x.fill*100)+' %'; return '<span class="chip'+(x.sheet===sheet?' on':'')+'">'+esc(t)+(oi?'<button class="sec sm" style="min-height:0;padding:0 4px;border:0;background:none" title="Убрать формат" onclick="altDel('+gi+','+oi+')">×</button>':'')+'</span>'; }).join('')+(busy()?'':'<input list="dlsheet" placeholder="＋ другой лист для сравнения" style="flex:1 1 200px;min-width:0" onchange="altAdd('+gi+',this.value)">')+'</div>';
       if(!g||!g.patterns) return o+'</div><div class="note bad">'+esc(gr.opts[0].err||'не разложено')+'</div>'+alt+'</div>';
       o+='<button class="sec sm" style="margin-left:auto" onclick="dxf('+gi+')" title="Чертёж листов в миллиметрах: открывается в CorelDRAW и программах станка">DXF для Corel</button></div>';
-      p.picks.forEach(function(k){ var pt=g.patterns[k[0]]; pt.sheets.forEach(function(sh,si){ SH.push([g,sh]); o+='<div style="margin-bottom:var(--s-2)" onclick="zoomSheet('+(SH.length-1)+')">'+sheetSvg(g,sh)+'</div><div class="sub2">'+(pt.sheets.length>1?'лист '+(si+1)+' из '+pt.sheets.length+' на '+pt.n+' компл.':pt.n+' компл. на листе')+(k[1]>1?' × '+k[1]+(pt.sheets.length>1?'':' л.'):'')+' · занято '+Math.round(pt.fill*100)+' %'+(pt.gap<900?' · между деталями не меньше '+n1(pt.gap)+' мм':'')+'</div>'; }); });
+      p.picks.forEach(function(k){ var pt=g.patterns[k[0]]; pt.sheets.forEach(function(sh,si){ var rs=pt.rest&&pt.rest[si]; SH.push([g,sh,rs]); o+='<div style="margin-bottom:var(--s-2)" onclick="zoomSheet('+(SH.length-1)+')">'+sheetSvg(g,sh,rs)+'</div><div class="sub2">'+(pt.sheets.length>1?'лист '+(si+1)+' из '+pt.sheets.length+' на '+pt.n+' компл.':pt.n+' компл. на листе')+(k[1]>1?' × '+k[1]+(pt.sheets.length>1?'':' л.'):'')+' · занято '+Math.round(pt.fill*100)+' %'+restTxt(rs)+(pt.gap<900?' · между деталями не меньше '+n1(pt.gap)+' мм':'')+'</div>'; }); });
       return o+alt+'</div>'; }).join('')+'</div></div>'; return h; }
 var CH=null;
 function chart(c){ CH=c; var W=720,H=180,l=44,b=22,t=8, mx=Math.max.apply(null,c.curve.map(function(x){ return x.sum; })), cap=Math.min(mx,c.low*3), st=(W-l)/c.curve.length, y=function(v){ return t+(H-b-t)*(1-Math.min(v,cap)/cap); }, s='';
@@ -245,7 +250,7 @@ function rules(){ api({vapi:'newcalcrules'}).then(function(r){ if(!r.ok) return 
 function rulesSave(){ api({vapi:'newcalcrules',text:el('rl').value}).then(function(r){ shut(); say(r.ok?'Правила сохранены':r.error,r.ok?'ok':'bad'); }); }
 function dxf(gi){ var p=V.cost.picks[gi]; api({vapi:'newcalcdxf',id:V.id,mat:p.mat,sheet:p.sheet,picks:p.picks.map(function(k){ return k[0]; }).join(',')}).then(function(r){ if(!r.ok) return say(r.error,'bad'); var a=document.createElement('a'); a.href=URL.createObjectURL(new Blob([r.dxf],{type:'application/dxf'})); a.download=(V.name+' — '+p.sheet).replace(/[\\\/:*?"<>|]/g,' ')+'.dxf'; document.body.appendChild(a); a.click(); document.body.removeChild(a); }); }
 function zoom(h){ el('zmB').innerHTML=h; el('zm').style.display='flex'; }
-function zoomImg(i){ zoom('<img src="'+IMGS[i]+'" alt="">'); } function zoomSheet(i){ zoom(sheetSvg(SH[i][0],SH[i][1])); }
+function zoomImg(i){ zoom('<img src="'+IMGS[i]+'" alt="">'); } function zoomSheet(i){ zoom(sheetSvg(SH[i][0],SH[i][1],SH[i][2])); }
 function zoomPart(i){ var p=V.data.parts[i]; zoom('<b>'+esc(p.name)+'</b> <span class="sub2">'+(p.kind==='stick'?'⌀'+n1(p.D)+' × '+n1(p.L):n1(p.L)+' × '+n1(p.B)+' × '+n1(p.T))+' мм'+(p.pockets&&p.pockets.length?' · голубое — карманы':'')+'</span>'+pic(p)); }
 document.onkeydown=function(e){ if((e.key||'')==='Escape'){ el('zm').style.display='none'; shut(); } };
 home();
