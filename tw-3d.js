@@ -40,6 +40,8 @@ function show(src,pk){ var r=pk?packed(src):src, T=THREE, rn=new T.WebGLRenderer
   // ─── сцена ───
   rn.setPixelRatio(Math.min(2,window.devicePixelRatio||1)); rn.outputEncoding=T.sRGBEncoding; rn.shadowMap.enabled=true; rn.shadowMap.type=T.PCFSoftShadowMap;
   var sc=new T.Scene(), cam=new T.PerspectiveCamera(32,1,10,40000), oc=new T.OrbitControls(cam,rn.domElement); oc.enableDamping=true; oc.dampingFactor=0.12; oc.maxPolarAngle=Math.PI*0.52;
+  // колесо и щипок двигают камеру сразу, внутри самого обработчика: без этой строки кадр после них не рисовался и приближение «зависало» до следующего движения мыши
+  oc.addEventListener('change',function(){ dirty=1; });
   sc.add(new T.HemisphereLight(0xffffff,0xb9aa98,0.72)); var sun=new T.DirectionalLight(0xfff4e4,0.78), fill=new T.DirectionalLight(0xdfe8ff,0.28); sun.castShadow=true; sun.shadow.mapSize.set(2048,2048); sun.shadow.bias=-0.0006; sun.shadow.normalBias=1.2; fill.position.set(-900,600,1200); sc.add(sun); sc.add(sun.target); sc.add(fill);
   var seed=7; function rnd(){ seed=(seed*16807)%2147483647; return seed/2147483647; }
   function tex(w,h,draw){ var c=document.createElement('canvas'); c.width=w; c.height=h; draw(c.getContext('2d')); var t=new T.CanvasTexture(c); t.wrapS=t.wrapT=T.RepeatWrapping; t.encoding=T.sRGBEncoding; t.anisotropy=8; return t; }
