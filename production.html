@@ -923,7 +923,7 @@ function openShop(){ VIEW='shop'; SHOP=null; window.scrollTo(0,0); app.innerHTML
     if(!r||!r.ok){ app.innerHTML='<div class="err">'+esc((r&&r.error)||'не загрузилось')+'</div>'; return; }
     SHOP=r; renderShop(); }).catch(function(){ if(VIEW==='shop') app.innerHTML='<div class="err">сеть недоступна</div>'; });
 }
-function shopView(v){ try{ localStorage.setItem('tw_prod_mx',v); }catch(e){} renderShop(); }
+function shopView(v){ try{ localStorage.setItem('tw_prod_mx',v); }catch(e){} keepRow(renderShop); }
 function renderShop(){
   if(VIEW!=='shop'||!SHOP) return; var r=SHOP, id=SHOPID, v=mxView();
   OPSR[id]=r; FLOORLOG[id]={};
@@ -1454,7 +1454,24 @@ function ptabsHtml(id){ return '<div class="ptabw" id="ptabw_'+id+'"><div class=
 /* вид таблиц: один на обе вкладки, хранится в tw_prod_mx */
 function viewBarHtml(){ var v=mxView(), T={done:'сколько прошло операцию; зелёное «+n» — подано, не принято; полоска — доля принятого',lie:'сколько деталей лежит в цехе после операции — всего, для всех заказов; как в ведомости переучёта',left:'сколько штук ещё предстоит по операции (нужно − сделано); с зелёным треугольником — сколько из них можно делать сейчас, серая «−N» — на сколько меньше стало за день'};
   return '<div class="mxsw">'+[['done','Сделано'],['lie','На участке'],['left','Осталось']].map(function(t){ return '<span class="'+(v===t[0]?'on':'')+'" title="'+esc(T[t[0]])+'" onclick="setViewAll(\''+t[0]+'\')">'+t[1]+'</span>'; }).join('')+'</div>'; }
-function setViewAll(v){ setMxView(v); setSumView(v); Array.prototype.forEach.call(document.querySelectorAll('.ptabv'), function(x){ x.innerHTML=viewBarHtml(); }); }
+/* смена вида не уводит экран (владелец 19.12.2026: «перепрыгивает на другие детали»): у клеток разных видов разная высота, а сводная
+   рисуется заново. Запоминаем строку у середины экрана и её место, после перерисовки ставим её туда же; боковую прокрутку таблиц — тоже */
+var _keepIn=false;
+function rowKey(tr){ var c=tr.cells&&tr.cells[0]; return c?String(c.textContent||'').replace(/\s+/g,' ').slice(0,80):''; }
+function keepRow(fn){
+  if(_keepIn) return fn();
+  var a=null, mid=(window.innerHeight||600)/2, trs=document.querySelectorAll('tbody tr'), i, r, lefts=[];
+  for(i=0;i<trs.length;i++){ if(!trs[i].offsetParent) continue; r=trs[i].getBoundingClientRect(); if(r.height>0&&r.bottom>mid){ a={i:i,top:r.top,key:rowKey(trs[i])}; break; } }
+  Array.prototype.forEach.call(document.querySelectorAll('.flwrap'), function(w){ lefts.push(w.scrollLeft); });
+  _keepIn=true; try{ fn(); } finally { _keepIn=false; }
+  var ws=document.querySelectorAll('.flwrap'); if(ws.length===lefts.length) for(i=0;i<ws.length;i++) if(lefts[i]&&ws[i].scrollLeft!==lefts[i]) ws[i].scrollLeft=lefts[i];
+  var fix=function(){ if(!a) return; var t=document.querySelectorAll('tbody tr'), x=null, j, k;
+    // та же строка обычно на том же месте по счёту; если состав строк изменился — ближайшая с тем же названием
+    for(k=0;k<120&&!x;k++){ j=a.i+(k%2?-(k+1)/2:k/2); if(t[j]&&t[j].offsetParent&&rowKey(t[j])===a.key) x=t[j]; }
+    if(x){ var d=x.getBoundingClientRect().top-a.top; if(Math.abs(d)>1) window.scrollBy(0,d); } };
+  fix(); if(window.requestAnimationFrame) window.requestAnimationFrame(fix);
+}
+function setViewAll(v){ keepRow(function(){ setMxView(v); setSumView(v); Array.prototype.forEach.call(document.querySelectorAll('.ptabv'), function(x){ x.innerHTML=viewBarHtml(); }); }); }
 function showPTab(id,t){
   PTAB[id]=t; try{ localStorage.setItem('tw_prod_tab',t); }catch(e){}
   PTABS.forEach(function(x){ var tb=$('ptab_'+x[0]+'_'+id), pn=$('pan_'+x[0]+'_'+id); if(tb) tb.className='ptab'+(x[0]===t?' on':''); if(pn) pn.classList.toggle('on',x[0]===t); });   // classList, не className — иначе слетает вид матриц (mxv-*)
@@ -1599,7 +1616,7 @@ var OVER={}, OVERI={};
 function jumpOver(id){
   var L=OVER[id]||[]; if(!L.length){ showPTab(id,'det'); return; }
   var i=OVERI[id]=((OVERI[id]===undefined?-1:OVERI[id])+1)%L.length;
-  setMxView('done'); jumpToOp(id,L[i].id);
+  setMxView0('done'); jumpToOp(id,L[i].id);
 }
 var RWPOOL={};
 /* две клетки «↺ шлифовка / ↺ перекраска»: keys — варианты (eq|model|detail) строки; в сводной — все цвета детали */
@@ -1796,7 +1813,8 @@ function prodMatrixCard(id,p,pi,flags){
 function mxView(){ try{ var v=localStorage.getItem('tw_prod_mx'); return v==='lie'||v==='left'?v:'done'; }catch(e){ return 'done'; } }
 function mxSwitchHtml(){ var v=mxView(); return '<div class="mxswrow mxswdet"><span class="mxswl">Вид таблиц:</span><div class="mxsw">'+[['done','Сделано'],['lie','На участке'],['left','Осталось']].map(function(t){ return '<span class="'+(v===t[0]?'on':'')+'" onclick="setMxView(\''+t[0]+'\')">'+t[1]+'</span>'; }).join('')+'</div>'
     +'<span class="muted small">'+(v==='done'?'сколько прошло каждую операцию и сколько подано':v==='lie'?'сколько деталей лежит после операции, как в ведомости переучёта':'сколько штук ещё предстоит по операции (нужно − сделано)')+'</span></div>'; }
-function setMxView(v){ try{ localStorage.setItem('tw_prod_mx',v); }catch(e){} applyMxView(); Array.prototype.forEach.call(document.querySelectorAll('.mxswrow.mxswdet'), function(x){ x.outerHTML=mxSwitchHtml(); }); fitWraps(); }   // только переключатель вкладки «Детали», у сводной свой
+function setMxView(v){ keepRow(function(){ setMxView0(v); }); }
+function setMxView0(v){ try{ localStorage.setItem('tw_prod_mx',v); }catch(e){} applyMxView(); Array.prototype.forEach.call(document.querySelectorAll('.mxswrow.mxswdet'), function(x){ x.outerHTML=mxSwitchHtml(); }); fitWraps(); }   // только переключатель вкладки «Детали», у сводной свой
 function applyMxView(){ Array.prototype.forEach.call(document.querySelectorAll('.ppan[id^=pan_det_]'), function(p){ p.classList.remove('mxv-done','mxv-lie','mxv-left'); p.classList.add('mxv-'+mxView()); }); }
 /* ── сводно по заказу: блоки по оборудованию, как в ведомости переучёта (владелец 27.10.2026); деталь одной строкой на все цвета,
    деталь нескольких оборудований — в блоке «Общие детали» в конце; клетка = лежат после операции, мелко — сделано / нужно ── */
@@ -2175,7 +2193,7 @@ function shareDiff(x){ var a=cellAll(x); return a!=null&&Math.abs(a-(Number(x.fa
 function isShop(id){ var r=OPSR[id]; return !!(r&&r.order&&r.order.shop); }
 /* вид сводной: можно делать / осталось / лежит — запоминается */
 function sumView(){ return mxView(); }   // один вид на обе вкладки
-function setSumView(v){ try{ localStorage.setItem('tw_prod_mx',v); }catch(e){} cntDraw(CUR); }
+function setSumView(v){ try{ localStorage.setItem('tw_prod_mx',v); }catch(e){} keepRow(function(){ cntDraw(CUR); }); }
 var OPSR={};
 /* ── заказ на общем складе цеха: детали на участках общие, заказ получает их по очереди ── */
 function shopLineHtml(id){ if(!isShop(id)||PART[id]||cntOn(id)) return ''; var Q=OPSR[id].order.shop, qq=Q.queue||[];
