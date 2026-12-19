@@ -38,6 +38,20 @@
     table.items .c-n{ width:56px; }
     table.items input.q{ max-width:50px; }
     .inm .sku{ display:none; }                   /* на телефоне артикул не нужен — он в подсказке */
+    /* телефон (19.12.2026): на 375 px колонке с названием не оставалось места (ширина 0, имя наезжало на цифры) —
+       имя и строка подрядчика идут во всю ширину, цифры под ними с подписями, кнопки справа */
+    table.items, table.items tbody{ display:block; }
+    table.items thead{ display:none; }
+    table.items tr{ display:flex; flex-wrap:wrap; align-items:center; gap:var(--s-1) var(--s-3); padding:var(--s-2) 0; border-bottom:1px solid var(--line); }
+    table.items td{ border:0; padding:0; }
+    table.items td.c-nm{ flex:0 0 100%; }
+    table.items td.num{ display:flex; align-items:center; gap:4px; width:auto; }
+    table.items td.num:before{ content:attr(data-l); color:var(--muted); font:var(--t-tiny); }
+    table.items td.c-x{ width:auto; margin-left:auto; }
+    table.items .grip{ display:none; }
+    table.items .iopt{ line-height:1.7; }
+    table.items .inm{ flex-wrap:wrap; }
+    table.items .inm b{ white-space:normal; }
   }
   /* компактная отметка «собрано» — пилюля темы (.pill.ok / .pill.warn) */
   /* ⚠ это отметка «состав изделия подтверждён в каталоге», а НЕ «работа завершена».
@@ -1274,6 +1288,15 @@ function trfSheet(id){
   var tk=twTok(); if(tk) u+='&tok='+encodeURIComponent(tk);
   window.open(u,'_blank');
 }
+/* значки шапки заказа («собрано», «по труду», «перевыполнено») — отдельно, чтобы обновлять их после правки состава, не перерисовывая карточку */
+function headPillsHtml(b){
+  var costSum=(b.modelsAssembled||0)+'/'+(b.modelsTotal||0);
+  var costCol=(b.modelsTotal&&b.modelsAssembled===b.modelsTotal)?'ok':(b.modelsAssembled?'warn':'bad');
+  var prodPill='<span class="pill'+(b.opsCount?'':' mute')+'" title="'+esc('готовность по труду: сделано по принятым нарядам ÷ нужно по расценкам'+(subPct(b)>0?('\nс учётом поданного (на проверке / ждёт ОТК): '+b.pctLaborSub+'%'):'')+(b.ourRub!=null?('\n'+OUR_T.replace(/<[^>]+>/g,'')+': '+money(b.ourRub||0)+' р'):''))+'">по труду <b>'+(b.pctLabor||0)+'%</b>'+(subPct(b)>0?' <span class="muted">+'+subPct(b)+'%</span>':'')+(b.ourRub!=null?' <span class="muted">· нам '+money(b.ourRub||0)+' р</span>':'')+'</span>';
+  return '<span class="pill '+costCol+'" title="'+esc('состав изделий подтверждён в каталоге: '+costSum+'\nтруд по расценкам: '+money(b.labor||0)+' р')+'">'+(costCol==='ok'?'✓ ':(costCol==='warn'?'⏳ ':'✕ '))+'собрано '+costSum+'</span>'
+    +prodPill
+    +(b.overflow?'<span class="pill bad" id="ovp_'+b.id+'" title="есть операции, сделанные сверх плана — нажми, чтобы перейти" onclick="jumpOver(\''+b.id+'\')" style="cursor:pointer">⚠ перевыполнено</span>':'');
+}
 function renderDetail(){
   var b=DETAIL; if(!b){ backToList(); return; }
   var id=b.id;
@@ -1284,10 +1307,7 @@ function renderDetail(){
   var opts=stList.map(function(s){return '<option'+(s===b.status?' selected':'')+'>'+esc(s)+'</option>';}).join('');
   var items=(b.items||[]).map(function(it){ return itemRowHtml(it,b.id); }).join('');
   var prio=b.prio==='срочно';
-  var costSum=(b.modelsAssembled||0)+'/'+(b.modelsTotal||0);
-  var costCol=(b.modelsTotal&&b.modelsAssembled===b.modelsTotal)?'ok':(b.modelsAssembled?'warn':'bad');
   var datalist='<datalist id="modlist">'+MODELS.map(function(m){ return '<option value="'+esc(modLabel(m))+'">'; }).join('')+'</datalist>';
-  var prodPill='<span class="pill'+(b.opsCount?'':' mute')+'" title="'+esc('готовность по труду: сделано по принятым нарядам ÷ нужно по расценкам'+(subPct(b)>0?('\nс учётом поданного (на проверке / ждёт ОТК): '+b.pctLaborSub+'%'):'')+(b.ourRub!=null?('\n'+OUR_T.replace(/<[^>]+>/g,'')+': '+money(b.ourRub||0)+' р'):''))+'">по труду <b>'+(b.pctLabor||0)+'%</b>'+(subPct(b)>0?' <span class="muted">+'+subPct(b)+'%</span>':'')+(b.ourRub!=null?' <span class="muted">· нам '+money(b.ourRub||0)+' р</span>':'')+'</span>';
   app.innerHTML=datalist
     +'<div class="bcard odet"><div class="ohead">'
     +'<div class="ohrow">'
@@ -1302,9 +1322,7 @@ function renderDetail(){
         +' <a href="javascript:void(0)" onclick="deadlineLog(\''+b.id+'\')" title="история изменений срока">🕘</a></span>'
       +(b.opsCount?'<span class="meta" id="olab_'+b.id+'" title="'+LABOR_T+'">'+laborLine(b)+'</span>':'')
       +'<span class="grow"></span>'
-      +'<span class="pill '+costCol+'" title="'+esc('состав изделий подтверждён в каталоге: '+costSum+'\nтруд по расценкам: '+money(b.labor||0)+' р')+'">'+(costCol==='ok'?'✓ ':(costCol==='warn'?'⏳ ':'✕ '))+'собрано '+costSum+'</span>'
-      +prodPill
-      +(b.overflow?'<span class="pill bad" id="ovp_'+b.id+'" title="есть операции, сделанные сверх плана — нажми, чтобы перейти" onclick="jumpOver(\''+b.id+'\')" style="cursor:pointer">⚠ перевыполнено</span>':'')
+      +'<span id="ohp_'+b.id+'" style="display:contents">'+headPillsHtml(b)+'</span>'
     +'</div>'
     // действия: кнопки компактные, одной строкой (на телефоне переносятся); удаление — последним
     +'<div class="ohrow acts">'
@@ -1606,6 +1624,8 @@ function renderOps(id,r){
     +trayHtml('Заказ по операциям', nO?plural(nO,'операция','операции','операций'):'', 'одна деталь идёт в нескольких изделиях — здесь сведено по заказу',
               '<div id="opsbyop_'+id+'">'+opsByOpHtml(id,dash)+'</div>');
   ptabCount(id,'det',nP?String(nP):''); ptabCount(id,'site',nG?String(nG):'');
+  // пометка «операции пересчитываются…» висела вечно: содержимое давно пишется во вкладки, а сама пометка стоит в этом блоке — снимаем её здесь
+  var oref=$('opsref_'+id); if(oref&&oref.parentNode) oref.parentNode.removeChild(oref);
   Array.prototype.forEach.call(box.parentNode.querySelectorAll('.pcard,.gcard'), function(c){ if(open[c.id]) c.classList.add('open'); });
   applyMxView(); fitWraps();
   OVER[id]=[]; (r.products||[]).forEach(function(p){ (p.ops||[]).forEach(function(o){ if(Number(o.over)>0) OVER[id].push({ id:o.id, text:p.model+' · '+o.detail+' · '+o.op+': сделано '+r1(o.ready)+' из '+r1(o.need)+' (+'+r1(o.over)+')' }); }); });
@@ -3136,9 +3156,10 @@ function pauseOrder(id,num,on){
   askDlg('Поставить '+num+' на паузу?', '<div class="small">Пока заказ на паузе, наряды по нему подать нельзя: рабочие не увидят его в списке заказов. Уже поданные наряды останутся. Снять с паузы — этой же кнопкой.</div>', function(ov, close){ go(close); return false; }, 'На паузу');
 }
 function togglePrio(id,on){ api({vapi:'setprio', batch:id, prio:on?'срочно':'обычный'}).then(function(){ if(VIEW==='detail') reloadDetail(); else load(); }); }
-function saveDone(id,sku,mod,v){
+function saveDone(id,itemId,v){
   var m=$('bm_'+id); if(m) m.textContent='…';
-  api({vapi:'batchdone', batch:id, sku:sku, mod:mod, done:v}).then(function(r){
+  /* по ID строки: товар бывает двумя строками заказа — «сами» и «у подрядчика» (19.12.2026) */
+  api({vapi:'batchdone', batch:id, item:itemId, done:v}).then(function(r){
     if(m) m.innerHTML=(r&&r.ok)?'<span class="ok">✓ на склад</span>':'<span class="err">'+esc((r&&r.error)||'ошибка')+'</span>'; setTimeout(reloadDetail,700);
   });
 }
@@ -3194,42 +3215,63 @@ function itemRowHtml(it,batchId){
       // оборудование + модель (22.10.2026: «Hill» есть у колец, упоров и стойки — по одной модели строки не различить)
       +'<div class="inm">'+asmBadge+'<b>'+esc(it.equip||it.model||it.sku||'—')+'</b>'+(it.equip&&it.model&&it.model!==it.equip?(' <span>'+esc(it.model)+'</span>'):'')
       +(it.sku?('<span class="sku">'+esc(it.sku)+'</span>'):'')+'</div>'+(it.optionsText?('<div class="iopt">'+esc(it.optionsText)+'</div>'):'')+subItemHtml(it)+'</td>'
-    +'<td class="num"><input class="q" value="'+it.qty+'" onchange="updItem(\''+it.id+'\',this.value)"></td>'
-    +'<td class="num">'+packedCellHtml(it)+'</td>'
-    +'<td class="num"><input class="q" value="'+(it.done||0)+'" onchange="saveDone(\''+batchId+'\',\''+esc(it.sku)+'\',\''+esc(it.model)+'\',this.value)"></td>'
-    +'<td class="num">'+shipCellHtml(it)+'</td>'
+    +'<td class="num" data-l="заказ"><input class="q" value="'+it.qty+'" onchange="updItem(\''+it.id+'\',this.value)"></td>'
+    +'<td class="num" data-l="упак.">'+packedCellHtml(it)+'</td>'
+    +'<td class="num" data-l="готово"><input class="q" value="'+(it.done||0)+'" onchange="saveDone(\''+batchId+'\',\''+it.id+'\',this.value)"></td>'
+    +'<td class="num" data-l="увезено">'+shipCellHtml(it)+'</td>'
     +'<td class="c-x"><span class="grip" title="перетащите строку, чтобы поменять порядок">☰</span><span class="imv"><button class="ic" title="выше" onclick="moveItem(\''+batchId+'\',\''+it.id+'\',-1)">▲</button><button class="ic" title="ниже" onclick="moveItem(\''+batchId+'\',\''+it.id+'\',1)">▼</button></span>'
-      +(it.contractor?'':'<button class="ic" title="отдать позицию подрядчику целиком (с упаковкой)" onclick="subItemDlg(\''+it.id+'\')">🤝</button>')
+      +(it.contractor?'':'<button class="ic" title="отдать подрядчику всю позицию или часть (с упаковкой)" onclick="subItemDlg(\''+it.id+'\')">🤝</button>')
       +'<button class="ic" title="убрать" onclick="rmItem(\''+it.id+'\')">🗑</button></td></tr>';
 }
-/* позиция целиком у подрядчика (18.11.2026): деталей и операций у неё нет — «привезли N из M», приёмка одной строкой, долг — в реестре подрядчиков */
+/* позиция у подрядчика (18.11.2026 — целиком; 19.12.2026 — и часть: товар стоит двумя строками, «сами» и «у подрядчика»): деталей и операций у неё нет —
+   «привезли N из M», приёмка одной строкой, долг — в реестре подрядчиков */
 function subItemHtml(it){ var c=it.contractor; if(!c) return '';
   var left=Math.max(0,(Number(it.qty)||0)-(c.received||0));
-  return '<div class="iopt">🤝 целиком у подрядчика: <b>'+esc(c.name)+'</b> · '+money(c.price)+' ₽/шт · привезли <b>'+c.received+'</b> из '+it.qty+(c.sum?(' · на '+money(c.sum)+' ₽'):'')
+  return '<div class="iopt">🤝 '+(c.part?'':'целиком ')+'у подрядчика: <b>'+esc(c.name)+'</b> · '+money(c.price)+' ₽/шт · привезли <b>'+c.received+'</b> из '+it.qty+(c.sum?(' · на '+money(c.sum)+' ₽'):'')
     +(left>0?' <a href="#" onclick="subSupplyDlg(\''+it.id+'\');return false">📥 принять</a>':' <span class="ok">✓ всё привезли</span>')
     +' · <a href="#" onclick="subItemDlg(\''+it.id+'\');return false">изменить</a>'
+    +(left>0?' · <a href="#" onclick="subBackDlg(\''+it.id+'\');return false">↩ вернуть себе</a>':'')
     +((c.supplies||[]).length?('<br><span class="muted">'+c.supplies.map(function(x){ return esc(x.date)+' — '+x.qty+' шт'+(x.note?(' ('+esc(x.note)+')'):'')+' <a href="#" title="отменить приёмку" onclick="subSupplyCancel(\''+x.id+'\');return false">✕</a>'; }).join(' · ')+'</span>'):'')+'</div>'; }
 function subItemOf(id){ var b=DETAIL, l=(b&&b.items)||[]; for(var i=0;i<l.length;i++) if(l[i].id===id) return l[i]; return null; }
-function subErr(r){ var m=document.getElementById('pdaskM'); if(m) m.textContent=(r&&r.error)||'сервер не ответил'; }
-function subItemDlg(id){ var it=subItemOf(id); if(!it) return; var c=it.contractor;
-  askDlg('Позиция целиком у подрядчика', '<div class="small" style="margin-bottom:8px">'+esc((it.equip||'')+' '+(it.model||''))+': подрядчик делает изделие полностью и сам упаковывает. Деталей и операций по этой позиции в заказе не будет — только «привезли N из M».</div>'
-    +'<label class="small">Подрядчик<br><select id="subWho" style="width:100%"><option value="">загружаю…</option></select></label>'
-    +'<label class="small" style="display:block;margin-top:8px">Цена за штуку, ₽<br><input id="subPrice" type="number" inputmode="decimal" min="0" step="0.01" style="width:100%" value="'+(c?c.price:'')+'" autocomplete="off"></label>'
-    +(c?'<div class="small" style="margin-top:8px"><a href="#" onclick="subItemBack(\''+id+'\');return false">↩ вернуть в своё производство</a></div>':''),
-    function(ov, close){ api({vapi:'itemcontractor', item:id, contractor:ov.querySelector('#subWho').value, price:ov.querySelector('#subPrice').value}).then(function(r){ if(!r||!r.ok){ subErr(r); return; } close(); reloadDetail(); }); return false; }, 'Сохранить');
+function subErr(r){ var m=document.getElementById('pdaskM'); if(m){ m.className='msg err'; m.textContent=(r&&r.error)||'сервер не ответил'; } }
+/* после записи: свежий состав с сервера, перерисовывается только таблица позиций — экран не прыгает, вкладки и прокрутка на месте */
+function subRefresh(close){ var id=CUR;
+  api({vapi:'batch', batch:id}).then(function(r){
+    if(close) close();
+    if(!r||!r.ok||!r.batch||CUR!==id){ reloadDetail(); return; }
+    DETAIL=r.batch; renderItems(id); var hp=$('ohp_'+id); if(hp) hp.innerHTML=headPillsHtml(DETAIL);
+    scheduleOpsRefresh(id); if(typeof loadMats==='function') loadMats(id);
+  }); }
+function subItemDlg(id){ var it=subItemOf(id); if(!it) return; var c=it.contractor, q=Number(it.qty)||0;
+  askDlg(c?'Позиция у подрядчика':'Отдать подрядчику', '<div class="small" style="margin-bottom:8px"><b>'+esc((it.equip||'')+' '+(it.model||''))+'</b> · в заказе '+q+' шт. Подрядчик делает изделие полностью и сам упаковывает.</div>'
+    +'<label class="small">Подрядчик<br><select id="subWho" style="width:100%;font-size:16px"><option value="">загружаю…</option></select></label>'
+    +'<label class="small" style="display:block;margin-top:8px">Цена за штуку, ₽<br><input id="subPrice" type="number" inputmode="decimal" min="0" step="0.01" style="width:100%;font-size:16px" value="'+(c?c.price:'')+'" autocomplete="off"></label>'
+    +(c?'':'<label class="small" style="display:block;margin-top:8px">Сколько штук отдать<br><input id="subQty" type="number" inputmode="numeric" min="1" max="'+q+'" step="1" style="width:100%;font-size:16px" value="'+q+'" autocomplete="off"></label>'
+      +'<div class="small muted" style="margin-top:4px">Остальное остаётся у нас: товар встанет в заказе двумя строками.</div>'),
+    function(ov, close){ var d={vapi:'itemcontractor', item:id, contractor:ov.querySelector('#subWho').value, price:ov.querySelector('#subPrice').value}, qe=ov.querySelector('#subQty');
+      // список подрядчиков ещё грузится или пуст: пустое имя сервер понял бы как «вернуть себе» — не отправляем
+      if(!d.contractor){ subErr({error:'выберите подрядчика'}); return false; }
+      if(qe) d.qty=qe.value;
+      api(d).then(function(r){ if(!r||!r.ok){ subErr(r); return; } subRefresh(close); }); return false; }, c?'Сохранить':'Отдать');
   api({vapi:'contractors'}).then(function(r){ var sel=document.getElementById('subWho'); if(!sel) return; var l=((r&&r.list)||[]).map(function(x){ return x.name; });
     if(c&&l.indexOf(c.name)<0) l.unshift(c.name);
     sel.innerHTML=l.length?l.map(function(n){ return '<option'+(c&&c.name===n?' selected':'')+'>'+esc(n)+'</option>'; }).join(''):'<option value="">подрядчиков нет — отметьте контрагента как подрядчика в «Подрядчиках»</option>'; }); }
-function subItemBack(id){ api({vapi:'itemcontractor', item:id, contractor:''}).then(function(r){ if(!r||!r.ok){ subErr(r); return; } var o=document.getElementById('pdask'); if(o) o.parentNode.removeChild(o); reloadDetail(); }); }
+/* вернуть себе: все непривезённые штуки или часть; вернули всё — строки товара сливаются в одну нашу */
+function subBackDlg(id){ var it=subItemOf(id); if(!it||!it.contractor) return; var c=it.contractor, q=Number(it.qty)||0, left=Math.max(0,q-(c.received||0));
+  askDlg('Вернуть себе', '<div class="small" style="margin-bottom:8px"><b>'+esc((it.equip||'')+' '+(it.model||''))+'</b> · у «'+esc(c.name)+'» '+q+' шт'+(c.received?(', привезли '+c.received):'')+'</div>'
+    +'<label class="small">Сколько штук вернуть<br><input id="backQty" type="number" inputmode="numeric" min="1" max="'+left+'" step="1" style="width:100%;font-size:16px" value="'+left+'" autocomplete="off"></label>'
+    +'<div class="small muted" style="margin-top:4px">Эти штуки будем делать сами.</div>',
+    function(ov, close){ api({vapi:'itemcontractor', item:id, contractor:'', qty:ov.querySelector('#backQty').value}).then(function(r){ if(!r||!r.ok){ subErr(r); return; } subRefresh(close); }); return false; }, 'Вернуть');
+}
 function subSupplyDlg(id){ var it=subItemOf(id); if(!it||!it.contractor) return; var c=it.contractor, left=Math.max(0,(Number(it.qty)||0)-(c.received||0));
   askDlg('Принять от подрядчика', '<div class="small" style="margin-bottom:8px">'+esc(c.name)+' · '+esc((it.equip||'')+' '+(it.model||''))+' · осталось привезти '+left+' шт · '+money(c.price)+' ₽/шт</div>'
     +'<label class="small">Привезли, шт<br><input id="supQty" type="number" inputmode="numeric" min="1" max="'+left+'" step="1" style="width:100%" value="'+left+'" autocomplete="off"></label>'
     +'<label class="small" style="display:block;margin-top:8px">Дата (пусто — сегодня)<br><input id="supDate" placeholder="дд.мм.гггг" style="width:100%" autocomplete="off"></label>'
     +'<label class="small" style="display:block;margin-top:8px">Примечание<br><input id="supNote" style="width:100%" autocomplete="off"></label>',
-    function(ov, close){ api({vapi:'itemsupply', item:id, qty:ov.querySelector('#supQty').value, date:ov.querySelector('#supDate').value, note:ov.querySelector('#supNote').value}).then(function(r){ if(!r||!r.ok){ subErr(r); return; } close(); reloadDetail(); }); return false; }, 'Принять');
+    function(ov, close){ api({vapi:'itemsupply', item:id, qty:ov.querySelector('#supQty').value, date:ov.querySelector('#supDate').value, note:ov.querySelector('#supNote').value}).then(function(r){ if(!r||!r.ok){ subErr(r); return; } subRefresh(close); }); return false; }, 'Принять');
 }
 function subSupplyCancel(sid){ askDlg('Отменить приёмку?', '<div class="small">Привезённые штуки уйдут из «Готово» позиции, долг подрядчику уменьшится.</div>',
-  function(ov, close){ api({vapi:'itemsupplycancel', id:sid}).then(function(r){ if(!r||!r.ok){ subErr(r); return; } close(); reloadDetail(); }); return false; }, 'Отменить приёмку'); }
+  function(ov, close){ api({vapi:'itemsupplycancel', id:sid}).then(function(r){ if(!r||!r.ok){ subErr(r); return; } subRefresh(close); }); return false; }, 'Отменить приёмку'); }
 /* порядок позиций (владелец 27.10.2026): ▲▼ — в этом порядке идут товары во всех вкладках и в ведомости; от него же зависит,
    какому изделию достаётся выработка без варианта (FIFO) */
 function moveItem(batchId,itemId,dir){
@@ -3343,7 +3385,7 @@ function renderShip(id){
   var rows=d.lines.map(function(l,i){
     var made=l.ordered-l.packed;
     return '<tr'+(l.canShip?'':' style="opacity:.5"')+'>'
-      +'<td>'+esc(l.model)+'<div class="muted" style="font:var(--t-tiny)">'+esc(l.equip)+'</div></td>'
+      +'<td>'+esc(l.model)+'<div class="muted" style="font:var(--t-tiny)">'+esc(l.equip)+(l.sub?' · от подрядчика':'')+'</div></td>'
       +'<td class="num">'+l.ordered+'</td><td class="num">'+l.packed+'</td>'
       +'<td class="num">'+(l.shippedBefore||'—')+'</td>'
       +'<td class="num"><input id="sq_'+id+'_'+i+'" type="number" min="0" max="'+l.canShip+'" value="'+l.canShip+'" '
@@ -3373,7 +3415,7 @@ function renderShip(id){
 function shipGo(id,close){
   var d=SHIP[id], items=[], tot=0, rest=0;
   d.lines.forEach(function(l,i){ var q=shipQty(id,i); tot+=q; rest+=Math.max(0,l.packed-l.shippedBefore-q);
-    if(q>0) items.push({sku:l.sku,model:l.model,qty:q}); });
+    if(q>0) items.push({id:l.id,sku:l.sku,model:l.model,qty:q}); });
   if(!tot){ alert('Не указано ни одной позиции к отгрузке.'); return; }
   var txt='Отгружаем '+tot+' изделий.';
   if(rest) txt+='\nОстанется упакованными в наличии: '+rest+' шт.';
@@ -3436,7 +3478,7 @@ function shipLog(id){ showPTab(id,'ship');
 // а увозят его потом со склада — уже не от имени заказа.
 function toStockGo(id,close){
   var d=SHIP[id], items=[], t=0;
-  d.lines.forEach(function(l,i){ var q=shipQty(id,i); if(q>0){ items.push({sku:l.sku,model:l.model,qty:q}); t+=q; } });
+  d.lines.forEach(function(l,i){ var q=shipQty(id,i); if(q>0){ items.push({id:l.id,sku:l.sku,model:l.model,qty:q}); t+=q; } });
   if(!t && !close){ alert('Не указано ни одной позиции.'); return; }
   var txt='Сдать на склад готовой продукции '+t+' изделий?\n\nТовар останется на складе, клиенту не уедет. '
     +'Отгрузить его можно позже в разделе «🏬 Склады».';
