@@ -143,6 +143,16 @@
     body.port td.cell{ width:4.6%; }
     body.port .foot{ font-size:10px; }
   }
+  /* детали в работе (20.12.2026): строка «в цеху сейчас» и «было → стало» у переучёта */
+  details.wip{ font:var(--t-small); color:var(--fg2); margin-bottom:var(--s-3); min-height:1.5em; }
+  details.wip>summary{ cursor:pointer; }
+  details.wip b{ color:var(--fg); font-variant-numeric:tabular-nums; }
+  details.wip table{ margin-top:var(--s-2); max-width:640px; }
+  details.wip td{ padding:2px var(--s-2); }
+  details.wip td.num{ white-space:nowrap; }
+  details.wip select{ margin-top:var(--s-2); max-width:100%; }
+  details.wip .wt{ color:var(--amber); white-space:nowrap; }
+  .card details.wip{ margin:var(--s-2) 0 0; }
   .pu{ display:inline-block; font-size:11px; font-weight:600; padding:0 5px; border:1px solid currentColor; border-radius:6px; opacity:.7; font-variant-numeric:tabular-nums; margin-left:2px; }
 </style>
 
@@ -156,6 +166,7 @@
     <button class="tb" id="tb_load" onclick="tab('load')">Загрузка и сверка</button>
     <button class="tb" id="tb_hist" onclick="tab('hist')">История</button>
   </div>
+  <details class="wip noprint" id="wipnow"><summary>Деталей в цеху: …</summary><div id="wipbody"></div></details>
   <div class="toolbar noprint" id="bar_print">
     <select id="ord" onchange="BLOCK='';load()"></select>
     <select id="blk" onchange="BLOCK=this.value;load()" title="лист на весь заказ или на один блок — переучёт блока остальной заказ не меняет"></select>
@@ -720,7 +731,7 @@ function applyGo(){
     if(m) m.innerHTML='<span class="ok">✓ применено строк '+r.applied+'</span>';
     var done=r.invId||INV; LASTAPPLIED=done;   // только что проведённый — последний: в отчёте сразу кнопка «↩ Откатить этот переучёт»
     INV=''; UPQ=[]; DRAFT=null;
-    tab('hist'); showReport(done);
+    tab('hist'); showReport(done); loadWip();
   }).catch(function(){ if(m) m.innerHTML='<span class="err">сеть</span>'; });
 }
 
@@ -729,7 +740,8 @@ var LASTAPPLIED='';   // id последнего проведённого пер
 function loadHist(){
   var box=document.getElementById('pane_hist');
   box.innerHTML='<div class="card"><div class="center muted">Загрузка…</div></div>';
-  api({vapi:'invhistory',batch:curOrder()}).then(function(r){
+  var shP=api({vapi:'wipshifts'}).catch(function(){ return null; });
+  api({vapi:'invhistory',batch:curOrder()}).then(function(r){ return shP.then(function(w){ r=r||{}; r.shifts=(w&&w.ok&&w.shifts)||{}; return r; }); }).then(function(r){
     if(!r||!r.ok){ box.innerHTML='<div class="card err">'+esc((r&&r.error)||'ошибка')+'</div>'; return; }
     var l=r.list||[];
     if(!l.length){ box.innerHTML='<div class="card muted">По этому заказу переучётов ещё не было.</div>'; return; }
@@ -743,6 +755,7 @@ function loadHist(){
           +(x.block?'<span class="pill info" title="пересчитан один блок, остальной заказ не менялся">'+esc(x.block)+'</span>':'')
           +(x.partial?'<span class="pill info" title="меняли только заполненные клетки">✏️ корректировка</span>':'')
           +'<span class="pill'+(x.status==='применён'?' ok':(x.status==='отменён'?' bad':' warn'))+'">'+(x.status==='применён'?'✓ ':(x.status==='отменён'?'✕ ':'⏳ '))+esc(x.status)+'</span>'
+          +(x.status==='применён'&&r.shifts[x.id]!=null?wipShiftPill(r.shifts[x.id]):'')
           +'<span class="mini">строк '+x.rows+' · применено '+x.applied+' · изменило остатки '+x.diffs+'</span>'
           +((x.status==='применён'&&x.pctWas)?('<span class="pill">% труда '+x.pctWas+' → '+x.pctNew+' · осталось '+x.leftWas+' → '+x.leftNew+' р.</span>'):'')
           +(x.applier?('<span class="mini">применил '+esc(x.applier)+'</span>'):'')
@@ -767,7 +780,8 @@ function discardInv(id){
 function showReport(id){
   var box=document.getElementById('pane_hist');
   box.innerHTML='<div class="card"><div class="center muted">Считаю, что изменилось…</div></div>';
-  api({vapi:'invreport',inv:id}).then(function(r){
+  var wipP=api({vapi:'wipcount',inv:id}).catch(function(){ return null; });
+  api({vapi:'invreport',inv:id}).then(function(r){ return wipP.then(function(w){ r=r||{}; r.wip=w; return r; }); }).then(function(r){
     if(!r||!r.ok){ box.innerHTML='<div class="card err">'+esc((r&&r.error)||'ошибка')+'</div>'; loadHist(); return; }
     var k=r.kpi||{}, t=r.totals||{};
     var dPct=Math.round(((k.pctNew||0)-(k.pctWas||0))*10)/10;
@@ -802,7 +816,7 @@ function showReport(id){
       +'</div>'
       +'<div class="mini">Изменено операций: <b>'+(t.changed||0)+'</b> — остаток вырос у '+(t.up||0)
       +' (на '+(t.qtyUp||0)+' шт, +'+(t.rubUp||0)+' р.), упал у '+(t.down||0)+' (на '+(t.qtyDown||0)+' шт, −'+(t.rubDown||0)+' р.).'
-      +'<br>Начальные остатки — это то, что было сделано ДО программы. Наряды рабочих не менялись.</div></div>'
+      +'<br>Начальные остатки — это то, что было сделано ДО программы. Наряды рабочих не менялись.</div>'+wipCountHtml(r.wip)+'</div>'
       +(ent?('<div class="card"><div style="font:var(--t-heading);margin-bottom:var(--s-1)">✍️ Что вписали вручную: '+(r.entered||[]).length+' клеток</div><div class="mini muted" style="margin-bottom:var(--s-2)">Снимок ввода: клетка → сколько вписано → во что легло по операциям. Всё остальное ниже система вывела сама по цепочке операций.</div>'+ent+'</div>'):'')
       +(manual?('<div class="card"><div style="font:var(--t-heading);margin-bottom:var(--s-1)">Сдвиги по вписанным клеткам</div>'+manual+'</div>'):'')
       +(auto?('<div class="card"><div style="font:var(--t-heading);margin-bottom:var(--s-1)">Выведено автоматически по цепочке</div>'+auto+'</div>'):'')
@@ -811,11 +825,55 @@ function showReport(id){
         +r.rework.map(function(x){ return '<div class="rowline">'+esc(x.text)+'</div>'; }).join('')+'</div>'):'');
   }).catch(function(){ box.innerHTML='<div class="card err">сеть недоступна</div>'; });
 }
+/* ═══ ДЕТАЛИ В РАБОТЕ (владелец 20.12.2026) ═══
+   Простое число: сколько деталей в цеху и на сколько их сдвинул переучёт (в какую сторону). В раскрытии — этапы и деньги:
+   материал детали + расценки операций, которые она прошла. «Ждём N» — как в карточке заказа: деталь прошла дальше без наряда. */
+function nf(x){ var n=Math.round(x), s=String(Math.abs(n)).replace(/\B(?=(\d{3})+(?!\d))/g,'\u00a0'); return (n<0?'−':'')+s; }
+function sg(x){ return (Math.round(x)>0?'+':'')+nf(x); }
+/* сдвиг деталей переучётом: +N — нашли больше, чем числилось, −N — меньше */
+function wipShiftPill(d,bare){ var n=Math.round(d); return '<span class="pill'+(n?' info':'')+'">'+(bare?'':'детали ')+(n?sg(n):'без сдвига')+'</span>'; }
+function wipGaps(g){
+  if(!g||!g.length) return '';
+  return '<details class="wip"><summary>Оценено не полностью: '+g.length+'</summary>'
+    +g.map(function(x){ return '<div>'+esc(x.detail)+' — '+esc(x.why)+' · '+nf(x.qty)+' шт</div>'; }).join('')+'</details>';
+}
+function wipStages(t){
+  var row=function(s,b){ return '<tr><td>'+(b?'<b>'+esc(s.label)+'</b>':esc(s.label))+'</td><td class="num"><b>'+nf(s.qty)+'</b> шт'+(s.wait>0?' <span class="wt">ждём '+nf(s.wait)+'</span>':'')+'</td><td class="num">'+nf(s.rub)+' ₽</td></tr>'; };
+  return '<table><tbody>'+row({label:'Всего',qty:t.qty,rub:t.rub,wait:t.wait},1)+(t.stages||[]).map(function(s){ return row(s); }).join('')+'</tbody></table>';
+}
+var WIP=null;
+function loadWip(){
+  api({vapi:'wipnow'}).then(function(r){
+    var d=document.getElementById('wipnow'); if(!d) return;
+    if(!r||!r.ok){ d.style.display='none'; return; }
+    WIP=r;
+    d.firstChild.innerHTML='Деталей в цеху: <b>'+nf(r.qty)+'</b>';
+    var ds=(r.details||[]).slice().sort(function(a,b){ return a.name.localeCompare(b.name,'ru'); });
+    document.getElementById('wipbody').innerHTML='<select onchange="wipPick(this.value)"><option value="">все детали</option>'
+      +ds.map(function(x){ return '<option value="'+esc(x.id)+'">'+esc(x.name)+' · '+nf(x.qty)+' шт</option>'; }).join('')+'</select>'
+      +'<div id="wipst">'+wipStages(r)+'</div>'+wipGaps(r.gaps);
+  }).catch(function(){});
+}
+function wipPick(id){
+  var box=document.getElementById('wipst'); if(!box||!WIP) return;
+  if(!id){ box.innerHTML=wipStages(WIP); return; }
+  api({vapi:'wipnow',detail:id}).then(function(r){ if(r&&r.ok&&r.one) box.innerHTML=wipStages(r.one); });
+}
+function wipCountHtml(w){
+  if(!w||!w.ok) return '';
+  if(w.none) return '<details class="wip"><summary>Деталей в цеху: без сдвига</summary></details>';
+  var ar=function(a,b,u){ return nf(a)+' → <b>'+nf(b)+'</b>'+u; };
+  return '<details class="wip"><summary>Деталей в цеху: '+nf(w.all.was)+' → <b>'+nf(w.all.now)+'</b> '+wipShiftPill(w.shift.qty,1)+'</summary>'
+    +'<div>В деньгах: <b>'+sg(w.shift.rub)+'</b> ₽</div>'
+    +'<table><tbody>'+(w.stages||[]).map(function(s){
+      return '<tr><td>'+esc(s.label)+'</td><td class="num">'+ar(s.was.qty,s.now.qty,' шт')+'</td><td class="num">'+ar(s.was.rub,s.now.rub,' ₽')+'</td></tr>';
+    }).join('')+'</tbody></table>'+wipGaps(w.gaps)+'</details>';
+}
 function undoInv(id){
   if(!confirm('Откатить этот переучёт?\n\nВернётся всё, как было до него: остатки на операциях заказа, «ждёт ОТК», переделка, склад раскроя.\nНаряды и ЗП не меняются.\n\nПотом можно откатить и предыдущий — по одному, от последнего.')) return;
   api({vapi:'invundo',inv:id}).then(function(r){
     if(!r||!r.ok){ alert((r&&r.error)||'ошибка'); return; }
-    alert('Откачено. Заказ вернулся к состоянию до переучёта.'); loadHist();
+    alert('Откачено. Заказ вернулся к состоянию до переучёта.'); loadHist(); loadWip();
   });
 }
 function apiPost(p){ var _t=twTok(); if(_t) p.tok=_t;
@@ -823,5 +881,5 @@ function apiPost(p){ var _t=twTok(); if(_t) p.tok=_t;
   var b=Object.keys(p).map(function(k){ return encodeURIComponent(k)+'='+encodeURIComponent(p[k]==null?'':p[k]); }).join('&');
   return fetch(BASE,{method:'POST',headers:{'Content-Type':'application/x-www-form-urlencoded;charset=UTF-8'},body:b}).then(function(r){ return r.json(); });
 }
-initOrient(); boot();
+initOrient(); boot(); loadWip();
 </script>
