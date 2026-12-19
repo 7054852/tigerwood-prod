@@ -52,8 +52,12 @@ function show(src,pk){ var r=pk?packed(src):src, T=THREE, rn=new T.WebGLRenderer
   function geos(p){ if(cache[p.id]) return cache[p.id]; var out=[], g;
     if(p.kind==='stick'){ if(p.D>0&&p.L>0){ g=new T.CylinderGeometry(p.D/2,p.D/2,p.L,32); g.rotateZ(-Math.PI/2); g.translate(p.L/2,0,0); out.push(g); } }
     else (p.lay||[]).forEach(function(l){ l.g.forEach(function(rs){ var v=function(q){ return new T.Vector2(q[0],q[1]); }, sh=new T.Shape(rs[0].map(v)); rs.slice(1).forEach(function(h){ sh.holes.push(new T.Path(h.map(v))); });
-      var e=new T.ExtrudeGeometry(sh,{depth:l.b-l.a,bevelEnabled:false,curveSegments:1}), P=e.attributes.position, n=e.attributes.normal, u=e.attributes.uv, i; e.translate(0,0,l.a);
-      for(i=0;i<P.count;i++) if(Math.abs(n.getZ(i))>0.5) u.setXY(i,P.getX(i)/420,P.getY(i)/210); else u.setXY(i,(P.getX(i)+P.getY(i))/60,P.getZ(i)/(p.T||18)); out.push(e); }); });
+      // скруглённые кромки (p.edge, мм) — только у детали без пазов: один слой на всю толщину; контур остаётся в размере, сужаются пласти
+      var er=p.edge>0&&p.lay.length===1&&l.g.length===1?Math.min(p.edge,(l.b-l.a)/2-0.5):0;
+      var e=new T.ExtrudeGeometry(sh,er>0?{depth:l.b-l.a-2*er,bevelEnabled:true,bevelThickness:er,bevelSize:er,bevelOffset:-er,bevelSegments:6,curveSegments:1}:{depth:l.b-l.a,bevelEnabled:false,curveSegments:1}), P=e.attributes.position, n=e.attributes.normal, u=e.attributes.uv, i; e.translate(0,0,l.a+er);
+      // у скруглённой кромки нормаль смотрит и вверх — пласть отличаем по номеру вершины: крышки идут первыми
+      var caps=er>0?e.groups[0].count:0;
+      for(i=0;i<P.count;i++) if(er>0?i<caps:Math.abs(n.getZ(i))>0.5) u.setXY(i,P.getX(i)/420,P.getY(i)/210); else u.setXY(i,(P.getX(i)+P.getY(i))/60,P.getZ(i)/(p.T||18)); out.push(e); }); });
     // крышки слоя: у наружных пластей материал 0, у дна паза свой — 2 (первая половина крышек нижняя, вторая верхняя)
     if(p.kind==='sheet') (p.lay||[]).reduce(function(i,l){ l.g.forEach(function(){ var e=out[i++], n=e.groups[0].count, all=e.attributes.position.count; e.clearGroups(); e.addGroup(0,n/2,l.a<0.01?0:2); e.addGroup(n/2,n/2,l.b>p.T-0.01?0:2); e.addGroup(n,all-n,1); }); return i; },0);
     return cache[p.id]=out; }
