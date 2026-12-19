@@ -275,7 +275,32 @@
   // после «Покраски в цвет» цветной блок считает только свой цвет (владелец 12.12.2026: «дойдёт 804 — но такого цвета столько не дойдёт»):
   // лежит — по цвету места (colLie), план — блоки того же цвета
   function colAfter(x,cid){ return !!(cid&&x&&x.colLie); }
-  function avOf(x,cid){ return colAfter(x,cid)?(x.colLie[cid]||0):(x.avail||0); }
+  // лежит перед операцией: место целиком, для всех заказов (all, владелец 19.12.2026: «видеть, сколько можно сделать, а не только сколько осталось»);
+  // avail — доля этого заказа по очереди, она не больше. ponytail: два заказа на одну деталь в один день видят одно и то же «лежит» — делить, когда станет мешать
+  function lieB(x){ return Math.max((x&&x.avail)||0,(x&&x.all)||0); }
+  function avOf(x,cid){ return colAfter(x,cid)?(x.colLie[cid]||0):lieB(x); }
+  // что уже стоит на доске в этот день на эту работу: ord — у этого заказа, all — у всех заказов (блок skip не в счёт)
+  function plannedFor(r,skip){ var o=0, a=0, key=lc(refKey(r)); people().forEach(function(p){ p.tasks.forEach(function(t){ if(!t.op||t.unplanned||t.id===skip||lc(t.op)!==lc(r.op)) return;
+    (isM(t)?t.items:[t]).forEach(function(x){ var rest=Math.max(0,x.qty-(x.done||0)); if(lc(x.order+' · '+(t.model?t.eq+' · '+t.model:x.detail))===key) o+=rest; if(!t.model&&lc(x.detail)===lc(r.detail)) a+=rest; }); }); }); return { ord:o, all:a }; }
+  // количество в одно нажатие (владелец 19.12.2026): «заказу N» — впритык, сколько можно сделать по заказу (зелёная цифра таблицы заказа, она же
+  // количество по умолчанию); «лежит M» — всё, что есть перед операцией, если решили делать больше (синяя цифра). Уже стоящее на доске вычтено.
+  // У цветных операций свой выбор (таблица цветов), у изделий — «можно упаковать»
+  function qfOpts(r,skip){
+    if(!r||r.fin!=null||r.level==='изделие'||r.cols||r.all==null) return [];
+    var pl=plannedFor(r,skip), left=r.left>0?Math.max(0,r2(r.left-pl.ord)):0, av=r.avail>0?Math.max(0,r2(r.avail-pl.ord)):0, ord=r.avail>0?Math.min(av,left):left, lie=Math.max(0,r2(lieB(r)-pl.all)), o=[];
+    if(ord>0) o.push({ k:'ord', q:ord, l:'заказу', t:(r.avail>0?'можно сделать сейчас по заказу ':'осталось сделать по заказу ')+r.order+(pl.ord>0?' (уже на доске '+qtyS(pl.ord)+' шт)':'') });
+    if(lie>0&&Math.abs(lie-ord)>0.001) o.push({ k:'all', q:lie, l:'лежит', t:'лежит перед операцией всего — для всех заказов и сверх них'+(pl.all>0?' (уже на доске '+qtyS(pl.all)+' шт)':'') });
+    // одна кнопка «заказу» ничего не решает: это и так количество по умолчанию
+    return o.length>1||(o.length&&o[0].k==='all')?o:[];
+  }
+  function qfHtml(r,skip,cur,attr){ var o=qfOpts(r,skip); return !o.length?'':'<span class="cb-qf" role="group" aria-label="сколько поставить"'+(attr||'')+'>'+o.map(function(x){
+    return '<button type="button" class="chip cb-qfb '+x.k+(Math.abs(num(cur)-x.q)<0.001?' on':'')+'" data-q="'+x.q+'" title="'+esc(x.t)+'">'+x.l+' <b>'+qtyS(x.q)+'</b></button>'; }).join('')+'</span>'; }
+  // нажали — число встаёт в поле, дальше всё как при вводе руками (длина блока, «хватит ли»)
+  function qfWire(box,inp){ if(!box||!inp) return; var bs=box.getElementsByTagName('button'), i;
+    var sync=function(){ for(var j=0;j<bs.length;j++) bs[j].className=bs[j].className.replace(/ on\b/,'')+(Math.abs(num(inp.value)-(+bs[j].getAttribute('data-q')))<0.001?' on':''); };
+    for(i=0;i<bs.length;i++) bs[i].addEventListener('click',function(e){ e.preventDefault(); inp.value=String(this.getAttribute('data-q')).replace('.',',');
+      var ev=document.createEvent('Event'); ev.initEvent('input',true,true); inp.dispatchEvent(ev); });
+    inp.addEventListener('input',sync); }
   function hintOf(t){
     var r=refOf(t); if(!r) return null;
     var pk=r.level==='изделие'&&S.pack&&S.pack.tasks[t.id];
@@ -307,7 +332,7 @@
       var pl=planOf(x), inp=!preds(x).length?Infinity:avOf(x,cid)+comeTo(x), thr=Math.min(pl.q,inp), cn=false, lies=0, pend=0;
       thrs[lc(x.op)]=thr;
       steps.concat([r]).forEach(function(nx){ if(preds(nx).map(lc).indexOf(lc(x.op))<0) return;
-        if(colAfter(nx,cid)){ cn=true; lies+=avOf(nx,cid); } else { pend+=nx.pend||0; lies+=Math.max(0,(nx.avail||0)-(nx.pend||0)); } });
+        if(colAfter(nx,cid)){ cn=true; lies+=avOf(nx,cid); } else { pend+=nx.pend||0; lies+=Math.max(0,lieB(nx)-(nx.pend||0)); } });
       return { op:x.op, pend:pend, ok:lies, plan:pl.q, who:pl.who, thr:thr, inp:inp };
     });
     return { r:r, rows:rows, come:comeTo(r), others:planOf(r), cid:cid };
@@ -319,13 +344,14 @@
     // сверх заказа (владелец 11.12.2026: «не понял, что значит "по заказу уже всё сделано"»): считаем «хватит ли» только на то, что заказу ещё нужно;
     // лишнее — отдельной строкой «впрок», без совета резать больше
     var forOrder=r.left>=0?Math.min(mine0,Math.max(0,r.left)):mine0, extra=Math.round((mine0-forOrder)*1000)/1000;
-    var cn=colAfter(r,P.cid), lie=avOf(r,P.cid), mine=forOrder, need=mine+P.others.q, have=lie+P.come, gap=Math.round((need-have)*1000)/1000;
+    // знаем, сколько лежит всего (19.12.2026), — проверяем блок целиком, вместе с тем, что сверх заказа: детали общие
+    var cn=colAfter(r,P.cid), lie=avOf(r,P.cid), whole=r.all!=null&&!cn, mine=whole?mine0:forOrder, need=mine+P.others.q, have=lie+P.come, gap=Math.round((need-have)*1000)/1000;
     var line, cls;
     if(!(mine0>0)){ cls='ok'; line='<b>Всё сдано</b>'; }
     else if(!(forOrder>0)){ cls='over'; line='<b>Это работа впрок</b> — заказу '+esc(r.order)+' она не нужна: «'+esc(r.op)+'» у этой детали уже пройдена на все '+qtyS(r.need)+' шт заказа'; }
     else if(gap>0.0005){ cls='warn'; line='<b>Не хватит '+qtyS(gap)+' шт</b> — будет '+qtyS(have)+' из '+qtyS(need); }
     else { cls='ok'; line='<b>Хватит</b>'+(have-need>0.0005?' · запас '+qtyS(have-need)+' шт':''); }
-    var f=!(forOrder>0)?[]:['нужно '+qtyS(need)+(P.others.q?' (этот блок '+qtyS(mine)+' + '+esc(P.others.who.join(', '))+')':''),
+    var f=!(forOrder>0)?(whole?['перед операцией лежит '+qtyS(lie)+(gap>0.0005?' — на весь блок не хватит '+qtyS(gap)+' шт':'')]:[]):['нужно '+qtyS(need)+(P.others.q?' (этот блок '+qtyS(mine)+' + '+esc(P.others.who.join(', '))+')':''),
       'лежит '+qtyS(lie)+(!cn&&r.pend>0?' (из них '+qtyS(r.pend)+' не принято)':''),
       'дойдёт сегодня '+qtyS(P.come)];
     var tip='';
@@ -354,9 +380,9 @@
     var a=[];
     // pend — сдано нарядом на предыдущей операции, мастер ещё не принял: считаем, что лежит (владелец 10.12.2026)
     var pn=h.ref.pend>0?' (из них '+qtyS(h.ref.pend)+' сдано, ждёт проверки)':'';
-    if(h.warn) a.push('⚠ перед операцией лежит '+qtyS(h.ref.avail)+pn+' из '+qtyS(t.qty)+' шт');
-    else if(!h.first&&t.qty>h.ref.avail+0.001) a.push('лежит '+qtyS(h.ref.avail)+' шт'+pn+', остальное даст предыдущая операция');
-    else if(h.ref.pend>0) a.push('лежит '+qtyS(h.ref.avail)+' шт'+pn);
+    if(h.warn) a.push('⚠ перед операцией лежит '+qtyS(lieB(h.ref))+pn+' из '+qtyS(t.qty)+' шт');
+    else if(!h.first&&t.qty>lieB(h.ref)+0.001) a.push('лежит '+qtyS(lieB(h.ref))+' шт'+pn+', остальное даст предыдущая операция');
+    else if(h.ref.pend>0) a.push('лежит '+qtyS(lieB(h.ref))+' шт'+pn);
     if(h.ref.prev) a.push('предыдущая — '+preds(h.ref).map(function(o){ return '«'+o+'»'; }).join(' или ')+': '+(h.who.length?h.who.join(', '):'сегодня ни у кого не стоит'));
     if(h.over) a.push(h.ref.left>0?('по заказу осталось '+qtyS(h.ref.left)+' шт'+(h.first?' — остальное сверх заказа, впрок':'')):('по заказу уже сделано '+qtyS(h.ref.done)+' из '+qtyS(h.ref.need)+' — это сверх заказа'));
     return a.join(' · ');
@@ -1171,12 +1197,14 @@
     });
     dlgList();
   }
+  // «лежит N» в строке работы — когда перед операцией лежит больше, чем можно по заказу: видно, что есть что делать сверх заказа
+  function lieS(r){ return r.all!=null&&r.fin==null&&r.all>(r.left>0?r.avail:0)+0.05?' · <b class="cb-all" title="лежит перед операцией всего — для всех заказов и сверх них">лежит '+qtyS(r.all)+'</b>':''; }
   function inBag(r){ var d=S.dlg; return !!(d&&d.bag&&d.bag.some(function(x){ return x.r===r; })); }
   function refRow(r,i,sel){
     return '<div class="cb-li'+(i===sel?' sel':'')+(inBag(r)?' on':'')+'" data-i="'+i+'"><span class="cb-ck2" aria-hidden="true">'+(inBag(r)?'✓':'')+'</span><span class="cb-dot'+colorOf(r.group)+'"></span>'
           +'<span class="cb-lt"><b>'+esc(r.op)+(r.fin?' · '+esc(r.fin):'')+'</b> · '+esc(r.level==='изделие'?(r.model||r.eq):r.detail)+'<i><b class="cb-o">'+esc(r.order)+'</b>'+(r.name&&r.name!==r.order?' · '+esc(r.name):'')+'</i></span>'
           // переделка (30.11.2026): сколько лежит на переделке; расценка — та же доля, что при подаче наряда
-          +'<span class="cb-ln">'+(r.fin!=null?(r.avail>0?'на переделке '+qtyS(r.avail):'на переделке нет')+'<i>'+String(r.rate).replace('.',',')+' ₽/шт</i>':!(r.left>0)?('сделано<i>'+qtyS(r.done)+' из '+qtyS(r.need)+'</i>'):r.prev||r.pk?('можно '+qtyS(r.avail)+(r.pk&&r.pk.by.length&&r.pk.alone>r.pk.can?'<i>детали в плане: '+esc(r.pk.by.join(', '))+'</i>':'<i>осталось '+qtyS(r.left)+'</i>')):('по заказу '+qtyS(r.left)+'<i>первая операция</i>'))+'</span></div>';
+          +'<span class="cb-ln">'+(r.fin!=null?(r.avail>0?'на переделке '+qtyS(r.avail):'на переделке нет')+'<i>'+String(r.rate).replace('.',',')+' ₽/шт</i>':!(r.left>0)?('сделано<i>'+qtyS(r.done)+' из '+qtyS(r.need)+lieS(r)+'</i>'):r.prev||r.pk?('можно '+qtyS(r.avail)+(r.pk&&r.pk.by.length&&r.pk.alone>r.pk.can?'<i>детали в плане: '+esc(r.pk.by.join(', '))+'</i>':'<i>осталось '+qtyS(r.left)+lieS(r)+'</i>')):('по заказу '+qtyS(r.left)+'<i>первая операция</i>'))+'</span></div>';
   }
   function dlgList(keep){
     var d=S.dlg; if(!d||d.kind!=='add'||d.pick) return;
@@ -1227,7 +1255,7 @@
       +'<div class="cb-bagrows">'+list.map(function(x){ var r=x.r, n=d.bag.indexOf(x), dur=calcDur(num(x.q),r.rate); tot+=num(x.q)>0?dur:0;
         return '<div class="cb-bagr"><span class="cb-dot'+colorOf(r.group)+'"></span><span class="cb-bagl"><b>'+esc(r.op)+(r.fin?' · '+esc(r.fin):'')+'</b> · '+esc(r.level==='изделие'?(r.model||r.eq):r.detail)+'<i><b class="cb-o">'+esc(r.order)+'</b>'+(r.fin!=null?(r.avail>0?' · на переделке '+qtyS(r.avail):''):r.left>0?'':' · сверх заказа')+'<span class="cb-bagd">'+(num(x.q)>0&&!mOn?' · ≈ '+durS(dur):'')+'</span></i></span>'
           +'<input class="cb-bagq" data-b="'+n+'" inputmode="decimal" autocomplete="off" aria-label="количество, шт" value="'+String(x.q).replace('.',',')+'"><span class="cb-bagu">шт</span>'
-          +'<button class="gho sm" data-x="'+n+'" aria-label="убрать">✕</button></div>'+bagCols(x,n); }).join('')+'</div>'
+          +'<button class="gho sm" data-x="'+n+'" aria-label="убрать">✕</button></div>'+qfHtml(r,null,x.q,' data-qb="'+n+'"')+bagCols(x,n); }).join('')+'</div>'
       +(mOn?'<div class="cb-bagr cb-bagm"><span class="cb-dot" style="visibility:hidden"></span><span class="cb-bagl"><b>⚙ Время на станке</b><i>оплата по времени</i></span>'
           +'<input class="cb-bagq" id="cbBagMin" inputmode="numeric" autocomplete="off" aria-label="время на станке, минут" value="'+esc(d.bagMin)+'"><span class="cb-bagu">мин</span><span class="cb-bagd" id="cbBagPay"></span><button class="gho sm" style="visibility:hidden" tabindex="-1" aria-hidden="true">✕</button></div>':'')
       +(list.length===1||mOn?'<div class="cb-f"><label>Примечание</label><textarea id="cbNote" rows="1" placeholder="необязательно: что учесть"></textarea></div>':'')
@@ -1242,6 +1270,7 @@
     for(var i=0;i<qs.length;i++){
       qs[i].addEventListener('input',function(){ var x=d.bag[+this.getAttribute('data-b')]; if(x) x.q=this.value; var row=this.parentNode, dd=row.querySelector('.cb-bagd'); if(dd) dd.textContent=num(this.value)>0&&!d.bagOn?' · ≈ '+durS(calcDur(num(this.value),x.r.rate)):''; bagTot(); });
       qs[i].addEventListener('keydown',function(e){ if(e.key==='Enter'){ e.preventDefault(); bagAdd(); } });
+      qfWire(el.querySelector('.cb-qf[data-qb="'+qs[i].getAttribute('data-b')+'"]'),qs[i]);
     }
     var xs=el.querySelectorAll('[data-x]'); for(var j=0;j<xs.length;j++) xs[j].addEventListener('click',function(){ d.bag.splice(+this.getAttribute('data-x'),1); dlgList(true); bagDraw(); });
     var cb=el.querySelectorAll('[data-col]'), mr=el.querySelectorAll('[data-more]');
@@ -1681,7 +1710,7 @@
       +'<div class="cb-more" id="cbMore"'+(simple?' hidden':'')+'><div class="cb-fs">'
       +(free?('<div class="cb-fl wide"><label for="cbTitle">Что делать</label><textarea id="cbTitle" rows="1">'+esc(t.title)+'</textarea></div>'+fTime
           +(!canDone&&!t.dn?'<div class="cb-fl">'+sumF(t,'по часам')+'<span class="cb-hint" id="cbSumTip"></span></div>':'')+fWho+(insL?'<div class="cb-calc">'+insL+'</div>':'')+fOv)
-        :('<div class="cb-fl"><label for="cbQty">Количество, шт</label><input id="cbQty" inputmode="decimal" value="'+String(t.qty).replace('.',',')+'"></div>'+fTime
+        :('<div class="cb-fl"><label for="cbQty">Количество, шт</label><input id="cbQty" inputmode="decimal" value="'+String(t.qty).replace('.',',')+'"></div>'+fTime+(t.done>0?'':qfHtml(refOf(t),t.id,t.qty,' id="cbQf"'))
           +'<div class="cb-fl wide" id="cbColBox" hidden><label>Цвет</label><div class="cb-cols" id="cbCols"></div></div>'
           // план раскроя листами (владелец 11.12.2026): лист и листов — детали посчитаются по карте раскроя
           +(t.cut&&t.cnc?'<div class="cb-fl wide cb-plsh'+(canDone&&!t.planSheets?' cb-fold':'')+'" id="cbPlBox"><label for="cbPMat">План листами <span id="cbPShTip"></span></label><span class="cb-tm"><select id="cbPMat"><option value="">— в деталях —</option></select><input id="cbPSh" inputmode="decimal" autocomplete="off" placeholder="листов" value="'+(t.planSheets?numS(t.planSheets):'')+'"></span></div>':'')
@@ -1738,7 +1767,7 @@
       // расценка — выбранной на замену работы, если её поменяли
       var rate=function(){ return S.dlg&&S.dlg.ref?S.dlg.ref.rate:t.rate; };
       var upd=function(){ var m=calcDur(num(qi.value),rate()); $('cbDur').innerHTML='по расчёту '+durS(m); if(S.dlg.auto||!t.manual) setEnd(m); if(S.dlg.durSame) S.dlg.durSame(); };
-      qi.addEventListener('input',upd);
+      qi.addEventListener('input',upd); qfWire($('cbQf'),qi);
       // ещё не сдавали и «Сделано всего» не трогали — оно идёт за планом: выбрали цвет, план стал 181, а в «Выполнено» оставалось прежнее 352
       var de=$('cbDone'), dv=de?de.value:''; if(de&&!(t.done>0)&&!nk) qi.addEventListener('input',function(){ if(de.value===dv&&num(qi.value)>0){ de.value=qi.value; dv=de.value; } });
       // «хватит ли» — пересчёт при правке количества
