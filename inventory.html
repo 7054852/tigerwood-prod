@@ -148,7 +148,8 @@
   details.wip>summary{ cursor:pointer; }
   details.wip b{ color:var(--fg); font-variant-numeric:tabular-nums; }
   details.wip table{ margin-top:var(--s-2); max-width:640px; }
-  details.wip td{ padding:2px var(--s-2); }
+  details.wip td, details.wip th{ padding:2px var(--s-2); }
+  details.wip th{ font-weight:400; color:var(--muted); text-align:left; } details.wip th.num{ text-align:right; }
   details.wip td.num{ white-space:nowrap; }
   details.wip select{ margin-top:var(--s-2); max-width:100%; }
   details.wip .wt{ color:var(--amber); white-space:nowrap; }
@@ -826,8 +827,9 @@ function showReport(id){
   }).catch(function(){ box.innerHTML='<div class="card err">сеть недоступна</div>'; });
 }
 /* ═══ ДЕТАЛИ В РАБОТЕ (владелец 20.12.2026) ═══
-   Простое число: сколько деталей в цеху и на сколько их сдвинул переучёт (в какую сторону). В раскрытии — этапы и деньги:
-   материал детали + расценки операций, которые она прошла. «Ждём N» — как в карточке заказа: деталь прошла дальше без наряда. */
+   Простое число: сколько деталей в цеху и на сколько их сдвинул переучёт (в какую сторону). Число детали — на этапах + внутри
+   собранных узлов и изделий («упаковка забирает»): сборка и упаковка его не меняют. У переучёта — перечень деталей «было → стало».
+   Деньги: материал детали + расценки операций, которые она прошла. «Ждём N» — как в карточке заказа: деталь прошла дальше без наряда. */
 function nf(x){ var n=Math.round(x), s=String(Math.abs(n)).replace(/\B(?=(\d{3})+(?!\d))/g,'\u00a0'); return (n<0?'−':'')+s; }
 function sg(x){ return (Math.round(x)>0?'+':'')+nf(x); }
 /* сдвиг деталей переучётом: +N — нашли больше, чем числилось, −N — меньше */
@@ -838,8 +840,9 @@ function wipGaps(g){
     +g.map(function(x){ return '<div>'+esc(x.detail)+' — '+esc(x.why)+' · '+nf(x.qty)+' шт</div>'; }).join('')+'</details>';
 }
 function wipStages(t){
-  var row=function(s,b){ return '<tr><td>'+(b?'<b>'+esc(s.label)+'</b>':esc(s.label))+'</td><td class="num"><b>'+nf(s.qty)+'</b> шт'+(s.wait>0?' <span class="wt">ждём '+nf(s.wait)+'</span>':'')+'</td><td class="num">'+nf(s.rub)+' ₽</td></tr>'; };
-  return '<table><tbody>'+row({label:'Всего',qty:t.qty,rub:t.rub,wait:t.wait},1)+(t.stages||[]).map(function(s){ return row(s); }).join('')+'</tbody></table>';
+  var row=function(s,b){ return '<tr><td>'+(b?'<b>'+esc(s.label)+'</b>':esc(s.label))+'</td><td class="num"><b>'+nf(s.qty)+'</b> шт'+(s.wait>0?' <span class="wt">ждём '+nf(s.wait)+'</span>':'')+'</td><td class="num">'+(s.rub==null?'':nf(s.rub)+' ₽')+'</td></tr>'; };
+  return '<table><tbody>'+row({label:'Всего',qty:t.qty,rub:t.rub,wait:t.wait},1)+(t.stages||[]).map(function(s){ return row(s); }).join('')
+    +(Math.abs(t.inside)>0.5?row({label:'Внутри собранных узлов и изделий',qty:t.inside,rub:t.insideRub}):'')+'</tbody></table>';
 }
 var WIP=null;
 function loadWip(){
@@ -862,12 +865,14 @@ function wipPick(id){
 function wipCountHtml(w){
   if(!w||!w.ok) return '';
   if(w.none) return '<details class="wip"><summary>Деталей в цеху: без сдвига</summary></details>';
-  var ar=function(a,b,u){ return nf(a)+' → <b>'+nf(b)+'</b>'+u; };
-  return '<details class="wip"><summary>Деталей в цеху: '+nf(w.all.was)+' → <b>'+nf(w.all.now)+'</b> '+wipShiftPill(w.shift.qty,1)+'</summary>'
-    +'<div>В деньгах: <b>'+sg(w.shift.rub)+'</b> ₽</div>'
-    +'<table><tbody>'+(w.stages||[]).map(function(s){
-      return '<tr><td>'+esc(s.label)+'</td><td class="num">'+ar(s.was.qty,s.now.qty,' шт')+'</td><td class="num">'+ar(s.was.rub,s.now.rub,' ₽')+'</td></tr>';
-    }).join('')+'</tbody></table>'+wipGaps(w.gaps)+'</details>';
+  // перечень деталей без этапов (владелец 20.12.2026): было до переучёта → стало после; упакованное и собранное — в числе детали
+  var ch=[], same=[]; (w.details||[]).forEach(function(d){ (Math.abs(d.now-d.was)>0.0005?ch:same).push(d); });
+  var tr=function(d){ var x=d.now-d.was; return '<tr><td>'+esc(d.name)+'</td><td class="num">'+nf(d.was)+'</td><td class="num"><b>'+nf(d.now)+'</b></td><td class="num">'+(Math.abs(x)>0.0005?'<span class="'+(x<0?'err':'ok')+'">'+sg(x)+'</span>':'')+'</td></tr>'; };
+  var tbl=function(l){ return '<table><thead><tr><th>Деталь</th><th class="num">Было</th><th class="num">Стало</th><th></th></tr></thead><tbody>'+l.map(tr).join('')+'</tbody></table>'; };
+  return '<details class="wip" open><summary title="число детали — на всех этапах и внутри собранных узлов и упакованных изделий, по всему цеху">Деталей в цеху: '+nf(w.all.was)+' → <b>'+nf(w.all.now)+'</b> '+wipShiftPill(w.shift.qty,1)+'</summary>'
+    +(ch.length?tbl(ch):'<div>Число деталей переучёт не изменил.</div>')
+    +(same.length?'<details class="wip"><summary>Без изменений: '+same.length+'</summary>'+tbl(same)+'</details>':'')
+    +'<div>В деньгах: <b>'+sg(w.shift.rub)+'</b> ₽</div>'+wipGaps(w.gaps)+'</details>';
 }
 function undoInv(id){
   if(!confirm('Откатить этот переучёт?\n\nВернётся всё, как было до него: остатки на операциях заказа, «ждёт ОТК», переделка, склад раскроя.\nНаряды и ЗП не меняются.\n\nПотом можно откатить и предыдущий — по одному, от последнего.')) return;

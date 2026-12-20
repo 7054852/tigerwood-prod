@@ -376,6 +376,9 @@
   table.floor.mx td.cnt input::placeholder{ color:var(--muted); font-weight:400; }
   table.floor.mx td.cnt input:focus{ outline:2px solid var(--accent); outline-offset:-1px; }
   table.floor.mx td.cnt.has input{ background:var(--green-bg); }
+  table.floor.mx td.sys{ white-space:nowrap; text-align:right; vertical-align:middle; padding:2px 6px; font:var(--t-small); font-variant-numeric:tabular-nums; color:var(--fg2); }
+  table.floor.mx td.sys b{ color:var(--fg); } table.floor.mx td.sys.cont{ border-top-color:transparent; }
+  table.floor.mx th.sysh{ vertical-align:bottom; font:var(--t-small); font-weight:400; color:var(--muted); white-space:nowrap; padding:2px 6px; }
   table.floor.mx td.cnt input[data-cols]{ cursor:pointer; }
   table.floor.mx td.cnt .cdots{ display:block; font-size:7px; line-height:9px; white-space:nowrap; cursor:pointer; }
   table.floor.mx td.cnt.cwait input{ border-color:var(--amber); } table.floor.mx td.cnt.cok input{ border-color:var(--green); } table.floor.mx td.cnt.cerr input{ border-color:var(--red); background:var(--red-bg); }
@@ -1504,11 +1507,13 @@ function decorateMx(){
     if(gs.length) Array.prototype.forEach.call(t.tBodies[0].rows, function(tr){ gs.forEach(function(i){ if(tr.cells[i]) tr.cells[i].classList.add('gs'); }); });
     // «↺ доработка / ↺ перекраска» без единой цифры (и не переучёт) — колонку прячем: таблица уже на экран (владелец 11.12.2026)
     var rws=t.querySelectorAll('thead th.op.rw'), rows=t.tBodies[0]?t.tBodies[0].rows:[], band=t.querySelector('thead tr.grp th:last-child');
+    // в переучёте правее «↺» стоит «в системе» — её не трогаем
+    var off=t.querySelector('thead th.sysh')?1:0;
     for(var k=1;k<=rws.length;k++){
-      var empty=true; Array.prototype.forEach.call(rows, function(tr){ var c=tr.cells[tr.cells.length-k]; if(c&&(c.classList.contains('lie')||c.querySelector('input'))) empty=false; });
+      var empty=true; Array.prototype.forEach.call(rows, function(tr){ var c=tr.cells[tr.cells.length-k-off]; if(c&&(c.classList.contains('lie')||c.querySelector('input'))) empty=false; });
       if(!empty||!rows.length) continue;
       rws[rws.length-k].classList.add('rwoff');
-      Array.prototype.forEach.call(rows, function(tr){ var c=tr.cells[tr.cells.length-k]; if(c) c.classList.add('rwoff'); });
+      Array.prototype.forEach.call(rows, function(tr){ var c=tr.cells[tr.cells.length-k-off]; if(c) c.classList.add('rwoff'); });
       if(band&&band.colSpan>1) band.colSpan--; else if(band) band.classList.add('rwoff');
     }
   });
@@ -1615,7 +1620,7 @@ function renderOps(id,r){
   var chk=issues?'<details class="chkd"'+(open['chk_'+id]?' open':'')+' id="chk_'+id+'"><summary>⚠ проверки логики: '+plural(issues,'замечание','замечания','замечаний')+' — показать</summary>'+opsChecksHtml(id,r.checks||{})+'</details>':'';
   var sc=partScopeHtml(id,r);
   var det=$('pan_det_'+id); if(det) det.innerHTML=sc+dayBarHtml(id)+reb+warn+chk+(prods||'<div class="muted" style="margin-top:var(--s-4)">нет операций — у изделий заказа не задан состав в каталоге</div>');
-  OPSR[id]=r; var sum=$('pan_sum_'+id); if(sum) sum.innerHTML=sumHtml(id);
+  OPSR[id]=r; var sum=$('pan_sum_'+id); if(sum){ sum.innerHTML=sumHtml(id); cntSysDraw(); }
   var dash=r.dash||{}, nG=(dash.groups||[]).length, nO=(dash.ops||[]).length;
   var ol=$('olab_'+id); if(ol&&k) ol.innerHTML=laborLine(k);   // шапка — по свежему расчёту карточки, а не по списку заказов
   var site=$('pan_site_'+id); if(site) site.innerHTML=sc+'<div id="opskpi_'+id+'">'+opsKpiHtml(k)+'</div>'
@@ -1671,8 +1676,8 @@ function opColumns(ops){
 }
 /* участок и цвет каждой операции — для ленты над колонками */
 function opGroups(ops){ var g={}; (ops||[]).forEach(function(o){ if(o.group&&!g[o.op]) g[o.op]={ group:o.group, color:o.color||'' }; }); return g; }
-function mxHead(cols,fin,grp,qc){
-  var extra=(fin?1:0)+(fin!==null?2:0), band='';
+function mxHead(cols,fin,grp,qc,sys){
+  var extra=(fin?1:0)+(fin!==null?2:0)+(sys?1:0), band='';
   if(grp){   // лента участков: подряд идущие колонки одного участка — одной ячейкой, цвет участка — полоской сверху
     var cells=[], cur=null;
     cols.forEach(function(c){ var g=grp[c]||{group:'',color:''}, w=(qc&&qc[c])?2:1; if(cur&&cur.group===g.group){ cur.n+=w; } else { cur={ group:g.group, color:g.color, n:w }; cells.push(cur); } });   // «ждёт ОТК» — в том же участке
@@ -1688,7 +1693,8 @@ function mxHead(cols,fin,grp,qc){
       return '<th class="op'+(gs?' gs':'')+'"'+(anyQc?' rowspan="2"':'')+' title="'+esc(c)+'"><span>'+esc(c)+'</span></th>'; }).join('');
   return '<thead>'+band+'<tr><th class="dn"'+(anyQc?' rowspan="2"':'')+'>Деталь</th><th class="num"'+(anyQc?' rowspan="2"':'')+' title="сколько нужно по заказу">Нужно</th>'+head
     +(fin?'<th class="op fin"'+(anyQc?' rowspan="2"':'')+' title="прошли все операции детали и лежат (у изделия — упакованы)"><span>✓ прошли всё</span></th>':'')
-    +(fin!==null?'<th class="op rw"'+(anyQc?' rowspan="2"':'')+' title="приёмка шлифовки — доработка: отложено контролёром или вернули с покраски, ещё не доделали"><span>↺ доработка</span></th><th class="op rw"'+(anyQc?' rowspan="2"':'')+' title="вернули на перекраску и ещё не перекрасили: на операциях не лежат"><span>↺ перекраска</span></th>':'')+(anyQc?'</tr><tr class="qsub">'+sub:'')+'</tr></thead>';
+    +(fin!==null?'<th class="op rw"'+(anyQc?' rowspan="2"':'')+' title="приёмка шлифовки — доработка: отложено контролёром или вернули с покраски, ещё не доделали"><span>↺ доработка</span></th><th class="op rw"'+(anyQc?' rowspan="2"':'')+' title="вернули на перекраску и ещё не перекрасили: на операциях не лежат"><span>↺ перекраска</span></th>':'')
+    +(sys?'<th class="sysh"'+(anyQc?' rowspan="2"':'')+' title="сколько этой детали в цеху по программе: на всех этапах и внутри собранных и упакованных изделий. Впишете цифры — рядом появится, сколько станет, и разница">в системе</th>':'')+(anyQc?'</tr><tr class="qsub">'+sub:'')+'</tr></thead>';
 }
 /* строки матрицы: деталь → по операции её строка расчёта; prev — предыдущая операция в цепочке детали */
 // порядок строк в списках деталей: детали → фурнитура → упаковка (коробка) → сам товар (владелец 09.12.2026)
@@ -1973,7 +1979,7 @@ function summaryMatrixHtml(id,r){
         }
         var v=SV==='left'?x.left:(W!=null?W:x.fact), cls=done?'cdone':(SV==='left'?(v>0?'todo':''):(v>0?'lie':''));
         return '<td class="'+cls+(row.part&&row.part[c]?' part':'')+'" title="'+esc(tip)+'" onclick="openFact(\''+id+'\',\''+x.ids.join(',')+'\')"><span class="flf'+(v>0?'':' z')+'">'+(v>0?r1(v):(done?'✓':'·'))+'</span>'+dayMark(id,x.ids.join(','),SV==='left'?'left':'fact')+(packMark(id,row,c)||(SV==='left'?nowSub(v,x.avail,c,cellLie(x)):''))+gapSub({lifted:x.lifted,detail:row.name},c)+'</td>';
-      })(); }).join('')+(row.prod||row.flat&&row.noRw?'<td class="no"></td><td class="no"></td>':row.noRw?'<td class="spl">↓</td><td class="spl">↓</td>':CM?cntRw(row):rwCells(id,row.name,Object.keys(row.keys)))+'</tr>';
+      })(); }).join('')+(row.prod||row.flat&&row.noRw?'<td class="no"></td><td class="no"></td>':row.noRw?'<td class="spl">↓</td><td class="spl">↓</td>':CM?cntRw(row):rwCells(id,row.name,Object.keys(row.keys)))+(CM?cntSysTd(row):'')+'</tr>';
     }).join('');
     var cid='sc_'+id+'_'+bi, isOpen=open[cid]===undefined?true:open[cid];
     var lying=0, left=0, byOp={}; rows.forEach(function(row){ cols.forEach(function(c){ var x=row.cells[c]; if(!x) return; var al=SHW?cellAll(x):null; lying+=al!=null?al:x.fact; left+=x.left; if(x.avail>0&&x.left>0.001){ var a=Math.min(x.avail,x.left); byOp[c]=(byOp[c]||0)+a; } }); });
@@ -1988,7 +1994,7 @@ function summaryMatrixHtml(id,r){
       +'<div class="phead" onclick="this.parentNode.classList.toggle(\'open\');fitWraps()"><span class="pcar">▸</span>'
       +'<span class="pname">'+esc(b.title)+' <span class="muted">· '+plural(rows.filter(function(x){ return !x.sub&&!x.cont; }).length,'деталь','детали','деталей')+' · осталось '+r1(left)+' · лежит '+r1(lying)+'</span></span>'
         +(LED&&!CM&&!isPart(id)?'<button class="sec sm" title="пересчитать только этот блок — остальной заказ не изменится" data-b="'+esc(key)+'" onclick="event.stopPropagation();cntStart(\''+id+'\',this.getAttribute(\'data-b\'))">📋 Переучёт</button>':'')+'</div>'
-      +'<div class="pbody">'+todoLine+packLine(rows)+(key===COMMON?'':matSlot(id,'e',key,bi))+'<div class="tbl-wrap flwrap"><table class="tbl floor mx">'+mxHead(cols,false,grp,qc)+'<tbody>'+body+'</tbody></table></div>'+shrLine+'</div></div>';
+      +'<div class="pbody">'+todoLine+packLine(rows)+(key===COMMON?'':matSlot(id,'e',key,bi))+'<div class="tbl-wrap flwrap"><table class="tbl floor mx">'+mxHead(cols,false,grp,qc,CM)+'<tbody>'+body+'</tbody></table></div>'+shrLine+'</div></div>';
   }).join('')
   +(CM?cntBarHtml(id):'')
   +'<div class="muted small">'+(SV==='left'&&!CM?'цифра — осталось сделать, <span style="color:var(--green)"><i class="nowi"></i>зелёная</span> — сколько из них можно делать сейчас, <span style="color:var(--accent-text)"><i class="alli"></i>синяя</span> — сколько перед операцией лежит всего: столько можно сделать, если давать работу сверх заказа; серая «−N» — на сколько меньше стало за день':'цифра — лежит после операции (как в ведомости переучёта)')+', зелёная клетка — операция закрыта; '+(LED?'строка — деталь в одном состоянии: «шлиф.» — общая для всех товаров заказа до покрытия, дальше своя строка у каждой отделки':'деталь одной строкой — сумма по всем цветам')+'; «↺ шлифовка / перекраска» — вернули с покраски на переделку, на операциях не лежат; наведи — сделано / нужно</div>';
@@ -2006,7 +2012,7 @@ function cntBlk(b){ return b==='§общие'?'Общие детали':(b||'');
 function countBtn(id){ if(cntOn(id)&&!CNT.block){ showPTab(id,'sum'); return; } var r=OPSR[id]; if(r&&!isPart(id)&&ledOrder(r)) cntStart(id); else inventSheet(id); }
 function cntIso(){ var d=new Date(), z=function(n){ return (n<10?'0':'')+n; }; return d.getFullYear()+'-'+z(d.getMonth()+1)+'-'+z(d.getDate()); }
 function cntRu(iso){ return String(iso||'').split('-').reverse().join('.'); }
-function cntDraw(id){ var sum=$('pan_sum_'+id); if(sum&&OPSR[id]){ sum.innerHTML=sumHtml(id); fitWraps(); } }
+function cntDraw(id){ var sum=$('pan_sum_'+id); if(sum&&OPSR[id]){ sum.innerHTML=sumHtml(id); fitWraps(); cntSysDraw(); } }
 function cntStart(id,block){
   // уже считаем другой блок или весь заказ — сначала дописать его цифры, он останется черновиком
   if(CNT){ cntFlush(function(ok){ if(!ok){ flashMsg('Не все цифры записались — повторите'); return; } CNT=null; cntStart(id,block); }); return; }
@@ -2017,7 +2023,7 @@ function cntStart(id,block){
       if(!k||!k.ok){ flashMsg((k&&k.error)||'не удалось начать переучёт'); return; }
       CNT={ id:id, inv:s.invId, block:k.block||'', K:k, vals:{}, colv:k.colVals||{}, pend:{}, mark:{}, info:{}, saving:0, t:null };
       Object.keys(k.vals||{}).forEach(function(x){ CNT.vals[x]=String(k.vals[x]); });
-      CNTDONE=null; cntDraw(id); if(CNT.block){ var sp=$('pan_sum_'+id), cd=sp&&sp.querySelector('.pcard'); if(cd){ cd.classList.add('open'); fitWraps(); cd.style.scrollMarginTop='120px'; cd.scrollIntoView(true); } }
+      CNTDONE=null; cntDraw(id); cntSysLoad(); if(CNT.block){ var sp=$('pan_sum_'+id), cd=sp&&sp.querySelector('.pcard'); if(cd){ cd.classList.add('open'); fitWraps(); cd.style.scrollMarginTop='120px'; cd.scrollIntoView(true); } }
       var n=Object.keys(CNT.vals).length; if(s.resumed&&n) flashMsg('Продолжаем начатый переучёт: в нём уже '+plural(n,'цифра','цифры','цифр'));
     });
   }).catch(function(){ flashMsg('сеть недоступна'); });
@@ -2071,6 +2077,52 @@ function cntRw(row){
   // доработку, вписанную под «Складом шлифовки», справа не повторяем
   return ['sand','paint'].map(function(a){ return rw&&rw[a]&&!(a==='sand'&&CNT.ssRw&&CNT.ssRw[rw.sand])?cntInput([rw[a]],was[a],row,a==='sand'?'↺ доработка':'↺ перекраска'):'<td class="no"></td>'; }).join('');
 }
+/* ── «в системе» справа в строке детали (владелец 20.12.2026: «справа в таблице — количество деталей в системе, отдельно каждой детали,
+   а когда вбиваешь данные переучёта — рядом вторую цифру, и я видел разницу»). Число детали — на всех этапах + внутри собранных узлов
+   и упакованных изделий, по всему цеху (wipcells). Вторая цифра — сколько станет, если провести сейчас: вписанная клетка заменяет остаток
+   своего места; в переучёте блока пустая клетка = 0 (как при проведении), поэтому вторая цифра появляется, когда деталь начали считать. ── */
+function cntSysTd(row){
+  // ячейка есть в каждой строке (счёт колонок с конца — у Enter и у скрытия пустых «↺»); у строки отделки и у изделия она пустая:
+  // цифра детали стоит в её первой строке
+  var o=''; if(!row.part&&!row.prod&&!row.sub) Object.keys(row.cells).some(function(c){ o=(row.cells[c].ids||[])[0]||''; return !!o; });
+  return '<td class="sys'+(row.part?' cont':'')+'"'+(o?' data-o="'+esc(o)+'"':'')+'></td>';
+}
+function cntSysLoad(){
+  var me=CNT; if(!me) return;
+  api({vapi:'wipcells',batch:me.id}).then(function(r){
+    if(CNT!==me||!r||!r.ok) return;
+    // клетка ведомости → места журнала (строка операции знает свою клетку и своё место)
+    var C={}, K=me.K, put=function(cell,pi){ if(cell&&pi>=0) (C[cell]=C[cell]||{})[pi]=1; };
+    Object.keys(r.row).forEach(function(id){ var x=r.row[id], rw=(K.rw&&K.rw[id])||{}; put(K.byOp[id],x[1]); put(K.qc&&K.qc[id],x[2]); put(rw.sand,x[3]); put(rw.paint,x[4]); });
+    me.sys=r; me.cpl=C; cntSysDraw();
+  }).catch(function(){});
+}
+/* на сколько изменится число каждой детали: d — сдвиг, t — деталь уже считают (вписана хоть одна её клетка); full — пустая клетка = 0 */
+function cntSysDelta(full){
+  var S=CNT.sys, D={}, T={}, used={};
+  Object.keys(CNT.info).forEach(function(kk){
+    var has=false, v=0, ps=[], bal=0;
+    kk.split(CSEP).forEach(function(k){ var q=CNT.vals[k]; if(q!==undefined&&q!==''){ has=true; v+=Number(q)||0; } Object.keys(CNT.cpl[k]||{}).forEach(function(p){ if(ps.indexOf(p)<0) ps.push(p); }); });
+    if(!ps.length) return;
+    // место под двумя клетками считаем один раз
+    ps.forEach(function(p){ if(!used[p]){ used[p]=1; bal+=S.pl[p]; } });
+    // ponytail: клетка на несколько мест (отделки одной строки) берёт веса первого места — у одной детали они одинаковые
+    var w=S.ws[S.pw[ps[0]]]||{};
+    Object.keys(w).forEach(function(d){ if(has) T[d]=1; if(has||full) D[d]=(D[d]||0)+((has?v:0)-bal)*w[d]; });
+  });
+  return { d:D, t:T };
+}
+function cntSysDraw(){
+  if(!CNT||!CNT.sys) return;
+  var S=CNT.sys, x=cntSysDelta(!!CNT.block);
+  Array.prototype.forEach.call(document.querySelectorAll('#pan_sum_'+CNT.id+' td.sys'), function(td){
+    var r=S.row[td.getAttribute('data-o')], d=r&&r[0]; if(!d||S.sys[d]==null){ td.innerHTML=''; return; }
+    var s=S.sys[d], dl=x.t[d]?r1(x.d[d]||0):0;
+    td.title='в системе сейчас: '+r1(s)+' — на всех этапах и внутри собранных и упакованных изделий, по всему цеху'
+      +(x.t[d]?'\nпосле переучёта станет: '+r1(s+dl)+(CNT.block?' (в переучёте блока пустая клетка = 0)':' (меняются только вписанные клетки)'):'\nвпишите цифры — рядом появится, сколько станет, и разница');
+    td.innerHTML=r1(s)+(x.t[d]?' → <b>'+r1(s+dl)+'</b> '+(dl?'<span class="'+(dl<0?'err':'ok')+'">'+(dl>0?'+':'−')+r1(Math.abs(dl))+'</span>':'<span class="muted">=</span>'):'');
+  });
+}
 function cntSt(html){ var m=$('cntst'); if(m) m.innerHTML=html; }
 function cntMark(keys,cls){
   if(!CNT) return;
@@ -2083,7 +2135,7 @@ function cntSet(el,main){
   var kk=el.getAttribute('data-k'), ks=kk.split(CSEP), raw=String(el.value).trim().replace(',','.'), td=el.parentNode;
   if(raw!==''&&!(Number(raw)>=0)){ td.classList.add('cerr'); cntSt('<span class="err">в клетке должно быть число от нуля</span>'); return; }
   main=main||ks[0]; ks.forEach(function(k){ var v=k===main?raw:''; CNT.vals[k]=v; CNT.pend[k]=v; });
-  td.classList.toggle('has',raw!==''); cntMark(ks,'cwait');
+  td.classList.toggle('has',raw!==''); cntMark(ks,'cwait'); cntSysDraw();
   clearTimeout(CNT.t); CNT.t=setTimeout(cntFlush,700); cntSt('записываю…');
 }
 /* Enter — на клетку ниже в той же колонке: считают по колонке участка */
@@ -2138,7 +2190,7 @@ function cntApplyDlg(partial){
   var body='<div class="tabs seg"><button class="'+(partial?'on':'')+'" onclick="cntApplyDlg(true)">Только вписанное</button><button class="'+(partial?'':'on')+'" onclick="cntApplyDlg(false)">'+(CNT.block?'Весь блок':'Полный переучёт')+'</button></div>'
     +'<div class="small" style="margin:var(--s-2) 0">'+(partial?'Меняются только вписанные клетки, остальные остаются как были.':(CNT.block?'Пересчитан блок «'+esc(cntBlk(CNT.block))+'»: в нём останутся':'Пересчитан весь заказ: в системе останутся')+' ровно вписанные цифры, <b>пустая клетка = 0</b>.'+(CNT.block?' Остальные блоки не меняются.'+(CNT.common&&CNT.common.length?' Общие детали ('+esc(CNT.common.join(', '))+') тоже — они в блоке «Общие детали».':''):'')+(CNT&&CNT.K.shop?' Детали на участках общие — ноль встанет для всех заказов.':''))+'</div>'
     +'<label class="small">Дата переучёта <input type="date" id="cntdate" value="'+day+'" max="'+cntIso()+'"></label>'
-    +'<div class="small" style="margin-top:var(--s-2)">Вписано клеток: <b>'+p.n+'</b> · изменят остаток: <b>'+p.ch.length+'</b></div>'
+    +'<div class="small" style="margin-top:var(--s-2)">Вписано клеток: <b>'+p.n+'</b> · изменят остаток: <b>'+p.ch.length+'</b>'+cntSysTotal(partial)+'</div>'
     +(p.ch.length?'<div class="cntlist">'+p.ch.map(function(x){ return '<div>'+line(x.i)+': '+x.i.was+' → <b>'+x.now+'</b></div>'; }).join('')+'</div>':'')
     +(p.zero.length?'<div class="small err" style="margin-top:var(--s-2)">Станут нулём (не вписаны): '+plural(p.zero.length,'клетка','клетки','клеток')+', сейчас там лежит '+p.zq+' шт</div><div class="cntlist">'+p.zero.map(function(i){ return '<div>'+line(i)+': '+i.was+' → <b>0</b></div>'; }).join('')+'</div>':'')
     +'<div class="small muted" style="margin-top:var(--s-2)">Наряды и зарплата не меняются. Проведённый переучёт можно отменить целиком.</div>';
@@ -2151,6 +2203,12 @@ function cntApplyDlg(partial){
       close(); CNT=null; CNTDONE={ id:me.id, inv:r.invId||me.inv, changed:p.ch.length+p.zero.length, partial:partial, block:me.block }; loadOps(me.id);
     }).catch(function(){ ok.disabled=false; pdaskErr(ov,'сеть недоступна'); });
     return false; }, partial?'Провести':CNT.block?'Провести блок':'Провести полный');
+}
+/* одной строкой: на сколько переучёт сдвинет число деталей в цеху (с учётом собранного и упакованного) */
+function cntSysTotal(partial){
+  if(!CNT.sys) return '';
+  var x=cntSysDelta(!partial), t=0; Object.keys(x.d).forEach(function(d){ t+=x.d[d]; }); t=r1(t);
+  return ' · деталей в цеху: <b>'+(t?(t>0?'+':'−')+r1(Math.abs(t)):'без сдвига')+'</b>';
 }
 function cntDoneHtml(){
   return '<div class="cntdone"><b>✓ Переучёт проведён</b><span class="small">'+(CNTDONE.block?esc(cntBlk(CNTDONE.block))+' · ':'')+(CNTDONE.partial?'только вписанное':CNTDONE.block?'весь блок':'полный')+' · изменено клеток: '+CNTDONE.changed+'</span>'
@@ -2229,7 +2287,7 @@ function sumHtml(id){ var r=OPSR[id]; return partScopeHtml(id,r)+dayBarHtml(id)+
    Покрашенное без названного цвета — отдельной строкой «цвет не указан», разносится по цветам кнопкой (setopcolours; «лежит всего» не меняется). ── */
 var COLS={};
 function loadCols(id){ api({vapi:'ordercolours',batch:id}).then(function(r){ var had=(COLS[id]||[]).length; COLS[id]=(r&&r.ok&&r.details)||[];
-  var sum=$('pan_sum_'+id); if(sum&&OPSR[id]&&(had||COLS[id].length)){ sum.innerHTML=sumHtml(id); fitWraps(); } }).catch(function(){}); }
+  var sum=$('pan_sum_'+id); if(sum&&OPSR[id]&&(had||COLS[id].length)){ sum.innerHTML=sumHtml(id); fitWraps(); cntSysDraw(); } }).catch(function(){}); }
 function colsHtml(id){
   var ds=COLS[id]||[]; if(!ds.length) return '';
   var body=ds.map(function(d,di){ var n=d.colours.length+(d.noColour?1:0);
