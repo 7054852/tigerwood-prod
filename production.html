@@ -2175,24 +2175,32 @@ function cntDiscard(){
     api({vapi:'invdiscard',inv:me.inv}).then(function(r){ if(!r||!r.ok){ pdaskErr(ov,(r&&r.error)||'сервер не ответил'); return; } close(); CNT=null; cntDraw(me.id); });
     return false; }, 'Удалить');
 }
-/* что изменится — по клеткам таблицы: вписанное против «по программе»; в полном переучёте невписанное с остатком станет нулём */
+/* сколько на местах клетки по журналу. Бывает и минус («ждём N»: деталь прошла дальше без наряда), а «сейчас по программе» ниже нуля
+   не опускается — из-за этого окно «Провести» молчало, когда ноль в клетке гасил минус (владелец 20.12.2026). Нет данных — was. */
+function cntBal(kk,was){
+  var S=CNT.sys, C=CNT.cpl, seen={}, n=0, b=0; if(!S||!C) return was;
+  kk.split(CSEP).forEach(function(k){ Object.keys(C[k]||{}).forEach(function(p){ if(!seen[p]){ seen[p]=1; n++; b+=S.pl[p]; } }); });
+  return n?r1(b):was;
+}
+/* что изменится — по клеткам таблицы: вписанное против того, что числится на месте; в полном переучёте невписанное с остатком (и с минусом) станет нулём */
 function cntPreview(partial){
-  var ch=[], zero=[], n=0, zq=0;
-  Object.keys(CNT.info).forEach(function(kk){ var i=CNT.info[kk], has=false, v=0; kk.split(CSEP).forEach(function(k){ var q=CNT.vals[k]; if(q!==undefined&&q!==''){ has=true; v+=Number(q)||0; } });
+  var ch=[], zero=[], n=0, zq=0, neg=0;
+  Object.keys(CNT.info).forEach(function(kk){ var i=CNT.info[kk], has=false, v=0, was=cntBal(kk,i.was); kk.split(CSEP).forEach(function(k){ var q=CNT.vals[k]; if(q!==undefined&&q!==''){ has=true; v+=Number(q)||0; } });
     var cl=cntCols(kk.split(CSEP)), by=cl&&CNT.colv[cl.k], re=!!by&&cl.list.some(function(c){ return Math.abs((Number(by[c.id])||0)-c.was)>0.001; });
-    if(has){ n++; if(Math.abs(v-i.was)>0.001||re) ch.push({ i:i, now:r1(v)+(re?' · по цветам: '+(cl.list.filter(function(c){ return by[c.id]>0; }).map(function(c){ return esc(c.name)+' '+r1(by[c.id]); }).join(', ')||'цвет не указан'):'') }); } else if(!partial&&i.was>0.001){ zero.push(i); zq+=i.was; } });
-  return { n:n, ch:ch, zero:zero, zq:r1(zq) };
+    if(has){ n++; if(Math.abs(v-was)>0.001||re){ if(was<-0.001) neg++; ch.push({ i:i, was:was, now:r1(v)+(re?' · по цветам: '+(cl.list.filter(function(c){ return by[c.id]>0; }).map(function(c){ return esc(c.name)+' '+r1(by[c.id]); }).join(', ')||'цвет не указан'):'') }); } } else if(!partial&&Math.abs(was)>0.001){ zero.push({ i:i, was:was }); if(was>0) zq+=was; else neg++; } });
+  return { n:n, ch:ch, zero:zero, zq:r1(zq), neg:neg };
 }
 function cntApplyAsk(){ if(!CNT) return; cntSt('записываю…'); cntFlush(function(ok){ if(!ok){ flashMsg('Не все цифры записались — повторите'); return; } cntSt('<span class="ok">✓ записано</span>'); cntApplyDlg(!CNT.block); }); }
 function cntApplyDlg(partial){
-  var p=cntPreview(partial), line=function(i){ return esc(i.name)+(i.tag?' · '+esc(i.tag):'')+' · '+esc(i.op); };
+  var p=cntPreview(partial), line=function(i){ return esc(i.name)+(i.tag?' · '+esc(i.tag):'')+' · '+esc(i.op); }, minus=function(x){ return String(x).replace('-','−'); };
   var day=(document.getElementById('cntdate')||{}).value||cntIso();
   var body='<div class="tabs seg"><button class="'+(partial?'on':'')+'" onclick="cntApplyDlg(true)">Только вписанное</button><button class="'+(partial?'':'on')+'" onclick="cntApplyDlg(false)">'+(CNT.block?'Весь блок':'Полный переучёт')+'</button></div>'
     +'<div class="small" style="margin:var(--s-2) 0">'+(partial?'Меняются только вписанные клетки, остальные остаются как были.':(CNT.block?'Пересчитан блок «'+esc(cntBlk(CNT.block))+'»: в нём останутся':'Пересчитан весь заказ: в системе останутся')+' ровно вписанные цифры, <b>пустая клетка = 0</b>.'+(CNT.block?' Остальные блоки не меняются.'+(CNT.common&&CNT.common.length?' Общие детали ('+esc(CNT.common.join(', '))+') тоже — они в блоке «Общие детали».':''):'')+(CNT&&CNT.K.shop?' Детали на участках общие — ноль встанет для всех заказов.':''))+'</div>'
     +'<label class="small">Дата переучёта <input type="date" id="cntdate" value="'+day+'" max="'+cntIso()+'"></label>'
     +'<div class="small" style="margin-top:var(--s-2)">Вписано клеток: <b>'+p.n+'</b> · изменят остаток: <b>'+p.ch.length+'</b>'+cntSysTotal(partial)+'</div>'
-    +(p.ch.length?'<div class="cntlist">'+p.ch.map(function(x){ return '<div>'+line(x.i)+': '+x.i.was+' → <b>'+x.now+'</b></div>'; }).join('')+'</div>':'')
-    +(p.zero.length?'<div class="small err" style="margin-top:var(--s-2)">Станут нулём (не вписаны): '+plural(p.zero.length,'клетка','клетки','клеток')+', сейчас там лежит '+p.zq+' шт</div><div class="cntlist">'+p.zero.map(function(i){ return '<div>'+line(i)+': '+i.was+' → <b>0</b></div>'; }).join('')+'</div>':'')
+    +(p.ch.length?'<div class="cntlist">'+p.ch.map(function(x){ return '<div>'+line(x.i)+': '+minus(x.was)+' → <b>'+x.now+'</b></div>'; }).join('')+'</div>':'')
+    +(p.zero.length?'<div class="small err" style="margin-top:var(--s-2)">Станут нулём (не вписаны): '+plural(p.zero.length,'клетка','клетки','клеток')+', сейчас там лежит '+p.zq+' шт</div><div class="cntlist">'+p.zero.map(function(x){ return '<div>'+line(x.i)+': '+minus(x.was)+' → <b>0</b></div>'; }).join('')+'</div>':'')
+    +(p.neg?'<div class="small muted" style="margin-top:var(--s-2)">Минус — на месте числится «ждём»: деталь прошла дальше без наряда. Переучёт ставит место ровно на вписанное.</div>':'')
     +'<div class="small muted" style="margin-top:var(--s-2)">Наряды и зарплата не меняются. Проведённый переучёт можно отменить целиком.</div>';
   askDlg('Провести переучёт'+(CNT.block?' · '+cntBlk(CNT.block):''), body, function(ov, close){
     if(partial&&!p.n){ pdaskErr(ov,'ничего не вписано'); return false; }
