@@ -1647,7 +1647,7 @@ var RWPOOL={};
 /* две клетки «↺ шлифовка / ↺ перекраска»: keys — варианты (eq|model|detail) строки; в сводной — все цвета детали */
 function rwCells(id,detail,keys){
   var RW=RWPOOL[id]||{}, sand=0, paint=0; keys.forEach(function(k){ var x=RW[String(k).toLowerCase()]; if(x){ sand+=x.sand-(x.ss||0); paint+=x.paint; } });
-  var one=function(v,what){ return v>0?'<td class="lie" title="'+esc(detail+': вернули с покраски на '+what+' и ещё не переделали — на операциях не лежат: '+r1(v))+'"><span class="flf">'+r1(v)+'</span></td>':'<td class="num"><span class="flf z">·</span></td>'; };
+  var one=function(v,what){ return v>0?'<td class="lie" style="cursor:pointer" onclick="rwReg(\''+esc(id)+'\',\''+esc(String(detail).replace(/\\/g,'\\\\').replace(/'/g,"\\'"))+'\')" title="'+esc(detail+': вернули с покраски на '+what+' и ещё не переделали — на операциях не лежат: '+r1(v)+'\nнажмите — чья доработка')+'"><span class="flf">'+r1(v)+'</span></td>':'<td class="num"><span class="flf z">·</span></td>'; };
   return one(sand,'шлифовку')+one(paint,'перекраску');
 }
 /* ── порядок колонок-операций: слить цепочки деталей (операции изделия — в конце) ── */
@@ -1723,11 +1723,11 @@ function opQc(ops){ var q={}; (ops||[]).forEach(function(o){ if(o.qcReq) q[o.op]
 function isSSOp(op){ return /^(склад|при[её]мка) шлифовки$/i.test(String(op||'').trim()); }
 function ssRw(x){ return x?(x.rws!=null?Number(x.rws)||0:Number(x.rework&&x.rework.sand)||0):0; }
 /* клетка «ждёт ОТК»: подано нарядом, контролёр ещё не принял — одна и та же цифра во всех видах (сделано / на участке / осталось) */
-function qcTd(qc,c,x,row){
+function qcTd(qc,c,x,row,id){
   if(!qc||!qc[c]) return '';
   if(mxArrow(row,c)) return '<td class="spl qcw"></td>';
   if(!x) return '<td class="no"></td>';
-  if(qc[c]==='ss'){ var w=ssRw(x); return '<td class="qcw'+(w>0?' has':'')+'" title="'+esc((x.detail||row.name)+' · доработка: '+r1(w)+'\nпосле «Доработки» вернутся в шлифованные')+'"><span class="flf'+(w>0?'':' z')+'">'+(w>0?r1(w):'·')+'</span></td>'; }
+  if(qc[c]==='ss'){ var w=ssRw(x); return '<td class="qcw'+(w>0?' has':'')+'"'+(w>0&&id?' style="cursor:pointer" onclick="rwReg(\''+esc(id)+'\',\''+esc(String(x.detail||row.name).replace(/\\/g,'\\\\').replace(/'/g,"\\'"))+'\')"':'')+' title="'+esc((x.detail||row.name)+' · доработка: '+r1(w)+'\nпосле «Доработки» вернутся в шлифованные'+(w>0&&id?'\nнажмите — чья доработка':''))+'"><span class="flf'+(w>0?'':' z')+'">'+(w>0?r1(w):'·')+'</span></td>'; }
   var v=Number(x.qc)||0;
   return '<td class="qcw'+(v>0?' has':'')+'" title="'+esc((x.detail||row.name)+' · '+c+'\nждёт ОТК: сделано и подано нарядом, контролёр ещё не принял — '+r1(v)+'\nпосле приёмки перейдут в «'+c+'»')+'"><span class="flf'+(v>0?'':' z')+'">'+(v>0?r1(v):'·')+'</span></td>';
 }
@@ -1814,15 +1814,15 @@ function prodMatrixCard(id,p,pi,flags){
   var grp=opGroups(ops);
   var t1='<div class="mx-done"><div class="mxcap">Сделано<span class="mxlg" title="цифра — сколько прошло операцию; «/n» — нужно, если отличается от строки"><span><i class="c1"></i>закрыта</span><span><i class="c3"></i>принято</span><span><i class="c5"></i><b style="color:var(--green)">+n</b> подано, ждёт проверки</span><span><i class="c2"></i>нет у детали</span><span><b>жёлтая</b> — сверх плана</span></span></div>'
     +'<div class="tbl-wrap flwrap"><table class="tbl floor mx">'+mxHead(cols,false,grp,qc)+'<tbody>'
-    +rows.map(function(row){ return '<tr'+(row.sub?' class="sumsub"':'')+'>'+mxRowName(row,p)+'<td class="num">'+r1(row.need)+'</td>'+cols.map(function(c){ return qcTd(qc,c,row.cells[c],row)+(mxArrow(row,c)||mxDoneCell(id,row.cells[c],flags,row.need)); }).join('')+mxRwTail(id,p,row)+'</tr>'; }).join('')
+    +rows.map(function(row){ return '<tr'+(row.sub?' class="sumsub"':'')+'>'+mxRowName(row,p)+'<td class="num">'+r1(row.need)+'</td>'+cols.map(function(c){ return qcTd(qc,c,row.cells[c],row,id)+(mxArrow(row,c)||mxDoneCell(id,row.cells[c],flags,row.need)); }).join('')+mxRwTail(id,p,row)+'</tr>'; }).join('')
     +'</tbody></table></div></div>';
   var t2='<div class="mx-lie"><div class="mxcap">На участке<span class="mxlg" title="лежат после операции: прошли её, на следующую ещё не ушли — как в ведомости переучёта"><span><i class="c1"></i>лежат после операции</span><span>✓ — закрыта, ничего не лежит</span><span><i class="c2"></i>нет у детали</span></span></div>'
     +'<div class="tbl-wrap flwrap"><table class="tbl floor mx">'+mxHead(cols,false,grp,qc)+'<tbody>'
-    +rows.map(function(row){ return '<tr'+(row.sub?' class="sumsub"':'')+'>'+mxRowName(row,p)+'<td class="num">'+r1(row.need)+'</td>'+cols.map(function(c){ return qcTd(qc,c,row.cells[c],row)+(mxArrow(row,c)||mxLieCell(id,row,c)); }).join('')+mxRwTail(id,p,row)+'</tr>'; }).join('')
+    +rows.map(function(row){ return '<tr'+(row.sub?' class="sumsub"':'')+'>'+mxRowName(row,p)+'<td class="num">'+r1(row.need)+'</td>'+cols.map(function(c){ return qcTd(qc,c,row.cells[c],row,id)+(mxArrow(row,c)||mxLieCell(id,row,c)); }).join('')+mxRwTail(id,p,row)+'</tr>'; }).join('')
     +'</tbody></table></div></div>';
   var t3='<div class="mx-left"><div class="mxcap">Осталось<span class="mxlg" title="нужно − сделано по каждой операции"><span>цифра — сколько штук ещё предстоит</span><span style="color:var(--green)"><i class="nowi"></i>можно сейчас</span><span style="color:var(--accent-text)"><i class="alli"></i>лежит всего</span><span><i class="c1"></i>✓ — закрыта</span><span><i class="c2"></i>нет у детали</span></span></div>'
     +'<div class="tbl-wrap flwrap"><table class="tbl floor mx">'+mxHead(cols,false,grp,qc)+'<tbody>'
-    +rows.map(function(row){ return '<tr'+(row.sub?' class="sumsub"':'')+'>'+mxRowName(row,p)+'<td class="num">'+r1(row.need)+'</td>'+cols.map(function(c){ return qcTd(qc,c,row.cells[c],row)+(mxArrow(row,c)||mxLeftCell(id,row,c)); }).join('')+mxRwTail(id,p,row)+'</tr>'; }).join('')
+    +rows.map(function(row){ return '<tr'+(row.sub?' class="sumsub"':'')+'>'+mxRowName(row,p)+'<td class="num">'+r1(row.need)+'</td>'+cols.map(function(c){ return qcTd(qc,c,row.cells[c],row,id)+(mxArrow(row,c)||mxLeftCell(id,row,c)); }).join('')+mxRwTail(id,p,row)+'</tr>'; }).join('')
     +'</tbody></table></div></div>';
   return '<div class="pcard" id="pc_'+id+'_'+pi+'">'
     +'<div class="phead" onclick="toggleProd(\''+id+'\','+pi+')">'
@@ -1963,7 +1963,7 @@ function summaryMatrixHtml(id,r){
       // «Нужно» — одно число на деталь: сколько заготовок на весь заказ; у строк отделок своей клетки нет, их количество — в метке (владелец 08.12.2026)
       var byT=row.by?Object.keys(row.by).map(function(o){ return o+': '+r1(row.by[o]); }).join('\n'):'';
       var nd=row.part?'':'<td class="num'+(row.span>1?' gspan" rowspan="'+row.span:'')+'" title="'+esc(byT?'нужно заказам\n'+byT:row.span>1?'столько заготовок этой детали нужно на весь заказ':'')+'">'+r1(row.need)+'</td>';
-      return '<tr'+(trc?' class="'+trc+'"':'')+'>'+nm+nd+cols.map(function(c){ return (CM?cntQc(qc,c,row.cells[c],row):qcTd(qc,c,row.cells[c],row))+(function(){
+      return '<tr'+(trc?' class="'+trc+'"':'')+'>'+nm+nd+cols.map(function(c){ return (CM?cntQc(qc,c,row.cells[c],row):qcTd(qc,c,row.cells[c],row,id))+(function(){
         if(row.split&&row.split[c]) return '<td class="spl" title="по отделке — смотрите строки «↳» ниже">↓</td>';
         if(row.up&&row.up[c]) return '<td class="spl" title="до развилки деталь общая — цифра в строке детали выше">↑</td>';
         var x=row.cells[c]; if(!x) return '<td class="no"></td>';
@@ -3004,6 +3004,31 @@ function openMove(orderId,opId){
   });
 }
 function closeMove(){ var o=$('mvov'); if(o) o.remove(); }
+/* Реестр доработки (21.12.2026): нажатие на число «доработка» / «перекраска» — чья, сколько, с какой операции, с какого дня; «в план» ведёт в планирование. */
+function rwReg(orderId,detail){
+  closeMove();
+  var ov=document.createElement('div'); ov.className='mvov dlg-bg'; ov.id='mvov';
+  ov.onclick=function(e){ if(e.target===ov) closeMove(); };
+  ov.innerHTML='<div class="mvbox dlg"><span class="mvclose" onclick="closeMove()">✕</span><h3>Доработка</h3>'
+    +'<div class="muted small">'+esc(detail)+'</div><div id="mvbody" style="margin-top:var(--s-3)" class="muted">загрузка…</div></div>';
+  document.body.appendChild(ov);
+  api({vapi:'reworklist',order:orderId,detail:detail}).then(function(r){
+    var b=$('mvbody'); if(!b) return;
+    if(!r||!r.ok){ b.innerHTML='<div class="err">'+esc((r&&r.error)||'ошибка')+'</div>'; return; }
+    var rows=r.rows||[]; if(!rows.length){ b.className=''; b.innerHTML='<div class="muted">на доработке по этой детали ничего не лежит</div>'; return; }
+    var sum={}, shr={}; rows.forEach(function(x){ sum[x.area]=(sum[x.area]||0)+x.qty; shr[x.area]=x.order; });
+    var note=Object.keys(sum).filter(function(a){ return shr[a]<sum[a]-0.001; }).map(function(a){ var n=rows.filter(function(x){ return x.area===a; })[0].areaRu;
+      return n+': лежит '+r1(sum[a])+', заказу '+esc(r.order)+' из них — '+r1(shr[a])+' (место общее для заказов)'; }).join(' · ');
+    b.className='';
+    b.innerHTML=(note?'<div class="muted small" style="margin-bottom:var(--s-2)">'+note+'</div>':'')
+      +rows.map(function(x){ return '<div style="display:flex;align-items:center;gap:var(--s-3);padding:var(--s-2) 0;border-top:1px solid var(--line)">'
+        +'<div style="flex:1;min-width:0">'+(x.ownerId?'<b>'+esc(x.owner)+'</b>':'<span class="muted">ничья</span>')
+        +'<div class="muted small">'+esc(x.areaRu)+(x.op?' · с операции «'+esc(x.op)+'»':'')+(x.since?' · с '+esc(x.since):'')+'</div></div>'
+        +'<b style="white-space:nowrap">'+r1(x.qty)+' шт</b>'
+        +'<a class="btn sm" style="flex:none" href="planning.html?find='+encodeURIComponent('↺ '+x.detail+' '+r.order)+'">в план</a></div>'; }).join('')
+      +'<div class="muted small" style="margin-top:var(--s-2)">Свою доработку рабочий делает без доплаты; другому за неё — '+Math.round((r.koef||0.3)*100)+' % расценки исходной операции.</div>';
+  }).catch(function(e){ var b=$('mvbody'); if(b) b.innerHTML='<div class="err">'+esc(String(e&&e.message||e))+'</div>'; });
+}
 var mvOrder=null;
 function doMove(orderId,outId,target){
   mvOrder=orderId;

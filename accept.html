@@ -1,0 +1,200 @@
+<!DOCTYPE html>
+<html lang="ru" class="page-narrow">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Тигервуд — приёмка</title>
+<script src="tw-theme.js?v=2026122101"></script>
+<script src="tw-config.js"></script>
+<style>
+  /* экран бригадира и приёмщика: с телефона в цехе — поля 16 px (iOS не зумит), кнопки под палец */
+  body{ padding-bottom:96px; }
+  button{ touch-action:manipulation; -webkit-tap-highlight-color:transparent; }
+  .site{ font:var(--t-heading); margin:var(--s-5) 0 var(--s-2); display:flex; align-items:baseline; gap:var(--s-2); }
+  .site .meta{ font:var(--t-small); color:var(--muted); }
+  .grp{ padding:var(--s-3) var(--s-4); }
+  .grp + .grp{ margin-top:var(--s-2); }
+  .gh{ display:flex; align-items:baseline; gap:var(--s-2); flex-wrap:wrap; }
+  .gh b{ font:var(--t-heading); }
+  .gh .op{ color:var(--muted); }
+  .gh .end{ margin-left:auto; display:flex; align-items:center; gap:var(--s-2); font-variant-numeric:tabular-nums; }
+  .ln{ border-top:1px solid var(--line); margin-top:var(--s-2); padding-top:var(--s-2); }
+  .ln.old{ border-left:3px solid var(--amber); padding-left:var(--s-2); margin-left:calc(-1 * var(--s-2) - 3px); }
+  .ln .who{ display:flex; align-items:baseline; gap:var(--s-2); flex-wrap:wrap; }
+  .ln .who .when{ color:var(--muted); font:var(--t-small); }
+  .ln .nums{ font:var(--t-small); color:var(--muted); font-variant-numeric:tabular-nums; margin-top:2px; }
+  .ln .nums b{ color:var(--fg); font-weight:600; }
+  .ln .note{ margin:var(--s-1) 0 0; }
+  .io{ display:flex; align-items:flex-end; gap:var(--s-2); margin-top:var(--s-2); flex-wrap:wrap; }
+  .io label{ display:flex; flex-direction:column; gap:2px; font:var(--t-small); color:var(--muted); margin:0; }
+  .io input{ width:88px; font:var(--t-heading); text-align:right; font-variant-numeric:tabular-nums; min-height:var(--h-ctl); }
+  .io input.bad{ border-color:var(--red); background:var(--red-bg); }
+  .io input.acc.set{ border-color:var(--green); background:var(--green-bg); }
+  .io input.rw.set{ border-color:var(--amber); background:var(--amber-bg); }
+  .io select{ font:var(--t-heading); min-height:var(--h-ctl); }
+  .io button{ min-height:var(--h-ctl); }
+  .io .undo{ margin-left:auto; }
+  .sendbar{ position:fixed; left:0; right:0; bottom:0; z-index:40; background:var(--card); border-top:1px solid var(--line2); padding:var(--s-2) var(--s-4) calc(var(--s-2) + env(safe-area-inset-bottom, 0px)); display:none; }
+  .sendbar .in{ max-width:var(--page-w, 720px); margin:0 auto; display:flex; align-items:center; gap:var(--s-3); }
+  .sendbar .sum{ flex:1; font:var(--t-small); font-variant-numeric:tabular-nums; }
+  .sendbar button{ min-height:var(--h-big); font:var(--t-heading); padding:0 var(--s-5); }
+  .empty{ color:var(--muted); padding:var(--s-6) 0; text-align:center; }
+</style>
+</head>
+<body>
+<script>
+// Поддержка старых Android (нет fetch/Promise) — минимальная замена на XMLHttpRequest (как в vyrab.html)
+if(!window.Promise){window.Promise=function(f){var s=this;s._c=[];s._e=[];s._v=null;s._s=0;
+ function res(v){s._s=1;s._v=v;for(var i=0;i<s._c.length;i++)s._c[i](v);}
+ function rej(v){s._s=2;s._v=v;for(var i=0;i<s._e.length;i++)s._e[i](v);}
+ try{f(res,rej);}catch(e){rej(e);}};
+ window.Promise.prototype.then=function(cb,eb){var s=this;var p=new window.Promise(function(res,rej){
+  function ok(v){try{res(cb?cb(v):v);}catch(e){rej(e);}}
+  function no(v){if(eb){try{res(eb(v));}catch(e){rej(e);}}else rej(v);}
+  if(s._s===1)ok(s._v);else if(s._s===2)no(s._v);else{s._c.push(ok);s._e.push(no);}});return p;};
+ window.Promise.prototype['catch']=function(eb){return this.then(null,eb);};
+}
+if(!window.fetch){window.fetch=function(url){return new window.Promise(function(res,rej){
+ var x=new XMLHttpRequest();x.open('GET',url,true);
+ x.onreadystatechange=function(){if(x.readyState===4){ if(x.status>=200&&x.status<400){
+   res({ok:true,status:x.status,json:function(){return new window.Promise(function(r){r(JSON.parse(x.responseText));});}});
+ } else rej(new Error('HTTP '+x.status)); }};
+ x.onerror=function(){rej(new Error('сеть недоступна'));};x.send();});};}
+</script>
+
+<div class="hi">✅ Приёмка</div>
+<div class="muted sub0">Поданная работа ждёт приёмки. Зарплата начисляется за принятое; что на доработку — возвращается рабочему.</div>
+
+<div class="toolbar">
+  <select id="fsite" onchange="render()"><option value="">все участки</option></select>
+  <select id="ford" onchange="render()"><option value="">все заказы</option></select>
+  <span class="meta" id="meta"></span>
+  <div class="end"><button class="sec ib" title="Обновить" onclick="load()">↻</button></div>
+</div>
+<div class="msg" id="msg"></div>
+<div id="app"><div class="empty">Загружаю…</div></div>
+
+<div class="sendbar" id="bar"><div class="in"><div class="sum" id="barsum"></div><button id="send" onclick="send()">Сохранить</button></div></div>
+
+<script>
+window.onerror=function(m,src,line){ var e=document.getElementById('msg'); if(e&&String(m).indexOf('Script error')<0) e.innerHTML='<span class="err">Ошибка экрана: '+String(m)+' (строка '+(line||0)+'). Покажите руководителю.</span>'; return false; };
+function qp(k){ var m=new RegExp('[?&]'+k+'=([^&]*)').exec(location.search); return m?decodeURIComponent(m[1]):''; }
+var BASE=(window.TW_CFG&&TW_CFG.hub)||'https://prohub.tigerwood.by/exec';   // адрес задаёт tw-config.js
+var APP='tw7prod';
+var TGID=qp('tgid')||(function(){try{return localStorage.getItem('tw_tgid')||'';}catch(e){return '';}})();
+function $(id){ return document.getElementById(id); }
+function esc(s){ return String(s==null?'':s).replace(/[&<>"]/g,function(c){return {'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c];}); }
+// личность — токеном, а не адресом (как на остальных страницах)
+function twQp(n){ var m=new RegExp('[?&]'+n+'=([^&]+)').exec(location.search); return m?decodeURIComponent(m[1]):''; }
+function twTok(){ try{ return twQp('tok')||localStorage.getItem('tw_tok')||''; }catch(e){ return twQp('tok')||''; } }
+(function(){ var t=twQp('tok'); if(t){ try{ localStorage.setItem('tw_tok',t); }catch(e){} } })();
+function twAuthWall(r){
+  if(r&&r.needAuth){ document.body.innerHTML='<div style="padding:var(--s-6);font:var(--t-body);color:var(--fg)"><div style="font:var(--t-title);margin-bottom:var(--s-3)">🔒 Нужен вход</div><div>'+esc(r.error||'Откройте сервис из бота @TWOtchbot или войдите по личному коду.')+'</div></div>'; }
+  return r;
+}
+function api(p){ var _t=twTok(); if(_t) p.tok=_t; p.app=APP; if(TGID) p.tgid=TGID;
+  var q=[]; for(var k in p) if(p.hasOwnProperty(k)) q.push(k+'='+encodeURIComponent(p[k]==null?'':p[k]));
+  return fetch(BASE+'?'+q.join('&')).then(function(r){return r.json();}).then(twAuthWall); }
+function msg(h,cls){ $('msg').innerHTML=h?'<span class="'+(cls||'')+'">'+h+'</span>':''; }
+function num(v){ var n=parseFloat(String(v==null?'':v).replace(',','.').replace(/\s/g,'')); return isNaN(n)?0:n; }
+function fmt(n){ return String(Math.round(n*1000)/1000).replace('.',','); }
+function days(n){ return n+' '+(n%10===1&&n%100!==11?'день':(n%10>=2&&n%10<=4&&(n%100<10||n%100>=20)?'дня':'дней')); }
+
+var DATA=null, LINES=[], SENDING=false, FIRST=true;
+var AREA={ sand:'доработка', paint:'перекраска' };
+
+function load(keep){
+  var y=window.pageYOffset||document.documentElement.scrollTop||0;
+  if(!keep) msg('');
+  return api({vapi:'acceptlist'}).then(function(r){
+    if(!r||!r.ok){ $('app').innerHTML='<div class="empty">'+esc((r&&r.error)||'Не удалось загрузить')+'</div>'; return; }
+    DATA=r; fill('fsite','все участки',r.sites,FIRST?qp('site'):null); fill('ford','все заказы',r.orders,FIRST?qp('order'):null); FIRST=false;
+    render(); if(keep) window.scrollTo(0,y);   // после сохранения экран остаётся на месте
+  })['catch'](function(e){ msg('Нет связи: '+esc(e&&e.message||e)+'. Нажмите ↻','err'); });
+}
+// список фильтра строится при загрузке; выбранное сохраняется, если такое значение ещё есть
+function fill(id,all,vals,first){
+  var s=$(id), cur=first!=null?first:s.value, h='<option value="">'+all+'</option>', has=false;
+  for(var i=0;i<vals.length;i++){ if(vals[i]===cur) has=true; h+='<option value="'+esc(vals[i])+'">'+esc(vals[i])+'</option>'; }
+  s.innerHTML=h; s.value=has?cur:'';
+}
+
+function render(){
+  var fs=$('fsite').value, fo=$('ford').value, h='', site=null, n=0, old=0, i, j;
+  LINES=[];
+  var gs=[]; for(i=0;i<DATA.groups.length;i++){ var g0=DATA.groups[i]; if((!fs||g0.site===fs)&&(!fo||g0.order===fo)) gs.push(g0); }
+  for(i=0;i<gs.length;i++){
+    var g=gs[i], unit=g.lines[0]?g.lines[0].unit:'шт', first=LINES.length;
+    if(g.site!==site){ site=g.site; var sn=0; for(j=0;j<gs.length;j++) if(gs[j].site===site) sn+=gs[j].lines.length;
+      h+='<div class="site">'+esc(site)+'<span class="meta">'+sn+'</span></div>'; }
+    h+='<div class="card grp"><div class="gh"><b>'+esc(g.title||g.op)+'</b>'+(g.op&&g.title?'<span class="op">'+esc(g.op)+'</span>':'')
+      +(g.order?'<span class="pill mute">'+esc(g.order)+'</span>':'')+(g.eq?'<span class="muted">'+esc(g.eq)+'</span>':'')
+      +'<span class="end">ждёт <b>'+fmt(g.wait)+'</b> '+unit+(g.lines.length>1?'<button class="sec sm" onclick="allGrp('+first+','+g.lines.length+')">всё</button>':'')+'</span></div>';
+    for(j=0;j<g.lines.length;j++){
+      var l=g.lines[j], u=LINES.length; LINES.push(l); n++; if(l.old) old++;
+      h+='<div class="ln'+(l.old?' old':'')+'" id="ln'+u+'"><div class="who"><b>'+esc(l.worker)+'</b><span class="when">'+esc(l.date)+' · подано '+esc(l.at)+(l.by?' · запись: '+esc(l.by):'')+'</span>'
+        +(l.old?'<span class="pill warn">ждёт '+days(l.days)+'</span>':'')+'</div>'
+        +'<div class="nums">'+(l.acc||l.rw?'подано <b>'+fmt(l.sub)+'</b>'+(l.acc?' · принято <b>'+fmt(l.acc)+'</b>':'')+(l.rw?' · на доработке <b>'+fmt(l.rw)+'</b>':'')+' · ':'')+'ждёт <b>'+fmt(l.qty)+'</b> '+l.unit+'</div>'
+        +(l.note?'<div class="note muted">'+esc(l.note)+'</div>':'')
+        +'<div class="io">';
+      if(l.whole) h+='<button class="sec" id="w'+u+'" onclick="whole('+u+')">принять '+fmt(l.qty)+' '+l.unit+'</button><input type="hidden" id="a'+u+'" value="">';
+      else {
+        h+='<label>принять<input class="acc" id="a'+u+'" inputmode="decimal" autocomplete="off" oninput="chg('+u+')"></label>';
+        if(l.rw0) h+='<label>'+(l.fix?'не исправлено':'на доработку')+'<input class="rw" id="r'+u+'" inputmode="decimal" autocomplete="off" oninput="chg('+u+')"></label>';
+        if(!l.fix&&l.areas&&l.areas.length>1){ h+='<label>куда<select id="ar'+u+'">'; for(var k=0;k<l.areas.length;k++) h+='<option value="'+l.areas[k]+'"'+(l.areas[k]===l.rw0?' selected':'')+'>'+AREA[l.areas[k]]+'</option>'; h+='</select></label>'; }
+        h+='<button class="sec" onclick="allLn('+u+')">всё</button>';
+      }
+      if(l.undo) h+='<button class="sec sm undo" onclick="undo('+u+')" title="Вернуть последнюю приёмку этой работы в «ждёт»">↩ отменить приёмку</button>';
+      h+='</div></div>';
+    }
+    h+='</div>';
+  }
+  if(!n) h='<div class="empty">'+(DATA.groups.length?'По этому отбору ничего не ждёт приёмки.':'Ничего не ждёт приёмки.')+'</div>';
+  $('app').innerHTML=h;
+  $('meta').innerHTML=n?('ждёт: '+n+(old?' · <span class="warn">дольше двух дней: '+old+'</span>':'')):'';
+  bar();
+}
+
+// ввод: список не перерисовывается (фокус не теряется) — меняются только подсветка поля и итог внизу
+function val(u){ var l=LINES[u], a=num($('a'+u)&&$('a'+u).value), r=$('r'+u)?num($('r'+u).value):0; return { a:a, r:r, bad:a<0||r<0||a+r>l.qty+0.0005 }; }
+function chg(u){
+  var v=val(u), ia=$('a'+u), ir=$('r'+u);
+  if(ia&&ia.type!=='hidden') ia.className='acc'+(v.bad?' bad':v.a>0?' set':'');
+  if(ir) ir.className='rw'+(v.bad?' bad':v.r>0?' set':'');
+  bar();
+}
+function allLn(u){ var l=LINES[u], r=$('r'+u)?num($('r'+u).value):0; $('a'+u).value=fmt(Math.max(0,Math.round((l.qty-r)*1000)/1000)); chg(u); }
+function allGrp(first,cnt){ for(var u=first;u<first+cnt;u++){ if(LINES[u].whole){ if(!$('a'+u).value) whole(u); } else allLn(u); } }
+function whole(u){ var on=!$('a'+u).value; $('a'+u).value=on?String(LINES[u].qty):''; $('w'+u).className=on?'':'sec'; $('w'+u).innerHTML=(on?'✓ принять ':'принять ')+fmt(LINES[u].qty)+' '+LINES[u].unit; bar(); }
+function picked(){ var out=[], bad=0; for(var u=0;u<LINES.length;u++){ var v=val(u); if(v.bad){ bad++; continue; } if(v.a>0||v.r>0) out.push({ u:u, id:LINES[u].id, a:v.a, r:v.r, area:$('ar'+u)?$('ar'+u).value:(LINES[u].fix?null:LINES[u].rw0) }); } return { items:out, bad:bad }; }
+function bar(){
+  var p=picked(), a=0, r=0; for(var i=0;i<p.items.length;i++){ a+=p.items[i].a; r+=p.items[i].r; }
+  $('bar').style.display=(p.items.length||p.bad)?'block':'none';
+  $('barsum').innerHTML=p.bad?'<span class="err">В '+p.bad+' '+(p.bad===1?'строке':'строках')+' вписано больше, чем ждёт приёмки</span>'
+    :'Строк: <b>'+p.items.length+'</b> · принять <b>'+fmt(a)+'</b>'+(r?' · на доработку <b>'+fmt(r)+'</b>':'');
+  $('send').disabled=SENDING||!!p.bad||!p.items.length; $('send').innerHTML=SENDING?'Сохраняю…':'Сохранить';
+}
+
+function send(){
+  if(SENDING) return;   // ответ идёт несколько секунд — второе нажатие не должно принять дважды
+  var p=picked(); if(p.bad||!p.items.length) return;
+  var items=[]; for(var i=0;i<p.items.length;i++){ var x=p.items[i]; items.push({ id:x.id, a:x.a, r:x.r, area:x.r>0?x.area:null }); }
+  SENDING=true; bar(); msg('');
+  api({vapi:'acceptdo', items:JSON.stringify(items)}).then(function(r){
+    SENDING=false;
+    if(!r||!r.ok){ bar(); msg(esc((r&&r.error)||'Не сохранено'),'err'); return; }
+    msg('Сохранено: принято '+fmt(r.accepted)+(r.rework?' · на доработку '+fmt(r.rework):'')+(r.sum?' · к зарплате '+fmt(r.sum)+' ₽':''),'ok');
+    load(true);
+  })['catch'](function(e){ SENDING=false; bar(); msg('Нет связи — приёмка не сохранена. Проверьте, обновив экран (↻): '+esc(e&&e.message||e),'err'); });
+}
+function undo(u){
+  if(SENDING) return; var l=LINES[u];
+  if(!confirm('Вернуть последнюю приёмку «'+l.worker+'» в «ждёт приёмки»?')) return;
+  SENDING=true; bar();
+  api({vapi:'acceptundo', act:l.undo}).then(function(r){ SENDING=false; if(!r||!r.ok){ bar(); msg(esc((r&&r.error)||'Не отменено'),'err'); return; } msg('Приёмка отменена — работа снова ждёт','ok'); load(true); })
+    ['catch'](function(e){ SENDING=false; bar(); msg('Нет связи: '+esc(e&&e.message||e),'err'); });
+}
+load();
+</script>
+</body>
+</html>
