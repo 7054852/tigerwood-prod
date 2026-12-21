@@ -66,6 +66,7 @@
     vyrab:'<path d="M14 4l6 6-3 3-6-6z"/><path d="M11 7L3 15l3 3 8-8"/>',
     vcheck:'<circle cx="12" cy="12" r="9"/><path d="M8 12.5l2.7 2.7L16 9.8"/>',
     otk:'<path d="M12 3l7 3v6c0 4.4-3 7.6-7 9-4-1.4-7-4.6-7-9V6z"/><path d="M9 12l2 2 4-4"/>',
+    accept:'<rect x="4" y="4" width="16" height="16" rx="3"/><path d="M8 12.5l2.7 2.7L16 9.8"/>',
     tabel:'<circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/>',
     stats:'<path d="M4 20V10M10 20V4M16 20v-7M21 20H3"/>',
     myteam:'<circle cx="9" cy="8" r="3.2"/><path d="M3 20c.6-3.4 3-5.2 6-5.2s5.4 1.8 6 5.2"/><path d="M16 5.2a3 3 0 0 1 0 5.6"/><path d="M18 14.6c1.6.6 2.7 2.4 3 5.4"/>',

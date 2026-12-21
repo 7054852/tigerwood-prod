@@ -1686,14 +1686,14 @@ function mxHead(cols,fin,grp,qc,sys){
   var anyQc=!!(qc&&cols.some(function(c){ return qc[c]; })), sub='';
   // операцию принимает ОТК — общее имя над ДВУМЯ подколонками «ждёт ОТК | принято ✓», как в ведомости переучёта (владелец 29.10.2026)
   var head=cols.map(function(c,i){ var gs=grp&&i>0&&(grp[c]||{}).group!==(grp[cols[i-1]]||{}).group, tw=!!(qc&&qc[c]);
-      if(tw&&qc[c]==='ss'){ sub+='<th class="qs w'+(gs?' gs':'')+'" title="'+esc(c+': отложено контролёром или вернули с покраски — ждёт «Доработки»')+'">доработка</th><th class="qs a" title="'+esc(c+': принято контролёром, можно грунтовать')+'">принята</th>';
+      if(tw&&qc[c]==='ss'){ sub+='<th class="qs w'+(gs?' gs':'')+'" style="cursor:pointer" onclick="rwReg(MXORD,\'\')" title="'+esc(c+': отложено контролёром или вернули с покраски — ждёт «Доработки»\nнажмите — что лежит на доработке и чьё')+'">доработка</th><th class="qs a" title="'+esc(c+': принято контролёром, можно грунтовать')+'">принята</th>';
         return '<th class="op qcg'+(gs?' gs':'')+'" colspan="2" title="'+esc(c+': доработка → принята')+'"><span>'+esc(c)+'</span></th>'; }
       if(tw){ sub+='<th class="qs w'+(gs?' gs':'')+'" title="'+esc(c+': сделано и подано нарядом, контролёр ещё не принял')+'">ждёт ОТК</th><th class="qs a" title="'+esc(c+': принято ОТК')+'">принято ✓</th>';
         return '<th class="op qcg'+(gs?' gs':'')+'" colspan="2" title="'+esc(c+': сделано → приёмка ОТК')+'"><span>'+esc(c)+'</span></th>'; }
       return '<th class="op'+(gs?' gs':'')+'"'+(anyQc?' rowspan="2"':'')+' title="'+esc(c)+'"><span>'+esc(c)+'</span></th>'; }).join('');
   return '<thead>'+band+'<tr><th class="dn"'+(anyQc?' rowspan="2"':'')+'>Деталь</th><th class="num"'+(anyQc?' rowspan="2"':'')+' title="сколько нужно по заказу">Нужно</th>'+head
     +(fin?'<th class="op fin"'+(anyQc?' rowspan="2"':'')+' title="прошли все операции детали и лежат (у изделия — упакованы)"><span>✓ прошли всё</span></th>':'')
-    +(fin!==null?'<th class="op rw"'+(anyQc?' rowspan="2"':'')+' title="приёмка шлифовки — доработка: отложено контролёром или вернули с покраски, ещё не доделали"><span>↺ доработка</span></th><th class="op rw"'+(anyQc?' rowspan="2"':'')+' title="вернули на перекраску и ещё не перекрасили: на операциях не лежат"><span>↺ перекраска</span></th>':'')
+    +(fin!==null?'<th class="op rw"'+(anyQc?' rowspan="2"':'')+' style="cursor:pointer" onclick="rwReg(MXORD,\'\')" title="приёмка шлифовки — доработка: отложено контролёром или вернули с покраски, ещё не доделали\nнажмите — что лежит и чьё"><span>↺ доработка</span></th><th class="op rw"'+(anyQc?' rowspan="2"':'')+' style="cursor:pointer" onclick="rwReg(MXORD,\'\')" title="вернули на перекраску и ещё не перекрасили: на операциях не лежат\nнажмите — что лежит и чьё"><span>↺ перекраска</span></th>':'')
     +(sys?'<th class="sysh"'+(anyQc?' rowspan="2"':'')+' title="сколько этой детали в цеху по программе: на всех этапах и внутри собранных и упакованных изделий. Впишете цифры — рядом появится, сколько станет, и разница">в системе</th>':'')+(anyQc?'</tr><tr class="qsub">'+sub:'')+'</tr></thead>';
 }
 /* строки матрицы: деталь → по операции её строка расчёта; prev — предыдущая операция в цепочке детали */
@@ -1806,7 +1806,7 @@ function mxRowName(row,p){
   var nm=mxName(row,row.comm);
   return row.comm?nm.replace('</span></td>',' <span class="pill mute sh" title="до развилки деталь одна на все цвета — цифры по всем цветам вместе">все цвета</span></span></td>'):nm;
 }
-function prodMatrixCard(id,p,pi,flags){
+function prodMatrixCard(id,p,pi,flags){ MXORD=id;
   var ops=p.ops||[], cols=opColumns(ops), rows=mxRows(ops), CX=COMMONX[id]||{}, qc=opQc(ops);
   rows.forEach(function(row){ row.done=row.seq.every(function(op){ return (Number(row.cells[op].left)||0)<=0.001; }); });
   // ⚠ разбивку «все цвета / ↳ этот товар» здесь владелец отверг (29.10.2026: «всё съехало, вернуть как было») — она только в «Сводно по заказу»
@@ -1864,7 +1864,7 @@ function packLine(rows){
   var a=[]; rows.forEach(function(row){ var k=packOf(row); if(k) a.push('<b>'+esc(k.model)+'</b> '+r1(k.can)+' из '+r1(k.left)+(k.hold&&k.can<k.left?' <span class="muted">(держит «'+esc(k.hold.detail)+'»)</span>':'')); });
   return a.length?'<div class="sumtodo" title="сколько комплектов собирается из готовых деталей сейчас; держит — деталь, которой не хватает">📦 можно упаковать: '+a.join(' · ')+'</div>':'';
 }
-function summaryMatrixHtml(id,r){
+function summaryMatrixHtml(id,r){ MXORD=id;
   var all=[]; (r.products||[]).forEach(function(p){ (p.ops||[]).forEach(function(o){ var x=Object.assign({},o); x.eq=p.eq; x.model=p.model; all.push(x); }); });   // оборудование и цвет — у изделия, не у строки
   if(!all.length) return '<div class="muted">нет операций</div>';
   var detEq={}; all.forEach(function(o){ if(o.level==='изделие') return; (detEq[o.detail.toLowerCase()]=detEq[o.detail.toLowerCase()]||{})[o.eq]=1; });
@@ -3005,24 +3005,29 @@ function openMove(orderId,opId){
 }
 function closeMove(){ var o=$('mvov'); if(o) o.remove(); }
 /* Реестр доработки (21.12.2026): нажатие на число «доработка» / «перекраска» — чья, сколько, с какой операции, с какого дня; «в план» ведёт в планирование. */
+/* Реестр доработки. Клетка детали — её реестр; заголовок колонки «доработка» / «↺ доработка» / «↺ перекраска» — реестр всех деталей заказа:
+   место доработки у заказов общее, и доля заказа в клетке бывает 0, когда в месте лежит (вход нужен и тогда). */
+var MXORD='';
+document.addEventListener('click',function(e){ var t=e.target, h=t&&t.closest?t.closest('#mxfh b.qs.w, #mxfh b.rw'):null; if(h&&MXORD) rwReg(MXORD,''); });
 function rwReg(orderId,detail){
   closeMove();
   var ov=document.createElement('div'); ov.className='mvov dlg-bg'; ov.id='mvov';
   ov.onclick=function(e){ if(e.target===ov) closeMove(); };
   ov.innerHTML='<div class="mvbox dlg"><span class="mvclose" onclick="closeMove()">✕</span><h3>Доработка</h3>'
-    +'<div class="muted small">'+esc(detail)+'</div><div id="mvbody" style="margin-top:var(--s-3)" class="muted">загрузка…</div></div>';
+    +'<div class="muted small">'+esc(detail||'все детали заказа')+'</div><div id="mvbody" style="margin-top:var(--s-3);max-height:70vh;overflow:auto" class="muted">загрузка…</div></div>';
   document.body.appendChild(ov);
-  api({vapi:'reworklist',order:orderId,detail:detail}).then(function(r){
+  var rq={vapi:'reworklist',order:orderId}; if(detail) rq.detail=detail;
+  api(rq).then(function(r){
     var b=$('mvbody'); if(!b) return;
     if(!r||!r.ok){ b.innerHTML='<div class="err">'+esc((r&&r.error)||'ошибка')+'</div>'; return; }
-    var rows=r.rows||[]; if(!rows.length){ b.className=''; b.innerHTML='<div class="muted">на доработке по этой детали ничего не лежит</div>'; return; }
-    var sum={}, shr={}; rows.forEach(function(x){ sum[x.area]=(sum[x.area]||0)+x.qty; shr[x.area]=x.order; });
-    var note=Object.keys(sum).filter(function(a){ return shr[a]<sum[a]-0.001; }).map(function(a){ var n=rows.filter(function(x){ return x.area===a; })[0].areaRu;
-      return n+': лежит '+r1(sum[a])+', заказу '+esc(r.order)+' из них — '+r1(shr[a])+' (место общее для заказов)'; }).join(' · ');
+    var rows=r.rows||[]; if(!rows.length){ b.className=''; b.innerHTML='<div class="muted">на доработке '+(detail?'по этой детали':'по деталям заказа')+' ничего не лежит</div>'; return; }
+    // одно число — сколько лежит (владелец: без второй цифры и без пояснений про общее место); участков два — по числу на участок
+    var sum={}, ar=[]; rows.forEach(function(x){ if(!(x.area in sum)){ sum[x.area]=0; ar.push(x); } sum[x.area]+=x.qty; });
+    var note=ar.length>1?ar.map(function(x){ return esc(x.areaRu)+': лежит '+r1(sum[x.area]); }).join(' · '):'лежит '+r1(sum[ar[0].area]);
     b.className='';
-    b.innerHTML=(note?'<div class="muted small" style="margin-bottom:var(--s-2)">'+note+'</div>':'')
+    b.innerHTML='<div style="margin-bottom:var(--s-2)"><b>'+note+'</b></div>'
       +rows.map(function(x){ return '<div style="display:flex;align-items:center;gap:var(--s-3);padding:var(--s-2) 0;border-top:1px solid var(--line)">'
-        +'<div style="flex:1;min-width:0">'+(x.ownerId?'<b>'+esc(x.owner)+'</b>':'<span class="muted">ничья</span>')
+        +'<div style="flex:1;min-width:0">'+(detail?'':'<div>'+esc(x.detail)+'</div>')+(x.ownerId?'<b>'+esc(x.owner)+'</b>':'<span class="muted">ничья</span>')
         +'<div class="muted small">'+esc(x.areaRu)+(x.op?' · с операции «'+esc(x.op)+'»':'')+(x.since?' · с '+esc(x.since):'')+'</div></div>'
         +'<b style="white-space:nowrap">'+r1(x.qty)+' шт</b>'
         +'<a class="btn sm" style="flex:none" href="planning.html?find='+encodeURIComponent('↺ '+x.detail+' '+r.order)+'">в план</a></div>'; }).join('')
