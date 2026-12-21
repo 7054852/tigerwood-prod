@@ -2092,25 +2092,34 @@ function cntSysLoad(){
   api({vapi:'wipcells',batch:me.id}).then(function(r){
     if(CNT!==me||!r||!r.ok) return;
     // клетка ведомости → места журнала (строка операции знает свою клетку и своё место)
-    var C={}, K=me.K, put=function(cell,pi){ if(cell&&pi>=0) (C[cell]=C[cell]||{})[pi]=1; };
-    Object.keys(r.row).forEach(function(id){ var x=r.row[id], rw=(K.rw&&K.rw[id])||{}; put(K.byOp[id],x[1]); put(K.qc&&K.qc[id],x[2]); put(rw.sand,x[3]); put(rw.paint,x[4]); });
-    me.sys=r; me.cpl=C; cntSysDraw();
+    // own: чья это клетка — самой детали (её этапы) или изделия / узла, в котором деталь уже стоит
+    var C={}, O={}, K=me.K, det='', put=function(cell,pi){ if(cell&&pi>=0){ (C[cell]=C[cell]||{})[pi]=1; if(det) (O[cell]=O[cell]||{})[det]=1; } };
+    Object.keys(r.row).forEach(function(id){ var x=r.row[id], rw=(K.rw&&K.rw[id])||{}; det=x[0]||''; put(K.byOp[id],x[1]); put(K.qc&&K.qc[id],x[2]); put(rw.sand,x[3]); put(rw.paint,x[4]); });
+    me.sys=r; me.cpl=C; me.cown=O; cntSysDraw();
   }).catch(function(){});
 }
-/* на сколько изменится число каждой детали: d — сдвиг, t — деталь уже считают (вписана хоть одна её клетка); full — пустая клетка = 0 */
+/* на сколько изменится число каждой детали: d — сдвиг, t — деталь уже считают (вписана хоть одна её клетка); full — пустая клетка = 0.
+   Пустая клетка изделия или узла (упакованные башни) деталь не обнуляет, пока её не вписали: иначе у детали, которую только начали
+   считать, «разница» — это все её штуки внутри готовых изделий (владелец 21.12.2026: повторил цифры крючка — показало −182, из них
+   194 стояли в упакованных башнях). hid — сколько таких штук: если провести блок с пустой клеткой изделия, они станут нулём. */
 function cntSysDelta(full){
-  var S=CNT.sys, D={}, T={}, used={};
+  var S=CNT.sys, D={}, T={}, H={}, used={};
   Object.keys(CNT.info).forEach(function(kk){
-    var has=false, v=0, ps=[], bal=0;
-    kk.split(CSEP).forEach(function(k){ var q=CNT.vals[k]; if(q!==undefined&&q!==''){ has=true; v+=Number(q)||0; } Object.keys(CNT.cpl[k]||{}).forEach(function(p){ if(ps.indexOf(p)<0) ps.push(p); }); });
+    var has=false, v=0, ps=[], bal=0, own={};
+    kk.split(CSEP).forEach(function(k){ var q=CNT.vals[k]; if(q!==undefined&&q!==''){ has=true; v+=Number(q)||0; } Object.keys(CNT.cpl[k]||{}).forEach(function(p){ if(ps.indexOf(p)<0) ps.push(p); });
+      Object.keys((CNT.cown&&CNT.cown[k])||{}).forEach(function(d){ own[d]=1; }); });
     if(!ps.length) return;
     // место под двумя клетками считаем один раз
     ps.forEach(function(p){ if(!used[p]){ used[p]=1; bal+=S.pl[p]; } });
     // ponytail: клетка на несколько мест (отделки одной строки) берёт веса первого места — у одной детали они одинаковые
     var w=S.ws[S.pw[ps[0]]]||{};
-    Object.keys(w).forEach(function(d){ if(has) T[d]=1; if(has||full) D[d]=(D[d]||0)+((has?v:0)-bal)*w[d]; });
+    Object.keys(w).forEach(function(d){
+      if(has&&own[d]) T[d]=1;
+      if(has||(full&&own[d])) D[d]=(D[d]||0)+((has?v:0)-bal)*w[d];
+      else if(full&&bal>0) H[d]=(H[d]||0)+bal*w[d];
+    });
   });
-  return { d:D, t:T };
+  return { d:D, t:T, hid:H };
 }
 function cntSysDraw(){
   if(!CNT||!CNT.sys) return;
@@ -2119,7 +2128,8 @@ function cntSysDraw(){
     var r=S.row[td.getAttribute('data-o')], d=r&&r[0]; if(!d||S.sys[d]==null){ td.innerHTML=''; return; }
     var s=S.sys[d], dl=x.t[d]?r1(x.d[d]||0):0;
     td.title='в системе сейчас: '+r1(s)+' — на всех этапах и внутри собранных и упакованных изделий, по всему цеху'
-      +(x.t[d]?'\nпосле переучёта станет: '+r1(s+dl)+(CNT.block?' (в переучёте блока пустая клетка = 0)':' (меняются только вписанные клетки)'):'\nвпишите цифры — рядом появится, сколько станет, и разница');
+      +(x.t[d]?'\nпосле переучёта станет: '+r1(s+dl)+(CNT.block?' (в переучёте блока пустая клетка детали = 0)':' (меняются только вписанные клетки)'):'\nвпишите цифры — рядом появится, сколько станет, и разница')
+      +(x.t[d]&&x.hid[d]?'\nвнутри собранных и упакованных изделий: '+r1(x.hid[d])+' — их клетки ещё не вписаны; если провести блок так, они станут нулём':'');
     td.innerHTML=r1(s)+(x.t[d]?' → <b>'+r1(s+dl)+'</b> '+(dl?'<span class="'+(dl<0?'err':'ok')+'">'+(dl>0?'+':'−')+r1(Math.abs(dl))+'</span>':'<span class="muted">=</span>'):'');
   });
 }
@@ -2215,7 +2225,8 @@ function cntApplyDlg(partial){
 /* одной строкой: на сколько переучёт сдвинет число деталей в цеху (с учётом собранного и упакованного) */
 function cntSysTotal(partial){
   if(!CNT.sys) return '';
-  var x=cntSysDelta(!partial), t=0; Object.keys(x.d).forEach(function(d){ t+=x.d[d]; }); t=r1(t);
+  // при проведении пустая клетка изделия тоже становится нулём — в итог входят и детали внутри него
+  var x=cntSysDelta(!partial), t=0; Object.keys(x.d).forEach(function(d){ t+=x.d[d]; }); Object.keys(x.hid).forEach(function(d){ t-=x.hid[d]; }); t=r1(t);
   return ' · деталей в цеху: <b>'+(t?(t>0?'+':'−')+r1(Math.abs(t)):'без сдвига')+'</b>';
 }
 function cntDoneHtml(){
