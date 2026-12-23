@@ -86,6 +86,7 @@
   // месяц окладника словами: норма, сколько вышел, как посчитаны выходные (расчёт — prohub src/payroll/salary.ts)
   function salaryWords(m){
     var x=m.salary; if(!x) return '';
+    if(x.share) return ['оклад '+money(x.sum), x.share+' % с нарядов цеха '+money(x.shop)+' = '+money(x.shareSum), 'свои наряды '+money(m.work||0)].join(' + ');
     var a=['оклад '+money(x.amount)+' на руки', (x.final?'норма ':'прошло рабочих ')+x.elapsed+(x.final?'':' из '+x.norm)+' дн', 'вышел '+x.worked+(x.off?' + '+x.off+' вых.':'')];
     if(x.comp) a.push(x.comp+' вых. — в счёт пропусков');
     if(x.extra) a.push(x.extra+' вых. сверх нормы × '+String(1+x.pct/100).replace('.',','));
@@ -127,7 +128,7 @@
       +'<th class="num twp-cur" title="месяц идёт — в долг не входит до '+dmy(nextYm(cur)+'-01')+'">'+esc(monS(cur))+' · идёт</th><th class="num">Должны</th></tr>';
     var body=rows.map(function(r){
       var podr=isPodr(r), sub=[esc(r.kind==='—'?'вид не указан':r.kind.replace(/ \(нет договора\)$/,''))];
-      if(r.salary) sub.push('оклад '+money(r.salary.amount)+' на руки');
+      if(r.salary) sub.push('оклад '+money(r.salary.amount)+' на руки'+(r.salary.share?' + '+r.salary.share+' % с цеха + свои наряды':''));
       if(r.payFor&&r.payFor.length) sub.push('платим за него: '+esc(r.payFor.join(', ')));
       return '<tr class="go" onclick="twPayroll.open(\''+r.personId+'\')" tabindex="0" onkeydown="if(event.key===\'Enter\')twPayroll.open(\''+r.personId+'\')">'
         +'<td data-l="Сотрудник"><span class="twp-name">'+esc(r.name)+'</span>'+(noCon(r)?' <span class="pill warn">без договора</span>':'')+(r.openingNote?' <span class="muted" title="'+esc(r.openingNote)+'">✎</span>':'')+'<span class="sub2">'+sub.join(' · ')+'</span></td>'
@@ -205,7 +206,8 @@
     var cashSum=r.debt>0.004?(r.debtHands!=null?r.debtHands:r.debt):'';
     var ymOpts=function(sel){ var a=ks.slice(); if(a.indexOf(cur)<0) a.push(cur); if(a.indexOf(prev)<0) a.push(prev); a.sort().reverse(); return a.map(function(y){ return '<option value="'+y+'"'+(y===sel?' selected':'')+'>'+esc(monY(y))+'</option>'; }).join(''); };
     var sal=r.salary||null;
-    var formula=sal?('Оклад '+money(sal.amount)+' на руки в месяц: день = оклад ÷ рабочие дни месяца по календарю. Оплачивается день, где в табеле стоит «вышел». Выход в выходной сначала закрывает пропущенные рабочие дни, а сверх нормы оплачивается как день + '+sal.pct+' %.'+(podr?' Подряд: до налогов = на руки ÷ 0,86.':''))
+    var formula=sal&&sal.share?'Бригадир: оклад '+money(sal.amount)+' на руки + '+sal.share+' % с принятых нарядов остальных (без премий) + свои наряды полностью, с них процента нет.'
+      :sal?('Оклад '+money(sal.amount)+' на руки в месяц: день = оклад ÷ рабочие дни месяца по календарю. Оплачивается день, где в табеле стоит «вышел». Выход в выходной сначала закрывает пропущенные рабочие дни, а сверх нормы оплачивается как день + '+sal.pct+' %.'+(podr?' Подряд: до налогов = на руки ÷ 0,86.':''))
       :podr?'Подряд: начислено — наряды до налогов; выплата гасит долг ÷ 0,86 (подоходный 13 % и пенсионный 1 % удерживаем мы), на руки человек получает 86 %.'
       :/^штат/.test(r.kind)?'Штат: на руки — сумма наряда (налоги сверху платим мы), выплата гасит долг один к одному.'
       :'Вид не указан — считается как штат (один к одному). Укажите вид ниже или заключите договор в «Кадрах».';
@@ -237,7 +239,8 @@
         +'<div class="sect" style="margin-top:var(--s-3)">Оклад по табелю</div>'
         +grid(fld('Оклад на руки за месяц, р','<input id="twpSA" inputmode="decimal" value="'+esc(sal?String(sal.amount).replace('.',','):'')+'" placeholder="например 1500" style="width:100%">')
           +fld('Действует с месяца','<select id="twpSF" style="width:100%">'+ymOpts(sal&&sal.from>=prev?sal.from:cur)+'</select>')
-          +fld('Выходной сверх нормы, + %','<input id="twpSP" inputmode="decimal" value="'+esc(String(sal?sal.pct:20))+'" style="width:100%">'))
+          +fld('Выходной сверх нормы, + %','<input id="twpSP" inputmode="decimal" value="'+esc(String(sal?sal.pct:20))+'" style="width:100%">')
+          +fld('Бригадиру: % с нарядов цеха','<input id="twpSS" inputmode="decimal" value="'+esc(sal&&sal.share?String(sal.share).replace('.',','):'')+'" placeholder="нет" style="width:100%">'))
         +'<div class="muted" style="font:var(--t-small);margin-top:var(--s-2)">Считается по табелю: оплачен день с отметкой «вышел»; пропуск рабочего дня отнимается; выход в выходной закрывает пропуск, а сверх нормы рабочих дней месяца идёт с надбавкой. Наряды такого человека в оплату не идут. Месяцы до выбранного не пересчитываются.</div>'
         +'<div class="dlg-btns" style="justify-content:flex-start;margin-top:var(--s-3)"><button class="sec" onclick="twPayroll._salary(false)">Сохранить оклад</button>'+(sal?'<button class="danger sec" onclick="twPayroll._salary(true)" title="с выбранного месяца снова считать по нарядам">Снять оклад</button>':'')+'</div>'
         +(sal?'':'<label style="'+L+';margin-top:var(--s-3)"><input type="checkbox"'+(r.salaried?' checked':'')+' onchange="twPayroll._sal(this.checked)"> по окладу без расчёта — наряды не основа, долг не считать вовсе</label>')+'</details>'
@@ -267,7 +270,7 @@
     _open:function(remove){ var q={ vapi:S.o.routes.set, person:S.pid, data:JSON.stringify(remove?{ remove:true }:{ opening:$('twpO').value, note:$('twpON').value }) }; post(q, remove?'Отсечка снята.':'Долг на 13.09 сохранён.'); },
     _kind:function(k){ post({ vapi:S.o.routes.set, person:S.pid, data:JSON.stringify({ kind:k }) }, 'Вид сохранён — он же в карточке «Кадров». Договор, когда появится, главнее.'); },
     _salary:function(remove){ var a=remove?0:num($('twpSA').value); if(!remove&&!(a>0)){ say('warn','Укажите оклад — сумму на руки за месяц.'); return; }
-      post({ vapi:S.o.routes.set, person:S.pid, data:JSON.stringify({ salary:{ amount:a, from:$('twpSF').value, pct:$('twpSP').value } }) }, remove?'Оклад снят — с этого месяца снова по нарядам.':'Оклад сохранён: '+money(a)+' на руки, считается по табелю.'); },
+      post({ vapi:S.o.routes.set, person:S.pid, data:JSON.stringify({ salary:{ amount:a, from:$('twpSF').value, pct:$('twpSP').value, share:$('twpSS').value } }) }, remove?'Оклад снят — с этого месяца снова по нарядам.':'Оклад сохранён: '+money(a)+' на руки, считается по табелю.'); },
     _sal:function(on){ post({ vapi:S.o.routes.set, person:S.pid, data:JSON.stringify({ salaried:!!on }) }, on?'Отмечено: оплата по окладу.':'Долг снова считается по нарядам.'); },
     _adj:function(){ var t=$('twpAT').value, n=$('twpAN').value.trim(); if(n.length<3){ say('warn','Напишите причину правки.'); return; }
       post({ vapi:S.o.routes.adjust, data:JSON.stringify({ personId:S.pid, ym:$('twpAY').value, target:t, note:n }) }, 'Правка записана.'); }

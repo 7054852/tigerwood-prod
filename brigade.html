@@ -1,0 +1,67 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Тигервуд — бригадир</title>
+<script src="tw-theme.js?v=2026122101"></script>
+<script src="tw-config.js"></script>
+<style>
+  .br-m{ background:var(--card); border:1px solid var(--line); border-radius:var(--r-card); padding:var(--s-3) var(--s-4); margin-bottom:var(--s-3); }
+  .br-h{ display:flex; justify-content:space-between; align-items:baseline; gap:var(--s-3); font:var(--t-heading); margin-bottom:var(--s-2); }
+  .br-r{ display:flex; justify-content:space-between; align-items:baseline; gap:var(--s-3); padding:var(--s-1) 0; border-top:1px solid var(--line); }
+  .br-r b, .br-h b{ font-variant-numeric:tabular-nums; white-space:nowrap; }
+  .br-r .s{ display:block; font:var(--t-small); color:var(--muted); }
+  .br-m details{ border-top:1px solid var(--line); padding-top:var(--s-2); margin-top:var(--s-1); }
+  .br-m summary{ cursor:pointer; min-height:32px; }
+</style>
+</head>
+<body>
+<div id="app"><div class="center">Загрузка…</div></div>
+<script>
+// Телефон бригадира: только ES5.
+var BASE=(window.TW_CFG&&TW_CFG.hub)||'', APP='tw7prod';
+function twQp(n){ var m=new RegExp('[?&]'+n+'=([^&]+)').exec(location.search); return m?decodeURIComponent(m[1]):''; }
+(function(){ var t=twQp('tok'); if(t){ try{ localStorage.setItem('tw_tok',t); }catch(e){} } })();
+function twTok(){ try{ return twQp('tok')||localStorage.getItem('tw_tok')||''; }catch(e){ return twQp('tok')||''; } }
+function $(id){ return document.getElementById(id); }
+function esc(s){ return String(s==null?'':s).replace(/[&<>"]/g,function(c){return {'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c];}); }
+function money(n){ return (Number(n)||0).toLocaleString('ru-RU',{minimumFractionDigits:2,maximumFractionDigits:2}); }
+var MON=['январь','февраль','март','апрель','май','июнь','июль','август','сентябрь','октябрь','ноябрь','декабрь'];
+function mon(ym){ var s=MON[+ym.slice(5,7)-1]; return s.charAt(0).toUpperCase()+s.slice(1)+' '+ym.slice(0,4); }
+function dm(iso){ return iso.slice(8,10)+'.'+iso.slice(5,7); }
+function row(t, v, sub){ return '<div class="br-r"><span>'+esc(t)+(sub?'<span class="s">'+esc(sub)+'</span>':'')+'</span><b>'+money(v)+'</b></div>'; }
+function month(m){
+  var pays=m.payments.map(function(p){ return dm(p.dateIso)+' — '+money(p.sum)+(p.how==='наличные'?' наличными':''); }).join(' · ');
+  return '<div class="br-m"><div class="br-h"><span>'+esc(mon(m.ym))+(m.closed?'':' <span class="pill info">идёт</span>')+'</span><b>'+money(m.total)+'</b></div>'
+    +row('Оклад', m.oklad, m.closed?'':'за прошедшие рабочие дни')
+    +row(String(m.share).replace('.',',')+' % с нарядов цеха', m.shareSum, 'принято нарядов на '+money(m.shop)+', без своих и без премий')
+    +row('Свои наряды', m.own)
+    +(m.adj?row('Правка', m.adj):'')
+    +row('Выплачено', m.paid, pays)
+    +(m.days.length?'<details><summary>По дням</summary><div class="tbl-wrap"><table class="tbl sm"><thead><tr><th>День</th><th class="num">Наряды цеха</th><th class="num">'+String(m.share).replace('.',',')+' %</th><th class="num">Свои</th></tr></thead><tbody>'
+      +m.days.map(function(d){ return '<tr><td>'+dm(d.d)+'</td><td class="num">'+(d.shop?money(d.shop):'')+'</td><td class="num">'+(d.shop?money(d.shop*m.share/100):'')+'</td><td class="num">'+(d.own?money(d.own):'')+'</td></tr>'; }).join('')+'</tbody></table></div></details>':'')
+    +'</div>';
+}
+function person(p){
+  var ahead=p.debt<-0.004;
+  return '<div class="hi">👷 '+esc(p.name)+'</div>'
+    +'<div class="tiles"><div class="tile"><div class="t">'+(ahead?'Выплачено вперёд':'Осталось выдать')+'</div><div class="v">'+money(Math.abs(p.debt||0))+' <small>р</small></div></div></div>'
+    +'<div class="muted" style="margin:var(--s-2) 0 var(--s-3)">Текущий месяц войдёт сюда, когда закончится.</div>'
+    +p.months.map(month).join('')
+    +(Math.abs(p.before)>0.004?'<div class="br-m">'+row('Остаток на начало работы бригадиром', p.before, 'всё, что было заработано и выплачено до этого: '+mon(p.from))+'</div>':'');
+}
+function load(){
+  var q='vapi=brigade&app='+APP+'&tok='+encodeURIComponent(twTok()), x=new XMLHttpRequest();
+  x.open('GET', BASE+(BASE.indexOf('?')<0?'?':'&')+q);
+  x.onload=function(){ var r=null; try{ r=JSON.parse(x.responseText); }catch(e){}
+    if(!r||!r.ok){ $('app').innerHTML='<div class="center">'+esc((r&&r.error)||'Сервер не ответил — обновите страницу')+'</div>'; return; }
+    $('app').innerHTML=(r.people.length?r.people.map(person).join(''):'<div class="empty">Бригадир не назначен. Оклад и процент задаются в «Финансы → Долг по сотрудникам», в карточке человека.</div>')
+      +(r.boss?'<p class="muted"><a href="boss.html'+location.search+'">Ставки за упаковку для себестоимости</a></p>':''); };
+  x.onerror=function(){ $('app').innerHTML='<div class="center">Нет связи — обновите страницу</div>'; };
+  x.send();
+}
+load();
+</script>
+</body>
+</html>
