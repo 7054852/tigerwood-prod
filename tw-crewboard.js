@@ -106,6 +106,8 @@
   function rwS(t){ return t.rw?' · <b class="cb-left" title="'+esc(t.rw.own?'своя доработка: без доплаты, после приёмки — оплата исходной работы':'доработка за другого: '+t.rw.owner)+'">'+(t.rw.own?'своя, 0 ₽':'чужая: '+esc(shortName(t.rw.owner)))+'</b>':''; }
   function stateOf(t){
     var free=!t.op, past=!!(S.d&&S.d.date<S.d.today), pct=free?(t.dn>0?100:0):0, did=(t.done||0)+(t.ret||0);
+    // торцы после ручной перетирки закрывает сама перетирка (24.12.2026)
+    if(t.byHand>0) did=Math.max(did,t.byHand);
     if(!free&&t.qty>0&&did>0) pct=did>=t.qty?100:Math.max(1,Math.min(99,Math.round(did/t.qty*100)));
     var left=(!free&&pct>0&&pct<100)?Math.max(0,r2(t.qty-did)):0, over=(!free&&t.done>t.qty)?(t.done-t.qty):0;
     var chk=(!free&&t.chk>0&&t.done>0)?Math.min(t.chk,t.done):0, okPct=(chk&&t.qty>0)?Math.max(0,Math.min(pct,Math.floor((did-chk)/t.qty*100))):pct;
@@ -1699,6 +1701,7 @@
           +'<div class="cb-koef wide cb-fold" id="cbKoefBox"><label for="cbKoef">Коэф. к оплате</label><input id="cbKoef" inputmode="decimal" autocomplete="off" value="'+numS(kf)+'">'
             +'<button class="cb-koefgo" onclick="twCrewBoard._koef()">Применить коэф.</button><span class="cb-hint" id="cbKoefTip">1 — как по расценке; 0,8 — минус 20 %; 0 — не платить</span></div>'
           +'<div class="cb-accx wide">'+(t.pay==='по времени'&&t.done>0?'<button class="gho sm cb-tg" data-open="cbMinBox">＋ минуты станка</button>':'')+undoB+'</div></div>'; }
+      else if(t.byHand!=null) doneHtml='<div class="cb-donebox"><span class="cb-hint wide'+(t.byHand>0?' ok':'')+'">'+(t.byHand>0?'✓ Сделано вместе с перетиркой: '+qtyS(t.byHand)+' шт':'Перетирка руками: торцы закроются вместе с ней')+'. Отдельно торцы сдают только после станка</span></div>';
       else doneHtml='<div class="cb-donebox">'
           // приёмка сданного рабочим (владелец 10.12.2026): принимает тот, кто проверяет наряды; до приёмки блок не зелёный
           +(t.chk>0?'<div class="cb-acc wide"><span class="cb-hint warn">рабочий сдал '+qtyS(t.chk)+' шт — ждёт приёмки · принимает бригадир</span></div>':'')
