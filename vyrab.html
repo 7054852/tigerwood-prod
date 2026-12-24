@@ -161,12 +161,12 @@
     .jcard.pm .jwn{ display:contents; } .jcard.pm .jwn > b{ grid-column:1; grid-row:1; } .jcard.pm .jwn > span{ grid-column:1 / -1; } .jcard.pm .jwt{ grid-column:2; grid-row:1; margin:0; }
   }
   /* задание → наряд: количество и кнопка держатся вместе, на телефоне — под пальцем */
-  #myshifts .tk, #brdmine .tk{ display:flex; align-items:center; gap:var(--s-2); margin-left:auto; }
-  #myshifts .tk input.kin{ margin-left:0; }
+  #myshifts .tk, #brdmine .tk, #mybacks .tk{ display:flex; align-items:center; gap:var(--s-2); margin-left:auto; }
+  #myshifts .tk input.kin, #mybacks .tk input.kin{ margin-left:0; }
   /* приёмка: сколько вернули — своей строкой под заданием, правый край тот же (14.12.2026) */
   #myshifts .tkr{ flex-basis:100%; display:flex; align-items:center; justify-content:flex-end; flex-wrap:wrap; gap:var(--s-1) var(--s-3); font:var(--t-small); color:var(--muted); }
   #myshifts .tkr label{ display:inline-flex; align-items:center; gap:var(--s-1); margin:0; } #myshifts .tkr input.kin{ margin-left:0; }
-  @media (max-width:640px){ #myshifts .tk input.kin, #myshifts .tkr input.kin{ width:76px; min-height:var(--h-ctl); } #myshifts .tk button, #brdmine .tk button{ min-height:var(--h-ctl); } }
+  @media (max-width:640px){ #myshifts .tk input.kin, #mybacks .tk input.kin, #myshifts .tkr input.kin{ width:76px; min-height:var(--h-ctl); } #mybacks .tk button, #myshifts .tk button, #brdmine .tk button{ min-height:var(--h-ctl); } }
   #askbox{ position:fixed; left:0; top:0; right:0; bottom:0; background:var(--scrim); z-index:60; display:flex; align-items:flex-end; }
   #askbox .ab{ width:100%; margin:0; border-radius:var(--r-card) var(--r-card) 0 0; padding:var(--s-3) var(--s-4) var(--s-5); max-height:88vh; overflow-y:auto; }
   /* «мастер уже записал эту работу»: по строке наряда — два крупных варианта, выбранный отмечен */
@@ -266,6 +266,7 @@ function CARD(e){ return '<div style="padding:var(--s-4);line-height:1.5">'
 <div id="pane-w">
   <div id="addbanner"></div>
   <div id="mysum"></div>
+  <div id="mybacks"></div>
   <div id="brdmine"></div>
   <div id="myshifts"></div>
   <div class="sect">Новый наряд</div>
@@ -1351,7 +1352,7 @@ function sendWork(){
     wmsg('<span class="err">Впишите время на станке: «'+esc(mgs[mgi].op)+'» — сколько минут ушло на все детали (0 — если время записал напарник)</span>');
     var mge=document.getElementById('mg-'+mgi); if(mge){ mge.focus(); if(mge.scrollIntoView) mge.scrollIntoView({block:'center'}); } return; }
   var items=CART.map(function(x){ return x.dev?{dev:1,minutes:x.minutes,note:x.note||''}
-    :{equip:x.equip,detail:x.detail,op:x.op,qty:x.qty,batch:x.batch||'',level:x.level||'',model:x.model||'',fin:x.fin||'',rw:x.rw||0,minutes:x.timeOp?x.minutes:'',machine:x.machine?1:'',colour:x.colour||'',src:x.src||'',srcPer:x.srcPer||'',rws:x.rws||0,rwp:x.rwp||0}; });
+    :{equip:x.equip,detail:x.detail,op:x.op,qty:x.qty,batch:x.batch||'',level:x.level||'',model:x.model||'',fin:x.fin||'',rw:x.rw||0,minutes:x.timeOp?x.minutes:'',machine:x.machine?1:'',colour:x.colour||'',src:x.src||'',srcPer:x.srcPer||'',rws:x.rws||0,rwp:x.rwp||0,again:x.again?1:''}; });
   var work=items.filter(function(x){ return !x.dev; });   // часы разработки всегда вне заказа — вопрос «точно без заказа?» не про них
   // ⚠ Наряд, целиком ушедший «вне заказа», не двигает выполнение заказа — и это заметили
   // только на проверке, через полдня. Спрашиваем прямо перед отправкой.
@@ -1411,7 +1412,7 @@ function sendWork(){
     else wmsg('<span class="err">⚠️ '+esc((r&&r.error)||'ошибка')+'</span>');
   }).catch(function(){ sendLock(false); wmsg('<span class="err">Ошибка отправки — проверьте связь и нажмите ещё раз</span>'); });
 }
-// Мастер уже записал эту работу с доски, а рабочий сдаёт её своим нарядом — 27.11.2026 так задвоились три работы за день.
+// Бригадир или приёмщик уже записали эту работу, а рабочий сдаёт её своим нарядом — 27.11.2026 так задвоились три работы за день.
 // Сервер возвращает такие строки (needBoard), здесь по каждой выбирают: те же детали (убрать или досдать разницу) или сверх записанного.
 // Умолчание — без задвоения; если в наряде меньше, чем записал мастер (это может быть и остаток, и те же детали), умолчания нет — выбирают сами.
 // Повторная отправка идёт с boardok и больше не спрашивает.
@@ -1420,13 +1421,12 @@ function askBoard(hits){
   var old=document.getElementById('askbox'); if(old) old.parentNode.removeChild(old);
   var n2=function(v){ return Math.round(v*100)/100; }, pick=hits.map(function(h){ return h.qty<h.have?-1:0; });
   var d=document.createElement('div'); d.id='askbox';
-  d.innerHTML='<div class="ab card"><div class="abt">Мастер уже записал эту работу</div>'
-    +'<div class="muted" style="margin-bottom:var(--s-2)">Отметьте по каждой строке, как было, — иначе работа запишется дважды.</div>'
+  d.innerHTML='<div class="ab card"><div class="abt">Эту работу уже записали</div>'
     +hits.map(function(h,n){
       return '<div class="bdl"><div><b>'+esc(h.op)+'</b> · '+esc(h.detail)+'</div>'
-        +'<div class="muted">мастер записал '+n2(h.have)+' шт · в наряде '+n2(h.qty)+' шт</div>'
-        +'<button class="sec bdo'+(pick[n]===0?' on':'')+'" data-n="'+n+'" data-v="0">'+(h.qty>h.have?'Всего сделано '+n2(h.qty)+' — досдать '+n2(h.qty-h.have)+' шт':'Это те же детали — не сдавать')+'</button>'
-        +'<button class="sec bdo" data-n="'+n+'" data-v="1">Ещё '+n2(h.qty)+' шт сверх записанных мастером '+n2(h.have)+'</button></div>';
+        +'<div class="muted">записано '+n2(h.have)+' шт'+(h.by?' ('+esc(h.by)+')':'')+' · вы сдаёте '+n2(h.qty)+'. Это те же детали?</div>'
+        +'<button class="sec bdo'+(pick[n]===0?' on':'')+'" data-n="'+n+'" data-v="0">'+(h.qty>h.have?'Да, те же — добавить только '+n2(h.qty-h.have)+' шт':'Да, те же — второй раз не сдавать')+'</button>'
+        +'<button class="sec bdo" data-n="'+n+'" data-v="1">Нет, это ещё '+n2(h.qty)+' шт</button></div>';
     }).join('')
     +'<div class="msg err" id="bdmsg"></div><div class="row" style="margin-top:var(--s-3)"><button id="askok">Отправить наряд</button><button class="sec" id="askno">Отмена</button></div></div>';
   document.body.appendChild(d);
@@ -1442,13 +1442,15 @@ function askBoard(hits){
     close();
     // с конца, чтобы удаление строки не сдвигало номера остальных
     hits.slice().sort(function(a,b){ return b.i-a.i; }).forEach(function(h){
-      var x=CART[h.i]; if(pick[hits.indexOf(h)]===1 || !x || x.dev || x.op!==h.op) return;
+      var x=CART[h.i]; if(!x || x.dev || x.op!==h.op) return;
+      // «нет, это ещё» — приёмщик увидит метку «сдано повторно» и пересчитает такие сам
+      if(pick[hits.indexOf(h)]===1){ x.again=1; return; }
       if(h.qty>h.have){ var q=n2(h.qty-h.have); x.sum=n2((x.sum||0)*q/(x.qty||q)); x.qty=q; }
       else CART.splice(h.i,1);
     });
     renderCart(); saveDraft(); drawMyShifts();
     var cp=cutPayload();
-    if(!CART.length && !(cp.sheets||[]).length && !(cp.saw||[]).length){ wmsg('<span class="ok">✅ Всё это уже записал мастер — отправлять нечего</span>'); return; }
+    if(!CART.length && !(cp.sheets||[]).length && !(cp.saw||[]).length){ wmsg('<span class="ok">✅ Всё это уже записано — отправлять нечего</span>'); return; }
     BOARDOK=true; sendWork();
   };
 }
@@ -3321,6 +3323,65 @@ function loadBoardMine(){
       +(BRD.length>1?'<div class="row" style="margin-top:var(--s-2);justify-content:flex-end"><button class="sm" onclick="brdAckAll()">✅ Всё верно ('+BRD.length+')</button></div>':'')+'</div>';
   }).catch(function(){});
 }
+// «Мне вернули» (владелец 24.12.2026): своё сделано плохо — исправляет хозяин, без доплаты; деньги за деталь придут после приёмки.
+// Только открытое сейчас, без истории и сумм. Приёмка по стопкам не включена — сервер отвечает off, блока нет.
+var BACKS=[], BACKSIG='', BACKBUSY=false;
+function loadBacks(){
+  var el=document.getElementById('mybacks'); if(!el||BACKBUSY) return;
+  var other=taskOther(), q={vapi:'myrework'}; if(other) q.worker=other;
+  api(q).then(function(r){
+    if(BACKBUSY||other!==taskOther()||!r||!r.ok) return;
+    var sig=other+'|'+JSON.stringify(r.rows||[]); if(sig===BACKSIG) return;
+    // человек вводит число или пишет «не так» — под пальцем не перерисовываем
+    var a=document.activeElement; if(a&&a.tagName==='INPUT'&&el.contains(a)) return;
+    BACKSIG=sig; BACKS=r.rows||[]; drawBacks(other);
+  }).catch(function(){});
+}
+function drawBacks(other){
+  var el=document.getElementById('mybacks'); if(!BACKS.length){ el.innerHTML=''; return; }
+  var open=0, i; for(i=0;i<BACKS.length;i++) open+=BACKS[i].qty;
+  el.innerHTML='<div class="card" style="margin-bottom:var(--s-3);background:var(--amber-bg);border-color:transparent">'
+    +'<div class="row"><b>↩️ '+(other?esc(other)+': вернули':'Мне вернули')+(open>0?' '+open+' шт':'')+'</b></div>'
+    +(open>0?'<div class="muted" style="font:var(--t-small)">Исправьте. Доплаты нет, деньги за деталь придут после приёмки.</div>':'')
+    +BACKS.map(function(x,j){
+      var t=x.wait>0?'<div class="ok" style="font:var(--t-small)">исправлено '+x.wait+' шт, ждёт приёмки</div>':'';
+      if(x.gave>0) t+='<div class="muted" style="font:var(--t-small)">'+x.gave+' шт отдали другому'+(x.to?' ('+esc(x.to)+')':'')+', оплаты за них не будет</div>';
+      if(x.note) t+='<div class="muted" style="font:var(--t-small)">вы написали: «'+esc(x.note)+'» — решает бригадир</div>';
+      return '<div class="row" style="border-top:1px solid var(--line);padding-top:var(--s-2);align-items:center;gap:var(--s-2)">'
+        +'<span style="flex:1;min-width:150px"><b>'+esc(x.d)+'</b>'+(x.qty>0?' — '+x.qty+' шт':'')+(x.since&&x.qty>0?' <span class="muted" style="font:var(--t-small)">с '+esc(x.since)+'</span>':'')+t+'</span>'
+        +(x.qty>0?'<span class="tk"><input class="kin" id="bk-'+j+'" type="number" inputmode="numeric" min="1" max="'+x.qty+'" value="'+x.qty+'" aria-label="сколько исправлено, шт">'
+          +'<button class="sm" onclick="backFix('+j+')">Исправлено</button>'+(x.note?'':'<button class="sm sec" onclick="backNo('+j+')">Не так</button>')+'</span>'
+          +'<div id="bkn-'+j+'" style="flex-basis:100%;display:none;flex-wrap:wrap;gap:var(--s-2)"><button class="sm sec" onclick="backSay('+j+',\'не моя работа\')">Не моя работа</button>'
+          +'<span style="display:inline-flex;align-items:center;gap:var(--s-2)">Должно быть <input class="kin" id="bks-'+j+'" type="number" inputmode="numeric" min="0" style="margin:0" aria-label="сколько должны были вернуть, шт"> шт</span>'
+          +'<button class="sm" onclick="backSay('+j+')">Отправить</button></div>':'')
+        +'<span class="msg" id="bkm-'+j+'" style="flex-basis:100%"></span></div>'; }).join('')+'</div>';
+}
+function backMsg(j,t,ok){ var m=document.getElementById('bkm-'+j); if(m) m.innerHTML=t?'<span class="'+(ok?'ok':'err')+'">'+esc(t)+'</span>':''; }
+function backNo(j){ var b=document.getElementById('bkn-'+j); if(b) b.style.display=b.style.display==='none'?'flex':'none'; }
+function backSend(j,p){
+  if(BACKBUSY) return; BACKBUSY=true; backMsg(j,'записываю…',1);
+  if(taskOther()) p.worker=taskOther();
+  apiPost(p).then(function(r){
+    BACKBUSY=false;
+    if(r&&r.needIn){ backMsg(j,''); var w=taskOther()||DATA.worker, d=p.date;
+      askInline('Во сколько '+(taskOther()?w+' пришёл':'вы пришли')+' на работу '+d+'?', taskOther()?'':cameHM(), function(v){ if(!v){ backMsg(j,'Без времени прихода не записать'); return; }
+        setDayTime(w,d,{'in':v},function(t){ if(!t||!t.ok){ backMsg(j,(t&&t.error)||'не записалось'); return; } backSend(j,p); }); },'time'); return; }
+    if(!r||!r.ok){ backMsg(j,(r&&r.error)||'ошибка'); if(r&&r.changed){ BACKSIG=''; setTimeout(loadBacks,1500); } return; }
+    if(document.activeElement&&document.activeElement.blur) document.activeElement.blur();
+    BACKSIG=''; loadBacks(); if(p.vapi==='myfix') loadMySummary();
+  }).catch(function(){ BACKBUSY=false; backMsg(j,'Нет связи — проверьте и нажмите ещё раз'); });
+}
+function backFix(j){
+  var x=BACKS[j], e=document.getElementById('bk-'+j), n=e?Number(String(e.value).replace(',','.')):0; if(!x) return;
+  if(!(n>0)){ backMsg(j,'Впишите, сколько исправлено'); return; }
+  if(n>x.qty){ backMsg(j,'Вернули '+x.qty+', больше исправить нельзя'); return; }
+  backSend(j,{vapi:'myfix',detail:x.detail,op:x.op,w:x.qty,n:n,date:wdateRu(),shift:SHIFT});
+}
+function backSay(j,t){
+  var x=BACKS[j]; if(!x) return;
+  if(!t){ var v=document.getElementById('bks-'+j).value.trim(); if(!v){ backMsg(j,'Впишите, сколько должно быть'); return; } t='вернули '+x.qty+', а должно быть '+v; }
+  backSend(j,{vapi:'myfixno',detail:x.detail,op:x.op,note:t});
+}
 function brdNo(i){ var b=document.getElementById('bno-'+i); if(!b) return; b.hidden=false; b.style.display='flex'; var t=document.getElementById('bnt-'+i); if(t) t.focus(); }
 function brdAck(i,ok){
   var g=BRD[i], m=document.getElementById('bms-'+i); if(!g) return;
@@ -3337,7 +3398,7 @@ function brdAckAll(){
   var list=BRD.slice(), i=0;
   (function next(){ if(i>=list.length){ loadBoardMine(); return; } api({vapi:'crewack',report:list[i++].report,ok:1}).then(next).catch(function(){ loadBoardMine(); }); })();
 }
-setInterval(function(){ if(!document.hidden&&CURTAB==='w'){ loadMyShifts(); loadBoardMine(); } },60000);
+setInterval(function(){ if(!document.hidden&&CURTAB==='w'){ loadMyShifts(); loadBoardMine(); loadBacks(); } },60000);
 MODE = (WANT_CHECK && DATA.canCheck) ? 'master' : 'my';   // из кэша прошлого входа
 applyMode();
 if(WANT_CHECK && DATA.canCheck){ TABSET=1; showTab('m'); }   // мастеру сразу «Проверка», без перескока
@@ -3391,13 +3452,13 @@ document.addEventListener('click',function(e){
 })();
 
 load();          // сервер уточнит права и, если надо, поправит экран
-loadMyShifts(); loadBoardMine();
+loadMyShifts(); loadBoardMine(); loadBacks();
 
 // авто-обновление: оболочка шлёт «refresh» при возврате на раздел — перечитываем данные без перезагрузки страницы
 (function(){
   try{ var m=/[?&]twsec=([^&]+)/.exec(location.search); window.top.postMessage({tw:'hello',sec:m?decodeURIComponent(m[1]):''},'*'); }catch(e){}
   window.addEventListener('message',function(e){ var d=e&&e.data; if(d&&d.tw==='refresh'){ try{ 
-load();try{loadMyShifts();loadBoardMine();}catch(e0){}try{if(document.getElementById("pane-m").style.display!=="none")loadPending();}catch(e2){}try{if(document.getElementById("pane-j").style.display!=="none")loadJournal();}catch(e3){} }catch(err){} } });
+load();try{loadMyShifts();loadBoardMine();loadBacks();}catch(e0){}try{if(document.getElementById("pane-m").style.display!=="none")loadPending();}catch(e2){}try{if(document.getElementById("pane-j").style.display!=="none")loadJournal();}catch(e3){} }catch(err){} } });
 })();
 </script>
 </body>

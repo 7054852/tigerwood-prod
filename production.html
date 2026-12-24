@@ -3032,22 +3032,20 @@ function rwReg(orderId,detail){
     var b=$('mvbody'); if(!b) return;
     if(!r||!r.ok){ b.innerHTML='<div class="err">'+esc((r&&r.error)||'ошибка')+'</div>'; return; }
     var rows=r.rows||[]; if(!rows.length){ b.className=''; b.innerHTML='<div class="muted">на доработке '+(detail?'по этой детали':'по деталям заказа')+' ничего не лежит</div>'; return; }
-    // одно число — сколько лежит (владелец: без второй цифры и без пояснений про общее место); участков два — по числу на участок
-    var sum={}, pl={}, ar=[]; rows.forEach(function(x){ if(!(x.area in sum)){ sum[x.area]=0; pl[x.area]=0; ar.push(x); } sum[x.area]+=x.qty;
-      x.pq=0; (x.plan||[]).forEach(function(q){ x.pq+=q.qty; }); pl[x.area]+=Math.min(x.qty,x.pq); });
-    // что уже стоит в плане и на ком (владелец 21.12.2026): в шапке — сколько из лежащего поставлено, в строке — кому и на какой день
-    var one=function(a){ return 'лежит '+r1(sum[a])+(pl[a]>0?', в плане '+r1(pl[a]):''); };
-    var note=ar.length>1?ar.map(function(x){ return esc(x.areaRu)+': '+one(x.area); }).join(' · '):one(ar[0].area);
+    // три кучки: ничья доработка (её ставят в план), возвраты с хозяином, перекраска; вместе — всё, что лежит (24.12.2026)
+    var grp=[{ t:'Доработка', r:[] },{ t:'Возвраты', r:[] },{ t:'Перекраска', r:[] }];
+    rows.forEach(function(x){ x.pq=0; (x.plan||[]).forEach(function(q){ x.pq+=q.qty; }); grp[x.area==='paint'?2:x.ownerId?1:0].r.push(x); });
     b.className='';
-    b.innerHTML='<div style="margin-bottom:var(--s-2)"><b>'+note+'</b></div>'
-      +rows.map(function(x){ return '<div style="display:flex;align-items:center;gap:var(--s-3);padding:var(--s-2) 0;border-top:1px solid var(--line)">'
-        +'<div style="flex:1;min-width:0">'+(detail?'':'<div>'+esc(x.detail)+'</div>')+(x.ownerId?'<b>'+esc(x.owner)+'</b>':'<span class="muted">ничья</span>')
-        +'<div class="muted small">'+esc(x.areaRu)+(x.op?' · с операции «'+esc(x.op)+'»':'')+(x.since?' · с '+esc(x.since):'')+'</div>'
+    // в шапке кучки — сколько лежит и сколько из этого уже в плане, в строке — кому и на какой день (владелец 21.12.2026)
+    b.innerHTML=grp.filter(function(g){ return g.r.length; }).map(function(g){ var n=0, p=0; g.r.forEach(function(x){ n+=x.qty; p+=Math.min(x.qty,x.pq); });
+      return '<div style="margin:0 0 var(--s-4)"><div style="margin-bottom:var(--s-2);font:var(--t-strong)">'+g.t+' '+r1(n)+(p>0?' <span class="muted small">в плане '+r1(p)+'</span>':'')+'</div>'
+      +g.r.map(function(x){ var who=x.ownerId?'<b>'+esc(x.owner)+'</b>':''; return '<div style="display:flex;align-items:center;gap:var(--s-3);padding:var(--s-2) 0;border-top:1px solid var(--line)">'
+        +'<div style="flex:1;min-width:0">'+(detail?who||esc(x.detail):'<div>'+esc(x.detail)+'</div>'+who)
+        +(x.ownerId||x.since?'<div class="muted small">'+[x.op?'с операции «'+esc(x.op)+'»':'',x.since?'с '+esc(x.since):''].filter(Boolean).join(' · ')+'</div>':'')
         +(x.pq>0?'<div class="small" style="color:var(--green)">в плане: '+x.plan.map(function(q){ return esc(q.who)+' · '+esc(q.date)+' · '+r1(q.qty)+' шт'; }).join('; ')+'</div>':'')+'</div>'
         +'<b style="white-space:nowrap">'+r1(x.qty)+' шт</b>'
         +(x.pq>=x.qty-0.0005?'<span class="muted small" style="flex:none;min-width:64px;text-align:center">в плане</span>'
-          :'<a class="btn sm" style="flex:none" href="planning.html?find='+encodeURIComponent('↺ '+x.detail+' '+r.order)+'">в план</a>')+'</div>'; }).join('')
-      +'<div class="muted small" style="margin-top:var(--s-2)">Свою доработку рабочий делает без доплаты; другому за неё — '+Math.round((r.koef||0.3)*100)+' % расценки исходной операции.</div>';
+          :'<a class="btn sm" style="flex:none" href="planning.html?find='+encodeURIComponent('↺ '+x.detail+' '+r.order)+'">в план</a>')+'</div>'; }).join('')+'</div>'; }).join('');
   }).catch(function(e){ var b=$('mvbody'); if(b) b.innerHTML='<div class="err">'+esc(String(e&&e.message||e))+'</div>'; });
 }
 var mvOrder=null;

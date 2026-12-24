@@ -137,7 +137,7 @@
     if(!keepMsg) S.msg='';
     return S.o.api({ vapi:'crewboard', date:S.date }).then(function(r){
       if(!r||!r.ok){ S.d=null; S.el.innerHTML='<div class="center err">'+esc((r&&r.error)||'Не загрузилось')+'</div>'; return; }
-      S.d=r; S.gh=null; draw(); carryCount(); packLoad(); flowLoad(); if(!S.refs||Date.now()-S.refsAt>90000) loadRefs();
+      S.d=r; S.gh=null; draw(); carryCount(); packLoad(); flowLoad(); rwLoad(); if(!S.refs||Date.now()-S.refsAt>90000) loadRefs();
     }).catch(function(){ S.el.innerHTML='<div class="center err">Связь оборвалась. <a href="javascript:void(0)" onclick="twCrewBoard.reload()">Повторить</a></div>'; });
   }
   // счётчик на кнопке «Недоделанное» (владелец 29.11.2026): сколько работ ждёт переноса на этот день; в прошедших днях переносить некуда.
@@ -199,7 +199,7 @@
   function merge(rows){
     (rows||[]).forEach(function(nr){ var p=person(nr.name); if(p){ p.tasks=nr.tasks; p.sent=nr.sent; p.status=nr.status; p.shift=nr.shift; } });
     draw();
-    carryCount(); packLoad(); if(S.flow&&Date.now()-S.flowAt>300000) flowLoad();
+    carryCount(); packLoad(); if(S.flow&&Date.now()-S.flowAt>300000) flowLoad(); if(S.rw&&Date.now()-S.rwAt>60000) rwLoad();
   }
   /* ── чужие правки: день перечитывается раз в 3 с и перерисовывается, только если на сервере он уже другой ── */
   var POLL_MS=3000;
@@ -242,7 +242,7 @@
     return S.o.post(p).then(function(r){
       S.busy--;
       if(!r||!r.ok){ if(fail){ fail((r&&r.error)||'не сохранилось'); return null; } say(esc((r&&r.error)||'не сохранилось'),1); return load(true).then(function(){ return null; }); }
-      if(ok) ok(r); return r;
+      if(ok) ok(r); if(S.rw&&p.vapi==='crewtask') rwLoad(); return r;
     }).catch(function(){ S.busy--; say('Связь оборвалась — изменение не сохранено',1); if(fail) fail('Связь оборвалась — проверьте запись и повторите'); return load(true).then(function(){ return null; }); });
   }
 
@@ -593,6 +593,7 @@
     ps.forEach(function(p){ p.tasks.forEach(function(t){ if(!t.nack) return;
       h+='<button class="cb-nack" onclick="twCrewBoard._edit(\''+esc(t.id)+'\')" title="открыть блок: впишите верное количество в «Сделано всего» — запись исправится">⚠ <b>'+esc(p.name)+'</b> не согласен: '
         +esc(t.op?(t.op+((t.model||t.detail)?' · '+(t.model||t.detail):'')+' — записано '+qtyS(t.done)+' шт'):t.title)+(t.nackNote?', он пишет: «'+esc(t.nackNote)+'»':'')+'</button>'; }); });
+    if(!S.pr) rwBack().forEach(function(x){ if(x.no) h+='<button class="cb-nack" onclick="twCrewBoard._rw(\'b\')">⚠ <b>'+esc(shortName(x.who))+'</b> о возврате «'+esc(x.d)+'»: '+esc(x.no.text)+'</button>'; });
     // упаковке не хватит деталей из-за другой упаковки, стоящей раньше
     ps.forEach(function(p){ p.tasks.forEach(function(t){ var k=S.pack&&S.pack.tasks[t.id], n=packNeed(t); if(S.pr||!k||!k.hold||!k.by.length||!(k.alone>k.can)||!(n>k.can+0.001)) return;
       h+='<button class="cb-nack" onclick="twCrewBoard._edit(\''+esc(t.id)+'\')">⚠ <b>'+esc(p.name)+'</b>: упаковать «'+esc(t.model)+'» получится '+(qtyS(k.can)||'0')+' из '+qtyS(n)+' — детали забирает упаковка '+esc(packNames(k.by))+' ('+esc(k.hold)+')</button>'; }); });
@@ -657,7 +658,7 @@
     var hl='', i; if(S.pr) for(i=1;i<sc.hours;i++) hl+='<i class="cb-hl" style="left:'+(i/sc.hours*100).toFixed(3)+'%"></i>';
     return '<div class="cb-row'+(p.status==='не вышел'?' off':'')+(hasOv?' hasov':'')+'" data-w="'+esc(p.name)+'">'
       +'<div class="cb-name"><span class="cb-grip" title="перетащите, чтобы переставить человека">⋮⋮</span>'
-      +'<span class="cb-nm" title="'+esc(p.name)+(p.home?' · участок: '+esc(p.home):'')+(p.sent?' · задание отправлено':'')+repT+'">'+(rp==='no'?'<i class="cb-nr"></i>':'')+shIco(p.shift)+esc(nar?(isDet()?shortName(p.name):String(p.name).trim().split(/\s+/)[0]):nm2(p.name))+(p.sent&&!nar?' <span class="cb-sent" title="задание отправлено">📨</span>':'')+'</span>'
+      +'<span class="cb-nm" title="'+esc(p.name)+(p.home?' · участок: '+esc(p.home):'')+(p.sent?' · задание отправлено':'')+repT+'">'+(rp==='no'?'<i class="cb-nr"></i>':'')+shIco(p.shift)+esc(nar?(isDet()?shortName(p.name):String(p.name).trim().split(/\s+/)[0]):nm2(p.name))+(p.sent&&!nar?' <span class="cb-sent" title="задание отправлено">📨</span>':'')+rwMark(p)+'</span>'
       +monHtml(mon)
       +'<span class="cb-ld'+cls+(mon&&mon.show?' past':'')+(busy?'':' zero')+'" title="занято часов из '+n1(cap)+'">'+(busy?n1(busy):'—')+'<i>/'+n1(cap)+'</i></span>'
       // на телефоне «✓ отправлено» — у правого края второй строки (место задаёт тема): в строке имени оно съедало место у фамилии
@@ -1085,7 +1086,7 @@
     }
     var patch={};
     if(g.mode==='rz'){ if(g.dur===g.d0){ draw(); return; } patch.dur=g.dur; }
-    else { if(g.start===g.s0&&g.to===g.from){ draw(); return; } patch.start=g.start; if(g.to!==g.from) patch.to=g.to;
+    else { if(g.start===g.s0&&g.to===g.from){ draw(); return; } if(g.to!==g.from&&!rwMoveOk(g.task,g.to)){ draw(); return; } patch.start=g.start; if(g.to!==g.from) patch.to=g.to;
       // владелец 29.11.2026: натянули блок на другую работу человека — он становится параллельным (та же галочка, что в окне блока);
       // стянули на свободное время — снова обычным. Создание и растягивание по-прежнему ставят блоки друг за другом.
       var par=parAt(g.to,g.id,g.start,g.dur);
@@ -1231,8 +1232,8 @@
     return '<div class="cb-li'+(i===sel?' sel':'')+(inBag(r)?' on':'')+'" data-i="'+i+'"><span class="cb-ck2" aria-hidden="true">'+(inBag(r)?'✓':'')+'</span><span class="cb-dot'+colorOf(r.group)+'"></span>'
           +'<span class="cb-lt"><b>'+esc(r.op)+(r.fin?' · '+esc(r.fin):'')+'</b> · '+esc(r.level==='изделие'?(r.model||r.eq):r.detail)+'<i><b class="cb-o">'+esc(r.order)+'</b>'+(r.name&&r.name!==r.order?' · '+esc(r.name):'')+(r.rw&&r.rw.op?' · с «'+esc(r.rw.op)+'»':'')+'</i></span>'
           // переделка (30.11.2026): сколько лежит на переделке; расценка — та же доля, что при подаче наряда
-          +'<span class="cb-ln">'+(r.rw?(esc(shortName(r.rw.owner))+' · '+qtyS(rwFree(r))+' шт<i>'+(rwOwn(r)?'своя, 0 ₽':'чужая, '+String(r.rw.other).replace('.',',')+' ₽/шт')+'</i>')
-            :r.fin!=null?((r.rw0?'ничья · ':'')+(r.avail>0?'на переделке '+qtyS(r.avail):'на переделке нет')+'<i>'+String(r.rate).replace('.',',')+' ₽/шт</i>'):!(r.left>0)?('сделано<i>'+qtyS(r.done)+' из '+qtyS(r.need)+lieS(r)+'</i>'):r.prev||r.pk?('можно '+qtyS(r.avail)+(r.pk&&r.pk.by.length&&r.pk.alone>r.pk.can?'<i>детали в плане: '+esc(r.pk.by.join(', '))+'</i>':'<i>осталось '+qtyS(r.left)+lieS(r)+'</i>')):('по заказу '+qtyS(r.left)+'<i>первая операция</i>'))+'</span></div>';
+          +'<span class="cb-ln">'+(r.rw?(esc(shortName(r.rw.owner))+' · '+qtyS(rwFree(r))+' шт<i>'+(rwOwn(r)?'возврат, без доплаты':'чужой возврат, '+String(r.rw.other).replace('.',',')+' ₽/шт')+'</i>')
+            :r.fin!=null?((r.avail>0?'лежит '+qtyS(r.avail):'не лежит')+'<i>'+String(r.rate).replace('.',',')+' ₽/шт</i>'):!(r.left>0)?('сделано<i>'+qtyS(r.done)+' из '+qtyS(r.need)+lieS(r)+'</i>'):r.prev||r.pk?('можно '+qtyS(r.avail)+(r.pk&&r.pk.by.length&&r.pk.alone>r.pk.can?'<i>детали в плане: '+esc(r.pk.by.join(', '))+'</i>':'<i>осталось '+qtyS(r.left)+lieS(r)+'</i>')):('по заказу '+qtyS(r.left)+'<i>первая операция</i>'))+'</span></div>';
   }
   function dlgList(keep){
     var d=S.dlg; if(!d||d.kind!=='add'||d.pick) return;
@@ -1281,7 +1282,7 @@
     d.bagOk=mOk; d.bagOn=mOn; if(!d.bagMin) d.bagMin='30';
     el.innerHTML='<div class="cb-bag"><div class="cb-bagh"><b>Выбрано: '+list.length+'</b>'+(mOk?machSeg('cbBagM'):'')+'<span>'+(mOn?(list.length>1?'один блок на станке — время общее':'на станке — оплата по времени'):(list.length>1?'встанут подряд в таком порядке':''))+'</span></div>'
       +'<div class="cb-bagrows">'+list.map(function(x){ var r=x.r, n=d.bag.indexOf(x), dur=calcDur(num(x.q),r.rate); tot+=num(x.q)>0?dur:0;
-        return '<div class="cb-bagr"><span class="cb-dot'+colorOf(r.group)+'"></span><span class="cb-bagl"><b>'+esc(r.op)+(r.fin?' · '+esc(r.fin):'')+'</b> · '+esc(r.level==='изделие'?(r.model||r.eq):r.detail)+'<i><b class="cb-o">'+esc(r.order)+'</b>'+(r.fin!=null?(r.avail>0?' · на переделке '+qtyS(r.avail):''):r.left>0?'':' · сверх заказа')+'<span class="cb-bagd">'+(num(x.q)>0&&!mOn?' · ≈ '+durS(dur):'')+'</span></i></span>'
+        return '<div class="cb-bagr"><span class="cb-dot'+colorOf(r.group)+'"></span><span class="cb-bagl"><b>'+esc(r.op)+(r.fin?' · '+esc(r.fin):'')+'</b> · '+esc(r.level==='изделие'?(r.model||r.eq):r.detail)+'<i><b class="cb-o">'+esc(r.order)+'</b>'+(r.fin!=null?(r.avail>0?' · лежит '+qtyS(r.avail):''):r.left>0?'':' · сверх заказа')+'<span class="cb-bagd">'+(num(x.q)>0&&!mOn?' · ≈ '+durS(dur):'')+'</span></i></span>'
           +'<input class="cb-bagq" data-b="'+n+'" inputmode="decimal" autocomplete="off" aria-label="количество, шт" value="'+String(x.q).replace('.',',')+'"><span class="cb-bagu">шт</span>'
           +'<button class="gho sm" data-x="'+n+'" aria-label="убрать">✕</button></div>'+qfHtml(r,null,x.q,' data-qb="'+n+'"')+bagCols(x,n); }).join('')+'</div>'
       +(mOn?'<div class="cb-bagr cb-bagm"><span class="cb-dot" style="visibility:hidden"></span><span class="cb-bagl"><b>⚙ Время на станке</b><i>оплата по времени</i></span>'
@@ -1326,6 +1327,7 @@
     var tw=bagTwice(list); if(tw){ dlgErr((tw.col?'Один цвет выбран дважды: ':'Выберите цвет: ')+tw.r.op+' · '+tw.r.detail); return; }
     if(d.bagOn){ var mn=String(d.bagMin).trim(); if(!/^\d{1,4}$/.test(mn)||!(+mn>=1)||+mn>1440){ dlgErr('Время на станке — целое число минут, от 1'); return; }
       create(d.name,{ op:list[0].r.op, items:list.map(function(x){ return { detail:x.r.detail, order:x.r.order, eq:x.r.eq, qty:num(x.q), rate:x.r.rate, colourId:x.col||'' }; }), dur:+mn, start:d.start, title:$('cbNote')?line($('cbNote').value):'' }); return; }
+    if(!rwAsk(d.name,list)) return;
     if(list.length===1){ d.pick=list[0].r; addPicked(num(list[0].q),list[0].col); return; }
     createMany(d.name,list);
   }
@@ -1391,10 +1393,10 @@
   function flowHtml(){
     if(S.pr||low()||!S.d||S.d.date<S.d.today||!people().length) return '';
     var f=S.flow;
-    return '<div class="cb-flow" id="cbFlow"><span class="cb-flw">'+(narrow()?'':'<span class="cb-flk">Запас работы, дней</span>')+(f?f.sites.map(function(s,i){
-        return '<button class="cb-fst'+(s.neck?' neck':'')+(s.days<1?' lo':'')+'" onclick="twCrewBoard._flow('+i+')" title="'+(s.neck?'узкое место: ещё один человек здесь даст больше всего упакованного. ':'')+'На столько дней лежит работы перед участком. Нажмите — что там делать">'+esc(s.site)+' <b>'+n1(s.days)+'</b></button>'; }).join(''):'<span class="cb-flk">считаю…</span>')
-      +'</span>'
-      +'<button class="sec sm" onclick="twCrewBoard._check()">✓ Проверить'+(narrow()?'':' план')+'</button></div>';
+    return '<div class="cb-flow" id="cbFlow"><span class="cb-flw">'+(narrow()?'':'<span class="cb-flk" title="на сколько дней лежит работы перед каждым участком">Запас, дней</span>')+(f?f.sites.map(function(s,i){
+        return '<button class="cb-fst'+(s.neck?' neck':'')+(s.days<1?' lo':'')+'" onclick="twCrewBoard._flow('+i+')" title="'+(s.neck?'узкое место: ещё один человек здесь даст больше всего упакованного. ':'')+'На столько дней лежит работы перед участком. Нажмите — что там делать">'+esc(s.site)+' <b>'+n1(s.days)+'</b></button>'+(!i&&narrow()?rwChips():''); }).join(''):'<span class="cb-flk">считаю…</span>')
+      +'</span>'+(narrow()?'':rwChips())
+      +'<button class="sec sm" onclick="twCrewBoard._check()">✓ Проверить</button></div>';
   }
   // сколько этой работы уже стоит на доске этого дня (несделанное)
   function planned(key,op){ var n=0; people().forEach(function(p){ p.tasks.forEach(function(t){ if(!t.op||t.unplanned||lc(t.op)!==lc(op)) return;
@@ -1413,19 +1415,66 @@
       +'<div class="cb-list" id="cbFl">'+(!S.refs?'<div class="muted cb-li0">список работ загружается, откройте ещё раз</div>':rows.length?rows.map(function(y,n){
         return '<div class="cb-li" role="button" tabindex="0" data-i="'+n+'"><span class="cb-dot'+colorOf(y.r.group)+'"></span><span class="cb-lt"><b>'+esc(y.x.op)+'</b> · '+esc(y.x.item)+'<i><b class="cb-o">'+esc(y.x.order)+'</b>'+(y.x.holds?' · для «'+esc(y.x.holds)+'»':'')+'</i></span>'
           +'<span class="cb-ln">'+qtyS(y.can)+' шт<i>'+Math.round(y.can*y.r.rate)+' ₽</i></span></div>'; }).join(''):'<div class="muted cb-li0">всё, что здесь лежит, уже в плане</div>')+'</div>',{});
-    onRow('cbFl',function(n){ openWho(rows[n],i); });
+    onRow('cbFl',function(n){ openWho(rows[n],function(){ openFlow(i); }); });
   }
   function onRow(id,f){ var g=function(e){ var li=closest(e.target,'cb-li'), n=li&&li.getAttribute('data-i'); if(n!=null) f(+n); }, el=$(id);
     el.addEventListener('click',g); el.addEventListener('keydown',function(e){ if(e.key==='Enter'||e.key===' '){ e.preventDefault(); g(e); } }); }
+  // ── «Доработка» и «Возвраты» (владелец 24.12.2026) ── Доработка — ничья, её ставят в план; возврат исправляет хозяин и плана не ждёт.
+  // Приёмка по стопкам не включена — сервер отвечает off, кнопок нет. План сама программа не меняет.
+  function rwLoad(){
+    if(!S.d||S.d.date<S.d.today){ S.rw=null; return; }
+    S.rwAt=Date.now();
+    S.o.api({ vapi:'reworkboard' }).then(function(r){ var was=JSON.stringify(S.rw||null), v=r&&r.ok&&!r.off?r:null; S.rw=v; if(JSON.stringify(v)===was) return;
+      if(S.dlg&&S.dlg.kind==='flow'&&S.dlg.rw) openRw(S.dlg.rw); rwDraw(); }).catch(function(){});
+  }
+  function rwDraw(){ if(idle()) draw(); else if(S.d) setTimeout(rwDraw,1000); }
+  function rwBack(){ return (S.rw&&S.rw.back)||[]; }
+  function rwSum(a){ var n=0; a.forEach(function(x){ n+=x.qty; }); return r2(n); }
+  function rwPlan(x){ var n=0; x.plan.forEach(function(q){ n+=q.qty; }); return Math.min(x.qty,r2(n)); }
+  function rwMark(p){ var n=0; if(!S.pr) rwBack().forEach(function(x){ if(x.who!==p.name) return; var g=0; x.plan.forEach(function(q){ if(q.who!==x.who) g+=q.qty; }); n+=Math.max(0,x.qty-g); }); n=r2(n); return n>0?' <span class="cb-rwm" title="вернули на исправление: '+qtyS(n)+' шт">↺ '+qtyS(n)+'</span>':''; }
+  function rwChips(){ if(!S.rw) return ''; var b=rwSum(rwBack());
+    return '<button class="cb-fst cb-rwc" onclick="twCrewBoard._rw(\'f\')">Доработка <b>'+qtyS(rwSum(S.rw.free))+'</b></button>'+(b>0?'<button class="cb-fst cb-rwc" onclick="twCrewBoard._rw(\'b\')">Возвраты <b>'+qtyS(b)+'</b></button>':''); }
+  function rwRef(x,owner){ return (S.refs||[]).filter(function(r){ return r.fin!=null&&lc(r.detail)===lc(x.d)&&(owner?r.rw&&r.rw.id===owner&&(r.rw.opId||'')===x.op:!r.rw)&&r.avail>0; })[0]; }
+  function rwWhere(x){ return x.plan.length?'<i class="cb-rwp">в плане: '+x.plan.map(function(q){ return esc(shortName(q.who))+' '+qtyS(q.qty)+', '+esc(q.date); }).join('; ')+'</i>':''; }
+  function openRw(k){
+    if(!S.rw) return; var f=k==='f', a=f?S.rw.free:rwBack(), who='';
+    openDlg('flow','<div class="cb-dh"><span><b>'+(f?'Доработка':'Возвраты')+'</b><span class="cb-hint">'+(a.length?'лежит '+qtyS(rwSum(a)):'')+'</span></span>'+xBtn()+'</div>'
+      +'<div class="cb-list" id="cbFl">'+(!a.length?'<div class="muted cb-li0">'+(f?'На доработке ничего не лежит':'Возвратов нет')+'</div>':a.map(function(x,n){
+        var h='', left=r2(x.qty-rwPlan(x));
+        // возвраты — по людям: имя один раз, под ним его детали
+        if(!f&&x.who!==who){ who=x.who; h='<div class="cb-rwh"><b>'+esc(nm2(who))+'</b>'+(function(m){ return m.length>1?'<span>'+qtyS(rwSum(m))+' шт</span>':''; })(a.filter(function(y){ return y.who===who; }))+'</div>'; }
+        return h+'<div class="cb-rwr"><span class="cb-lt"><b>'+esc(x.d)+'</b>'+(f?'':'<i>с '+esc(x.since)+'</i>')+rwWhere(x)+'</span><span class="cb-ln">'+qtyS(x.qty)+' шт</span>'
+          +(S.rw.can&&left>0&&(f||x.place)?'<button class="sec sm" data-go="'+n+'">'+(f?'В план':'Другому')+'</button>':'')+'</div>'
+          +(x.no?'<div class="cb-rwn">Ответ: «'+esc(x.no.text)+'».'+(x.no.by?' Приёмка: '+esc(nm2(x.no.by))+', '+esc(x.no.at)+'.':'')
+            +(S.rw.can?'<div><button class="sec sm" data-keep="'+n+'">Возврат верный</button><button class="sec sm" data-undo="'+n+'">Отменить приёмку</button></div>':'')+'</div>':''); }).join(''))+'</div><div id="cbErr"></div>',{ rw:k });
+    var el=$('cbFl'); el.addEventListener('click',function(e){ var t=e.target, v;
+      if((v=t.getAttribute('data-go'))!=null) rwGive(a[+v],k); else if((v=t.getAttribute('data-keep'))!=null) rwNo(a[+v],k,''); else if((v=t.getAttribute('data-undo'))!=null) rwNo(a[+v],k,'1'); });
+  }
+  function rwGive(x,k){
+    var r=rwRef(x,k==='b'?x.whoId:''), can=r2(x.qty-rwPlan(x)); if(!r){ dlgErr('Список работ ещё загружается, нажмите ещё раз'); loadRefs(); return; }
+    openWho({ x:{ op:'Доработка', key:r.op, item:x.d }, r:r, can:can },function(){ openRw(k); },k==='b'?x.who:'');
+  }
+  function rwNo(x,k,undo){
+    var d=S.dlg; if(!d||d.busy) return; if(undo&&!window.confirm('Отменить приёмку «'+x.d+'»? Деталь снова встанет в список приёмщика целиком, её примут заново.')) return;
+    d.busy=true; dlgErr('');
+    S.o.api({ vapi:'reworkno', act:x.no.act, undo:undo }).then(function(r){ d.busy=false; if(!r||!r.ok){ if(S.dlg===d) dlgErr((r&&r.error)||'не записалось'); return; }
+      if(S.dlg===d) closeDlg(); say(undo?'Приёмка отменена, примут заново: '+esc(x.d):'Возврат оставлен: '+esc(x.d)); rwLoad(); loadRefs(); }).catch(function(){ d.busy=false; if(S.dlg===d) dlgErr('Связь оборвалась, попробуйте ещё раз'); });
+  }
+  // чужой возврат — только с вопросом: хозяин за эти детали ничего не получит
+  function rwPay(){ return Math.round(((S.rw&&S.rw.koef)||0.3)*100)+' %'; }
+  // блок с чужим возвратом тянут на другого человека — тот же вопрос
+  function rwMoveOk(t,to){ if(!t.rw||!t.rw.owner||t.rw.owner===to) return true; return rwAsk(to,[{ q:Math.max(0,t.qty-(t.done||0)), r:{ detail:t.detail, rw:t.rw } }]); }
+  function rwAsk(name,list){ var a=list.filter(function(x){ return x.r.rw&&x.r.rw.owner!==name; }); if(!a.length) return true;
+    return window.confirm(a.map(function(x){ return x.r.detail+', '+qtyS(num(x.q))+' шт. Вернули: '+shortName(x.r.rw.owner)+', сделает: '+shortName(name)+'.\n'+shortName(name)+' получит '+rwPay()+' расценки, '+shortName(x.r.rw.owner)+' за эти детали не получит ничего.'; }).join('\n\n')); }
   // кому дать: сверху те, кто эту операцию делает чаще, при равном — у кого сегодня меньше работы
-  function openWho(y,i){
-    var ps=people().filter(function(p){ return p.status!=='не вышел'; }).map(function(p){ var b=0; p.tasks.forEach(function(t){ if(!t.unplanned&&!t.ov) b+=t.dur; }); return { p:p, n:skillOf(y.x.op,p.name), b:b }; });
+  function openWho(y,back,not){
+    var ps=people().filter(function(p){ return p.status!=='не вышел'&&p.name!==not; }).map(function(p){ var b=0; p.tasks.forEach(function(t){ if(!t.unplanned&&!t.ov) b+=t.dur; }); return { p:p, n:skillOf(y.x.key||y.x.op,p.name), b:b }; });
     var g=function(n){ return n>=10?2:n>=2?1:0; };
     ps.sort(function(a,b){ return g(b.n)-g(a.n)||a.b-b.b||b.n-a.n; });
     openDlg('flow','<div class="cb-dh"><span><b>Кому</b><span class="cb-hint">'+esc(y.x.op)+' · '+esc(y.x.item)+' · '+qtyS(y.can)+' шт</span></span>'+xBtn()+'</div>'
       +'<div class="cb-list" id="cbFl">'+ps.map(function(q,n){ return '<div class="cb-li" role="button" tabindex="0" data-i="'+n+'"><span class="cb-lt"><b>'+esc(nm2(q.p.name))+'</b><i>'+['почти не делал','делал','делает часто'][g(q.n)]+'</i></span><span class="cb-ln">'+(q.b?'занят '+durS(q.b):'свободен')+'</span></div>'; }).join('')+'</div>'
       +'<div><button class="gho sm" id="cbFlB">← к списку работ</button></div>',{});
-    $('cbFlB').addEventListener('click',function(){ openFlow(i); });
+    $('cbFlB').addEventListener('click',back);
     onRow('cbFl',function(n){ openAdd(ps[n].p.name,null); var d=S.dlg; if(!d) return; d.list=[y.r]; pick(0); if(d.bag[0]){ d.bag[0].q=d.bag[0].qa=y.can; bagDraw(); } });
   }
   var ORDER=['Закрыть день: принять наряды, спросить о несданном, внести переучёт','Узкое место — первым: два человека, чтобы не встало в обед','Раскрою — работу на день: без него через два дня встанут все','Остальным — крупные партии, на весь день, сначала то, что держит ближайший комплект','Проверить план, исправить и разослать'];
@@ -1623,6 +1672,7 @@
     var f=taskBy(id); if(!f) return; var t=f.t, from=f.p.name; start=Math.max(0,start);
     if(start===t.start&&to===from) return;
     if(to!==from&&t.op&&t.qty>0&&t.done>=t.qty){ say('«'+esc(tLabel(t))+'» уже сделана — передавать нечего',1); return; }
+    if(to!==from&&!rwMoveOk(t,to)) return;
     var patch={ start:start }; if(to!==from) patch.to=to;
     remember();
     send({ vapi:'crewtask', date:S.date, id:id, worker:from, patch:JSON.stringify(patch) },function(r){ merge(r.rows);
@@ -2396,6 +2446,6 @@
     // оболочка просит обновиться при возврате на вкладку: день подтягиваем на месте (прокрутка и «↶» остаются), а не собираем доску заново
     refresh:function(){ if(S.d&&S.el.querySelector('.cb')) poll(); else load(true); },
     undo:undo, addPerson:addPerson, carry:carry, _carryGo:carryGo, sendAll:sendAll, _sendGo:sendGo, print:print, _printOn:printOn, _printOff:printOff,
-    _flow:openFlow, _check:openCheck, _help:function(){ S.help=!S.help; draw(); }, _det:function(){ setView(!isDet()); }, _back:back, _addPicked:addPicked, _save:saveEdit, _edit:openEdit, _done:function(){ doneSend(false); }, _submit:function(){ doneSend(false,true); }, _undone:doneUndo, _accept:function(){ doneSend(true); }, _koef:koefSend, _del:delEdit, _copy:function(){ var d=S.dlg; if(!d) return; var id=d.id; closeDlg(); copyBlk(id); }, _clipOff:clipOff, _rebase:rebase, _before:function(rows,a,b,day){ S.refs=rows; S.refIx=null; if(day) S.d={ people:[{ name:'', tasks:day }] }; return (day?linked:isBefore)(a,b); }, _close:closeDlg, _shift:setShift, _remove:removePerson, _sendOne:sendOne, _new:newTask, _mvOff:mvOff, _zoom:zoom, _view:setView
+    _flow:openFlow, _rw:openRw, _check:openCheck, _help:function(){ S.help=!S.help; draw(); }, _det:function(){ setView(!isDet()); }, _back:back, _addPicked:addPicked, _save:saveEdit, _edit:openEdit, _done:function(){ doneSend(false); }, _submit:function(){ doneSend(false,true); }, _undone:doneUndo, _accept:function(){ doneSend(true); }, _koef:koefSend, _del:delEdit, _copy:function(){ var d=S.dlg; if(!d) return; var id=d.id; closeDlg(); copyBlk(id); }, _clipOff:clipOff, _rebase:rebase, _before:function(rows,a,b,day){ S.refs=rows; S.refIx=null; if(day) S.d={ people:[{ name:'', tasks:day }] }; return (day?linked:isBefore)(a,b); }, _close:closeDlg, _shift:setShift, _remove:removePerson, _sendOne:sendOne, _new:newTask, _mvOff:mvOff, _zoom:zoom, _view:setView
   };
 })();
