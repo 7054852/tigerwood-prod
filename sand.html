@@ -123,6 +123,13 @@ function isF(){ return FIN&&(SEE==='all'?V:SEE)==='final'; }
 function ks(){ return isF()?['l','o','c','u']:FIN||by('p').length?['m','h','f','b','p']:['m','h','f','b']; }
 function first(){ var K=ks(); for(var i=0;i<K.length;i++) if(by(K[i]).length) return K[i]; return K[0]; }
 var D=[], DONE=[], SEE='', T='', E=null, REF=null, BUSY=false, UNDO=null, SEQ=0;
+// HD — день истории (пусто — сегодня), HIST — что принято в этот день
+var HD='', HIST=null;
+function today(){ var d=new Date(Date.now()+3*36e5); return d.toISOString().slice(0,10); }
+function sideOf(k){ return 'locu'.indexOf(k)>=0?'final':'sand'; }
+function mySide(e){ return SEE!=='all'||!FIN||sideOf(e.k)===V; }
+function hist(){ return (HD&&HD!==today()?HIST||[]:DONE).filter(mySide); }
+function day(v){ HD=v&&v<today()?v:''; HIST=null; draw(); if(!HD) return; var d=HD; api({vapi:'sanddone',date:d}).then(function(r){ if(HD!==d) return; HIST=r&&r.ok?r.done:[]; if(!r||!r.ok) msg((r&&r.error)||'История не загрузилась'); draw(); })['catch'](function(e){ msg('Нет связи: '+(e&&e.message||e)); }); }
 
 // ── загрузка ──
 function load(){
@@ -132,7 +139,7 @@ function load(){
     if(!r||!r.ok){ $('v').innerHTML='<div class="none">'+esc((r&&r.error)||'Не удалось загрузить')+'</div>'; return; }
     if(r.off){ $('v').innerHTML='<div class="none">Приёмка по стопкам ещё не включена</div>'; return; }
     msg(''); D=r.rows; DONE=r.done; SEE=r.see; FIN=!!r.final;
-    if(T==='d'?!DONE.length:ks().indexOf(T)<0) T=first();
+    if(T!=='d'&&ks().indexOf(T)<0) T=first();
     draw(); window.scrollTo(0,y);
   })['catch'](function(e){ msg('Нет связи: '+(e&&e.message||e)+'. Обновите страницу'); });
 }
@@ -140,7 +147,9 @@ function by(k){ return D.filter(function(x){ return x.k===k; }); }
 function W(x){ return x.p.reduce(function(s,y){ return s+y.w; },0); }
 // фамилия; у однофамильцев — и имя
 var SUR={};
-function sur(n){ var a=String(n||'').split(' ')[0]; return SUR[a]&&SUR[a]!==n?n:a; }
+// UNK — служебная запись: наряда нет и спросить некого; деньги за такую работу никому не идут
+var UNK='Неизвестно кто';
+function sur(n){ if(n===UNK) return 'не знаю кто'; var a=String(n||'').split(' ')[0]; return SUR[a]&&SUR[a]!==n?n:a; }
 function surs(){ SUR={}; var add=function(n){ var a=String(n||'').split(' ')[0]; if(!SUR[a]) SUR[a]=n; else if(SUR[a]!==n) SUR[a]='*'; }; D.forEach(function(x){ x.p.forEach(function(p){ add(p.n); }); }); if(REF) REF.people.forEach(function(p){ add(p.n); }); }
 
 // ── список ──
@@ -149,11 +158,16 @@ function draw(){
   var h=(FIN&&SEE==='all'?'<div class="wh">'+[['sand','Шлифовка'],['final','Перед сборкой']].map(function(q){ return '<button aria-pressed="'+(V===q[0])+'" onclick="side(\''+q[0]+'\')">'+q[1]+'</button>'; }).join('')+'</div>':'')
     +'<div class="tb'+(ks().length>4?' five':'')+'">'+ks().map(function(k){ return '<button aria-pressed="'+(T===k)+'" onclick="go(\''+k+'\')"><b>'+by(k).length+'</b>'+NM[k]+'</button>'; }).join('')+'</div>';
   if(T==='d'){
-    DONE.forEach(function(e,i){
-      var back=e.b.map(function(q){ return (q.n?(q.n.indexOf('на ')?sur(q.n):q.n):e.k==='m'||e.k==='p'?'':'неизвестно чья')+(e.b.length>1?' '+fmt(q.q):''); }).join(', ');
-      h+='<div class="r"><span class="t"><b>'+esc(e.d)+'</b><span class="s">'+esc(e.at)+', '+NM[e.k]+': принято '+fmt(e.a)+(e.r?(e.k==='m'?', в доработку '+fmt(e.r):', вернули '+fmt(e.r)+(back?': '+esc(back):'')):'')+'</span></span>'
-        +'<button class="lnk" style="border:0;background:none;height:48px;padding:0 4px;font-weight:600" onclick="undo('+i+')">Отменить</button></div>';
+    var L=hist(), old=!!HD, sum=L.reduce(function(t,e){ return t+e.a; },0), ret=L.reduce(function(t,e){ return t+e.r; },0);
+    h+='<div class="r"><span class="t"><b>Принято'+(FIN?(isF()?' перед сборкой':' на шлифовке'):'')+'</b><span class="s">'+(old&&!HIST?'загружаю…':fmt(sum)+' шт'+(ret?', вернули '+fmt(ret):''))+'</span></span>'
+      +'<input type="date" aria-label="День" style="width:auto;margin:0" max="'+today()+'" value="'+(HD||today())+'" onchange="day(this.value)"></div>';
+    L.forEach(function(e){
+      var who=e.p.map(function(q){ return q.n?sur(q.n)+' '+(q.a?fmt(q.a):'')+(q.r?(q.a?', ':'')+(e.k==='m'?'в доработку ':'вернули ')+fmt(q.r):''):'из принятых не знаю чья '+fmt(q.r); }).join(' · ');
+      h+='<div class="r"><span class="t"><b>'+esc(e.d)+'</b><span class="s">'+esc(e.at)+' · '+(e.c?esc(e.c):NM[e.k])+(e.c&&e.k!=='c'?', '+NM[e.k]:'')+' · '+esc(who)+(e.mine&&!old?'':'<br>приёмка: '+esc(sur(e.by)))+'</span></span>'
+        +(e.mine&&!old?'<button class="lnk" style="border:0;background:none;height:48px;padding:0 4px;font-weight:600" onclick="undo(\''+e.batch+'\')">Отменить</button>':'')+'</div>';
     });
+    if(!L.length&&!(old&&!HIST)) h+='<div class="none">В этот день здесь ничего не принимали</div>';
+    h+='<button class="r" onclick="go(first())"><span class="t lnk"><b>‹ К приёмке</b></span></button>';
   } else {
     var z=by(T);
     z.forEach(function(x){
@@ -164,14 +178,14 @@ function draw(){
     });
     if(!z.length) h+='<div class="none">'+(T==='b'?'Исправленного на проверке нет':T==='p'?'Переделанного на проверке нет':'Здесь всё принято')+'</div>';
     h+='<button class="r" onclick="add()"><span class="t lnk"><b>+ Внести работу, которой нет в списке</b></span></button>';
-    if(DONE.length) h+='<button class="r" onclick="go(\'d\')"><span class="t s">Принято сегодня</span><span class="s">'+fmt(DONE.reduce(function(s,e){ return s+e.a; },0))+' шт</span><span class="ch" aria-hidden="true">›</span></button>';
+    h+='<button class="r" onclick="HD=\'\';go(\'d\')"><span class="t s">История принятого</span><span class="s">сегодня '+fmt(DONE.filter(mySide).reduce(function(s,e){ return s+e.a; },0))+' шт</span><span class="ch" aria-hidden="true">›</span></button>';
     if(SEE!=='sand') h+='<a class="r" href="accept.html" style="text-decoration:none"><span class="t s">Остальная приёмка</span><span class="ch" aria-hidden="true">›</span></a>';
   }
   $('v').innerHTML=h;
 }
 // чем покрыта: в «краске» — какой цвет, в «переделано» — лак, масло или цвет; в остальных стопках это видно по самой стопке
 function coat(x){ var n=x.c||''; return n?(x.hex?'<i class="dot" style="background:'+esc(x.hex)+'"></i>':'')+esc(n)+' · ':''; }
-function side(v){ V=v; T=first(); E=null; say(''); draw(); window.scrollTo(0,0); }
+function side(v){ V=v; T=T==='d'?'d':first(); E=null; say(''); draw(); window.scrollTo(0,0); }
 function go(k){ T=k; E=null; say(''); draw(); sheet(); window.scrollTo(0,0); }
 // u — что отменяет кнопка: {batch} — приёмку, {add} — запись работы
 function say(t,u){ UNDO=u||null; $('ts').innerHTML=t?'<div class="ts"><span>'+esc(t)+'</span>'+(u?'<button onclick="undoLast()">Отменить</button>':'')+'</div>':''; }
@@ -190,7 +204,7 @@ function sheet(){
   if(E.add){ addSheet(); return; }
   var x=cur(); if(!x){ E=null; el.innerHTML=''; document.body.style.overflow=''; return; }
   // «не знаю чья»: детали уходят на поддон, ни с кого не снимаются. У UV и у «переделано» поддона нет — строки нет
-  var m=x.k==='m', M=multi(x), h='', b2=m?'в доработку':'вернуть', unk=!m&&x.k!=='p'&&(x.who==='sand'||x.coat);
+  var m=x.k==='m', M=multi(x), h='', b2=m?'в доработку':'вернуть', unk=!m&&x.k!=='p'&&(x.who==='sand'||x.coat)&&!(x.p.length===1&&x.p[0].n===UNK);
   if(M) h='<div class="g k"><span></span><span>годных</span><span>'+b2+'</span></div>'+x.p.map(function(y,j){
       return '<div class="g" id="l'+j+'"><button class="c" id="c'+j+'" role="checkbox" onclick="tick('+j+')"><i aria-hidden="true">✓</i><span>'+esc(sur(y.n))+' <span class="s" style="display:inline">'+fmt(y.w)+'</span>'+(y.again?'<span class="s late">сдано повторно</span>':'')+'</span></button>'+inp('g'+j,'Годных, '+y.n)+inp('r'+j,'Вернуть, '+y.n)+'</div>'; }).join('')
       +(unk?'<div class="g"><span class="s" style="padding-left:34px">Не знаю чья</span><span></span>'+inp('u','Вернуть, не знаю чья')+'</div>':'');
@@ -261,7 +275,7 @@ function save(){
     var v=r.sleeves; E=null; sheet(); if(v&&!v.ok) msg('Детали приняты, а втулки не записаны: '+v.error); say(x.d+': принято '+fmt(r.accepted)+(r.back?(x.k==='m'?', в доработку ':', вернули ')+fmt(r.back):'')+(v&&v.ok?', втулки '+fmt(v.qty):'')+(s?', ждёт '+fmt(s):''),{batch:r.batch}); if(!v||v.ok) load(); else setTimeout(load,8000);
   });
 }
-function undo(i){ var e=DONE[i]; act({vapi:'sandundo',batch:e.batch},function(){ say('Отменено: '+e.d+' снова ждёт приёмки'); load(); }); }
+function undo(b){ var e=null; DONE.forEach(function(x){ if(x.batch===b) e=x; }); if(!e) return; act({vapi:'sandundo',batch:b},function(){ say('Отменено: '+e.d+' снова ждёт приёмки'); load(); }); }
 function undoLast(){ var u=UNDO; if(!u) return;
   if(u.batch) act({vapi:'sandundo',batch:u.batch},function(){ say('Отменено'); load(); });
   else unadd(u.add.k,u.add.detail,u.add.p,u.add.g); }
@@ -292,6 +306,7 @@ function res(){
   var q=$('sq').value, hit=window.twFind(q), h='';
   if(E.d){
     var plan={}; REF.work.forEach(function(w){ if(w.detail===E.det) plan[w.p]=1; });
+    h+=rowB('who2(\'unknown\')','Не знаю, кто делал','детали пойдут дальше, деньги никому');
     REF.people.filter(function(p){ return hit(p.n); }).sort(function(a,b){ return (plan[b.id]||0)-(plan[a.id]||0); }).slice(0,40).forEach(function(p){ h+=rowB('who2(\''+p.id+'\')',p.n,plan[p.id]?'эта деталь в работе':''); });
   } else if(isF()){
     var n=0; if(q.replace(/\s/g,'')) REF.final.forEach(function(f,i){ if(n<20&&hit(f.d+' '+(f.c||NM[f.k]))){ n++; h+=finB(f,i); } });
@@ -308,6 +323,7 @@ function finPick(i){ var f=REF.final[i]; E={add:1,f:f,det:f.detail,d:f.d+(f.c?',
 function pick(i){ var w=REF.work[i]; E={add:1,w:w,det:w.detail,d:w.d,p:w.p,n:w.n,k:w.k}; sheet(); }
 function det(id){ REF.details.forEach(function(d){ if(d.id===id){ E.det=id; E.d=d.d; } }); sheet(); }
 function who2(id){
+  if(id==='unknown') E.n=UNK;
   if(E.f){ REF.people.forEach(function(p){ if(p.id===id) E.n=p.n; }); E.p=id; E.k=E.f.k; sheet(); return; }
   for(var i=0;i<REF.work.length;i++){ var w=REF.work[i]; if(w.detail===E.det&&w.p===id&&(w.k===T||T==='d')) return pick(i); }
   for(i=0;i<REF.work.length;i++){ w=REF.work[i]; if(w.detail===E.det&&w.p===id&&w.k!=='b') return pick(i); }
@@ -319,7 +335,7 @@ function cnt(){ var v=num('g0'), bad=v!==null&&!(v>0), big=E.k==='b'&&E.w&&v>E.w
 function rec(){
   var v=cnt(), e=E; if(!v||BUSY) return;
   act({vapi:'sandadd',k:e.k,g:e.g||'',detail:e.det,p:e.p,n:v},function(r){
-    REF=null; T=e.k; E=null;
+    REF=null; T=e.k; E=null; if(r.p) e.p=r.p;
     load().then(function(){
       op(e.k+'|'+e.det+(e.g?'|'+e.g:'')); var x=cur(); if(!x) return; var j=0; x.p.forEach(function(y,i){ if(y.id===e.p) j=i; });
       if(multi(x)) E.on[j]=true; if(!r.added&&r.wait>v){ $('g'+(multi(x)?j:0)).value=v; E.note='Записано '+fmt(r.wait)+', в стопке '+v+': '+fmt(r.wait-v)+' останутся ждать'; }
