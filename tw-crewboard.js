@@ -1395,7 +1395,7 @@
     var f=S.flow;
     return '<div class="cb-flow" id="cbFlow"><span class="cb-flw">'+(narrow()?'':'<span class="cb-flk" title="на сколько дней лежит работы перед каждым участком">Запас, дней</span>')+(f?f.sites.map(function(s,i){
         return '<button class="cb-fst'+(s.neck?' neck':'')+(s.days<1?' lo':'')+'" onclick="twCrewBoard._flow('+i+')" title="'+(s.neck?'узкое место: ещё один человек здесь даст больше всего упакованного. ':'')+'На столько дней лежит работы перед участком. Нажмите — что там делать">'+esc(s.site)+' <b>'+n1(s.days)+'</b></button>'+(!i&&narrow()?rwChips():''); }).join(''):'<span class="cb-flk">считаю…</span>')
-      +'</span>'+(narrow()?'':rwChips())
+      +'</span>'+(narrow()?'':'<span class="cb-rws">'+rwChips()+'</span>')
       +'<button class="sec sm" onclick="twCrewBoard._check()">✓ Проверить</button></div>';
   }
   // сколько этой работы уже стоит на доске этого дня (несделанное)
@@ -1438,7 +1438,7 @@
     +[['coat','Переделка'],['paint','Перекраска']].map(function(q){ var a=S.rw[q[0]]||[], n=rwSum(a); return n>0?'<button class="cb-fst cb-rwc" onclick="twCrewBoard._rw(\''+q[0]+'\')">'+q[1]+': '+(rwKinds(a)||'<b>'+qtyS(n)+'</b>')+'</button>':''; }).join(''); }
   function rwKinds(a){ var m={}; a.forEach(function(x){ var k=String(x.f||'').indexOf('c:')===0?'c':x.f||''; m[k]=r2((m[k]||0)+x.qty); });
     return [['oil','масло'],['lak','лак'],['c','краска']].filter(function(q){ return m[q[0]]>0; }).map(function(q){ return q[1]+' <b>'+qtyS(m[q[0]])+'</b>'; }).join(' · '); }
-  var RWN={ f:'Доработка', b:'Возвраты', coat:'Переделка', paint:'Перекраска' }, RW0={ f:'На доработке ничего не лежит', b:'Возвратов нет', coat:'На переделке ничего не лежит', paint:'На перекраске ничего не лежит' };
+  var RWN={ f:'Доработка', b:'Возвраты', coat:'Переделка', paint:'Перекраска' }, RWH={ f:'После станка. Доделать руками может любой.', b:'Приёмка вернула человеку. Исправляет сам, можно отдать другому.', coat:'Вернула приёмка на сборку. Подшлифовать может любой, потом перекраска.', paint:'Подшлифовано и принято. Покрасить ещё раз тем же покрытием.' }, RW0={ f:'На доработке ничего не лежит', b:'Возвратов нет', coat:'На переделке ничего не лежит', paint:'На перекраске ничего не лежит' };
   // k — из какого списка: у одной детали бывают и доработка, и переделка, и перекраска; у переделки и перекраски работа своя на каждое покрытие
   function rwIs(r,k,x){ var op=r.op||'', pt=/^(Перекраска|Переделка (лака|масла|цвета))/.test(op), sd=op==='Переделка шлифовки'&&!!(S.rw&&S.rw.coat);
     return k==='paint'?pt&&lc(r.fin)===lc(x.fin):k==='coat'?sd&&lc(r.fin)===lc(x.fin):k==='b'||!(pt||sd); }
@@ -1446,12 +1446,12 @@
   function rwWhere(x){ return x.plan.length?'<i class="cb-rwp">в плане: '+x.plan.map(function(q){ return esc(shortName(q.who))+' '+qtyS(q.qty)+', '+esc(q.date); }).join('; ')+'</i>':''; }
   function openRw(k){
     if(!S.rw) return; var f=k!=='b', a=k==='b'?rwBack():k==='f'?S.rw.free:S.rw[k]||[], who='';
-    openDlg('flow','<div class="cb-dh"><span><b>'+RWN[k]+'</b><span class="cb-hint">'+(a.length?'лежит '+qtyS(rwSum(a)):'')+'</span></span>'+xBtn()+'</div>'
+    openDlg('flow','<div class="cb-dh"><span><b>'+RWN[k]+'</b><span class="cb-hint">'+(a.length?'лежит '+qtyS(rwSum(a)):'')+'</span></span>'+xBtn()+'</div>'+(a.length?'<div class="cb-rwt">'+RWH[k]+'</div>':'')
       +'<div class="cb-list" id="cbFl">'+(!a.length?'<div class="muted cb-li0">'+RW0[k]+'</div>':a.map(function(x,n){
         var h='', left=r2(x.qty-rwPlan(x));
         // возвраты — по людям: имя один раз, под ним его детали
         if(!f&&x.who!==who){ who=x.who; h='<div class="cb-rwh"><b>'+esc(nm2(who))+'</b>'+(function(m){ return m.length>1?'<span>'+qtyS(rwSum(m))+' шт</span>':''; })(a.filter(function(y){ return y.who===who; }))+'</div>'; }
-        return h+'<div class="cb-rwr"><span class="cb-lt"><b>'+esc(x.d)+'</b>'+(f?(x.fin?'<i>'+esc(x.fin)+'</i>':''):'<i>с '+esc(x.since)+'</i>')+rwWhere(x)+'</span><span class="cb-ln">'+qtyS(x.qty)+' шт</span>'
+        return h+'<div class="cb-rwr"><span class="cb-lt"><b>'+esc(x.d)+'</b>'+(f?(x.fin?'<i>'+(String(x.f||'').indexOf('c:')===0?'краска · ':'')+esc(x.fin)+'</i>':''):'<i>с '+esc(x.since)+'</i>')+rwWhere(x)+'</span><span class="cb-ln">'+qtyS(x.qty)+' шт</span>'
           +(S.rw.can&&left>0&&(f||x.place)?'<button class="sec sm" data-go="'+n+'">'+(f?'В план':'Другому')+'</button>':'')+'</div>'
           +(x.no?'<div class="cb-rwn">Ответ: «'+esc(x.no.text)+'».'+(x.no.by?' Приёмка: '+esc(nm2(x.no.by))+', '+esc(x.no.at)+'.':'')
             +(S.rw.can?'<div><button class="sec sm" data-keep="'+n+'">Возврат верный</button><button class="sec sm" data-undo="'+n+'">Отменить приёмку</button></div>':'')+'</div>':''); }).join(''))+'</div><div id="cbErr"></div>',{ rw:k });
