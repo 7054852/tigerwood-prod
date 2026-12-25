@@ -1433,17 +1433,25 @@
   function rwPlan(x){ var n=0; x.plan.forEach(function(q){ n+=q.qty; }); return Math.min(x.qty,r2(n)); }
   function rwMark(p){ var n=0; if(!S.pr) rwBack().forEach(function(x){ if(x.who!==p.name) return; var g=0; x.plan.forEach(function(q){ if(q.who!==x.who) g+=q.qty; }); n+=Math.max(0,x.qty-g); }); n=r2(n); return n>0?' <span class="cb-rwm" title="вернули на исправление: '+qtyS(n)+' шт">↺ '+qtyS(n)+'</span>':''; }
   function rwChips(){ if(!S.rw) return ''; var b=rwSum(rwBack());
-    return '<button class="cb-fst cb-rwc" onclick="twCrewBoard._rw(\'f\')">Доработка <b>'+qtyS(rwSum(S.rw.free))+'</b></button>'+(b>0?'<button class="cb-fst cb-rwc" onclick="twCrewBoard._rw(\'b\')">Возвраты <b>'+qtyS(b)+'</b></button>':''); }
-  function rwRef(x,owner){ return (S.refs||[]).filter(function(r){ return r.fin!=null&&lc(r.detail)===lc(x.d)&&(owner?r.rw&&r.rw.id===owner&&(r.rw.opId||'')===x.op:!r.rw)&&r.avail>0; })[0]; }
+    return '<button class="cb-fst cb-rwc" onclick="twCrewBoard._rw(\'f\')">Доработка <b>'+qtyS(rwSum(S.rw.free))+'</b></button>'+(b>0?'<button class="cb-fst cb-rwc" onclick="twCrewBoard._rw(\'b\')">Возвраты <b>'+qtyS(b)+'</b></button>':'')
+    // вернула финальная приёмка (25.12.2026): «Переделка» ждёт шлифовки, «Перекраска» — малярку; по покрытию и только когда есть что ставить в план
+    +[['coat','Переделка'],['paint','Перекраска']].map(function(q){ var a=S.rw[q[0]]||[], n=rwSum(a); return n>0?'<button class="cb-fst cb-rwc" onclick="twCrewBoard._rw(\''+q[0]+'\')">'+q[1]+': '+(rwKinds(a)||'<b>'+qtyS(n)+'</b>')+'</button>':''; }).join(''); }
+  function rwKinds(a){ var m={}; a.forEach(function(x){ var k=String(x.f||'').indexOf('c:')===0?'c':x.f||''; m[k]=r2((m[k]||0)+x.qty); });
+    return [['oil','масло'],['lak','лак'],['c','краска']].filter(function(q){ return m[q[0]]>0; }).map(function(q){ return q[1]+' <b>'+qtyS(m[q[0]])+'</b>'; }).join(' · '); }
+  var RWN={ f:'Доработка', b:'Возвраты', coat:'Переделка', paint:'Перекраска' }, RW0={ f:'На доработке ничего не лежит', b:'Возвратов нет', coat:'На переделке ничего не лежит', paint:'На перекраске ничего не лежит' };
+  // k — из какого списка: у одной детали бывают и доработка, и переделка, и перекраска; у переделки и перекраски работа своя на каждое покрытие
+  function rwIs(r,k,x){ var op=r.op||'', pt=/^(Перекраска|Переделка (лака|масла|цвета))/.test(op), sd=op==='Переделка шлифовки'&&!!(S.rw&&S.rw.coat);
+    return k==='paint'?pt&&lc(r.fin)===lc(x.fin):k==='coat'?sd&&lc(r.fin)===lc(x.fin):k==='b'||!(pt||sd); }
+  function rwRef(x,owner,k){ return (S.refs||[]).filter(function(r){ return r.fin!=null&&rwIs(r,k,x)&&lc(r.detail)===lc(x.d)&&(owner?r.rw&&r.rw.id===owner&&(r.rw.opId||'')===x.op:!r.rw)&&r.avail>0; })[0]; }
   function rwWhere(x){ return x.plan.length?'<i class="cb-rwp">в плане: '+x.plan.map(function(q){ return esc(shortName(q.who))+' '+qtyS(q.qty)+', '+esc(q.date); }).join('; ')+'</i>':''; }
   function openRw(k){
-    if(!S.rw) return; var f=k==='f', a=f?S.rw.free:rwBack(), who='';
-    openDlg('flow','<div class="cb-dh"><span><b>'+(f?'Доработка':'Возвраты')+'</b><span class="cb-hint">'+(a.length?'лежит '+qtyS(rwSum(a)):'')+'</span></span>'+xBtn()+'</div>'
-      +'<div class="cb-list" id="cbFl">'+(!a.length?'<div class="muted cb-li0">'+(f?'На доработке ничего не лежит':'Возвратов нет')+'</div>':a.map(function(x,n){
+    if(!S.rw) return; var f=k!=='b', a=k==='b'?rwBack():k==='f'?S.rw.free:S.rw[k]||[], who='';
+    openDlg('flow','<div class="cb-dh"><span><b>'+RWN[k]+'</b><span class="cb-hint">'+(a.length?'лежит '+qtyS(rwSum(a)):'')+'</span></span>'+xBtn()+'</div>'
+      +'<div class="cb-list" id="cbFl">'+(!a.length?'<div class="muted cb-li0">'+RW0[k]+'</div>':a.map(function(x,n){
         var h='', left=r2(x.qty-rwPlan(x));
         // возвраты — по людям: имя один раз, под ним его детали
         if(!f&&x.who!==who){ who=x.who; h='<div class="cb-rwh"><b>'+esc(nm2(who))+'</b>'+(function(m){ return m.length>1?'<span>'+qtyS(rwSum(m))+' шт</span>':''; })(a.filter(function(y){ return y.who===who; }))+'</div>'; }
-        return h+'<div class="cb-rwr"><span class="cb-lt"><b>'+esc(x.d)+'</b>'+(f?'':'<i>с '+esc(x.since)+'</i>')+rwWhere(x)+'</span><span class="cb-ln">'+qtyS(x.qty)+' шт</span>'
+        return h+'<div class="cb-rwr"><span class="cb-lt"><b>'+esc(x.d)+'</b>'+(f?(x.fin?'<i>'+esc(x.fin)+'</i>':''):'<i>с '+esc(x.since)+'</i>')+rwWhere(x)+'</span><span class="cb-ln">'+qtyS(x.qty)+' шт</span>'
           +(S.rw.can&&left>0&&(f||x.place)?'<button class="sec sm" data-go="'+n+'">'+(f?'В план':'Другому')+'</button>':'')+'</div>'
           +(x.no?'<div class="cb-rwn">Ответ: «'+esc(x.no.text)+'».'+(x.no.by?' Приёмка: '+esc(nm2(x.no.by))+', '+esc(x.no.at)+'.':'')
             +(S.rw.can?'<div><button class="sec sm" data-keep="'+n+'">Возврат верный</button><button class="sec sm" data-undo="'+n+'">Отменить приёмку</button></div>':'')+'</div>':''); }).join(''))+'</div><div id="cbErr"></div>',{ rw:k });
@@ -1451,8 +1459,8 @@
       if((v=t.getAttribute('data-go'))!=null) rwGive(a[+v],k); else if((v=t.getAttribute('data-keep'))!=null) rwNo(a[+v],k,''); else if((v=t.getAttribute('data-undo'))!=null) rwNo(a[+v],k,'1'); });
   }
   function rwGive(x,k){
-    var r=rwRef(x,k==='b'?x.whoId:''), can=r2(x.qty-rwPlan(x)); if(!r){ dlgErr('Список работ ещё загружается, нажмите ещё раз'); loadRefs(); return; }
-    openWho({ x:{ op:'Доработка', key:r.op, item:x.d }, r:r, can:can },function(){ openRw(k); },k==='b'?x.who:'');
+    var r=rwRef(x,k==='b'?x.whoId:'',k), can=r2(x.qty-rwPlan(x)); if(!r){ dlgErr('Список работ ещё загружается, нажмите ещё раз'); loadRefs(); return; }
+    openWho({ x:{ op:k==='coat'||k==='paint'?r.op:'Доработка', key:r.op, item:x.d }, r:r, can:can },function(){ openRw(k); },k==='b'?x.who:'');
   }
   function rwNo(x,k,undo){
     var d=S.dlg; if(!d||d.busy) return; if(undo&&!window.confirm('Отменить приёмку «'+x.d+'»? Деталь снова встанет в список приёмщика целиком, её примут заново.')) return;

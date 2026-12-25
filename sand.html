@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Тигервуд — приёмка шлифовки</title>
+<title>Тигервуд — приёмка</title>
 <script src="tw-theme.js?v=2026122101"></script>
 <script src="tw-config.js"></script>
 <style>
@@ -11,6 +11,8 @@
   body{ padding-bottom:84px; }
   #v button, #sh button, #ts button{ touch-action:manipulation; -webkit-tap-highlight-color:transparent; box-shadow:none; }
   .tb{ display:grid; grid-template-columns:repeat(4,minmax(0,1fr)); gap:6px; position:sticky; top:0; z-index:5; background:var(--bg); padding:var(--s-2) 0; }
+  /* пять стопок на телефоне: короткие «станок / руками» уже, длинные слова шире */
+  .tb.five{ grid-template-columns:repeat(2,minmax(0,4fr)) repeat(3,minmax(0,6fr)); gap:4px; }
   .tb button{ border:0; border-radius:12px; padding:8px 0; height:auto; min-height:60px; display:block; background:var(--grey-bg); color:var(--muted); font:var(--t-small); white-space:nowrap; }
   .tb b{ display:block; font:var(--t-title); color:var(--fg); font-variant-numeric:tabular-nums; }
   .tb button[aria-pressed=true], .tb button[aria-pressed=true] b{ background:var(--accent); color:var(--on-accent); }
@@ -49,6 +51,10 @@
   .er button, .mine button{ border:0; background:none; padding:8px 0; height:auto; min-height:40px; color:var(--accent-text); font:var(--t-body); font-weight:600; }
   .go{ display:block; width:100%; height:56px; margin-top:8px; border:0; border-radius:12px; background:var(--green); color:var(--card); font:var(--t-title); }
   .go[disabled]{ background:var(--grey-bg); color:var(--muted); opacity:1; }
+  .dot{ display:inline-block; width:12px; height:12px; border-radius:50%; border:1px solid var(--line2); vertical-align:-1px; margin-right:5px; }
+  .wh{ display:grid; grid-template-columns:1fr 1fr; gap:6px; padding-top:var(--s-2); }
+  .wh button{ border:0; border-radius:10px; height:44px; padding:0; background:var(--grey-bg); color:var(--fg); font:var(--t-body); }
+  .wh button[aria-pressed=true]{ background:var(--fg); color:var(--bg); }
   .kd{ display:grid; grid-template-columns:repeat(3,1fr); gap:6px; margin-top:14px; }
   .kd button{ border:0; border-radius:10px; height:46px; padding:0; background:var(--grey-bg); color:var(--fg); font:var(--t-body); }
   .kd button[aria-pressed=true]{ background:var(--accent); color:var(--on-accent); }
@@ -105,7 +111,15 @@ function msg(t){ $('msg').innerHTML=t?'<span class="err">'+esc(t)+'</span>':''; 
 function fmt(n){ return String(Math.round(n*1000)/1000).replace('.',','); }
 
 // D — строки стопок; T — открытая стопка (d — принято сегодня); E — открытое окно; REF — подсказки для «внести работу»
-var NM={m:'станок',h:'руками',f:'доработка',b:'возвраты'}, KS=['m','h','f','b'];
+// приёмка шлифовки: станок · руками · доработано (после станка) · исправлено (человек исправил своё) · переделано (покрытую деталь от финальной приёмки подшлифовали)
+// финальная приёмка (перед сборкой): лак · масло · краска · UV; была ли деталь на переделке, здесь не видно
+var NM={m:'станок',h:'руками',f:'доработано',b:'исправлено',p:'переделано',l:'лак',o:'масло',c:'краска',u:'UV'};
+// V — какая приёмка на экране, если видны обе; FIN — финальная по стопкам включена
+var V='sand', FIN=false;
+function isF(){ return FIN&&(SEE==='all'?V:SEE)==='final'; }
+// «переделано» появляется вместе с финальной приёмкой по стопкам: до неё туда нечему попасть
+function ks(){ return isF()?['l','o','c','u']:FIN||by('p').length?['m','h','f','b','p']:['m','h','f','b']; }
+function first(){ var K=ks(); for(var i=0;i<K.length;i++) if(by(K[i]).length) return K[i]; return K[0]; }
 var D=[], DONE=[], SEE='', T='', E=null, REF=null, BUSY=false, UNDO=null, SEQ=0;
 
 // ── загрузка ──
@@ -115,9 +129,8 @@ function load(){
     if(my!==SEQ) return;
     if(!r||!r.ok){ $('v').innerHTML='<div class="none">'+esc((r&&r.error)||'Не удалось загрузить')+'</div>'; return; }
     if(r.off){ $('v').innerHTML='<div class="none">Приёмка по стопкам ещё не включена</div>'; return; }
-    msg(''); D=r.rows; DONE=r.done; SEE=r.see;
-    if(!T){ T='m'; for(var i=0;i<KS.length;i++) if(by(KS[i]).length){ T=KS[i]; break; } }
-    if(T==='d'&&!DONE.length) T='h';
+    msg(''); D=r.rows; DONE=r.done; SEE=r.see; FIN=!!r.final;
+    if(T==='d'?!DONE.length:ks().indexOf(T)<0) T=first();
     draw(); window.scrollTo(0,y);
   })['catch'](function(e){ msg('Нет связи: '+(e&&e.message||e)+'. Обновите страницу'); });
 }
@@ -131,28 +144,32 @@ function surs(){ SUR={}; var add=function(n){ var a=String(n||'').split(' ')[0];
 // ── список ──
 function draw(){
   surs();
-  var h='<div class="tb">'+KS.map(function(k){ return '<button aria-pressed="'+(T===k)+'" onclick="go(\''+k+'\')"><b>'+by(k).length+'</b>'+NM[k]+'</button>'; }).join('')+'</div>';
+  var h=(FIN&&SEE==='all'?'<div class="wh">'+[['sand','Шлифовка'],['final','Перед сборкой']].map(function(q){ return '<button aria-pressed="'+(V===q[0])+'" onclick="side(\''+q[0]+'\')">'+q[1]+'</button>'; }).join('')+'</div>':'')
+    +'<div class="tb'+(ks().length>4?' five':'')+'">'+ks().map(function(k){ return '<button aria-pressed="'+(T===k)+'" onclick="go(\''+k+'\')"><b>'+by(k).length+'</b>'+NM[k]+'</button>'; }).join('')+'</div>';
   if(T==='d'){
     DONE.forEach(function(e,i){
-      var back=e.b.map(function(q){ return (q.n?sur(q.n):e.k==='m'?'':'неизвестно чья')+(e.b.length>1&&q.n?' '+fmt(q.q):e.b.length>1?' '+fmt(q.q):''); }).join(', ');
-      h+='<div class="r"><span class="t"><b>'+esc(e.d)+'</b><span class="s">'+esc(e.at)+', '+NM[e.k]+': принято '+fmt(e.a)+(e.r?(e.k==='m'?', в доработку '+fmt(e.r):', вернули '+fmt(e.r)+': '+esc(back)):'')+'</span></span>'
+      var back=e.b.map(function(q){ return (q.n?(q.n.indexOf('на ')?sur(q.n):q.n):e.k==='m'||e.k==='p'?'':'неизвестно чья')+(e.b.length>1?' '+fmt(q.q):''); }).join(', ');
+      h+='<div class="r"><span class="t"><b>'+esc(e.d)+'</b><span class="s">'+esc(e.at)+', '+NM[e.k]+': принято '+fmt(e.a)+(e.r?(e.k==='m'?', в доработку '+fmt(e.r):', вернули '+fmt(e.r)+(back?': '+esc(back):'')):'')+'</span></span>'
         +'<button class="lnk" style="border:0;background:none;height:48px;padding:0 4px;font-weight:600" onclick="undo('+i+')">Отменить</button></div>';
     });
   } else {
     var z=by(T);
     z.forEach(function(x){
-      h+='<button class="r" onclick="op(\''+x.key+'\')"><span class="t"><b>'+esc(x.d)+'</b><span class="s">'
-        +x.p.map(function(y){ return esc(sur(y.n))+(y.w<y.s?' '+fmt(y.w)+' из '+fmt(y.s):x.p.length>1?' '+fmt(y.w):'')+(y.again?' <span class="late">сдано повторно</span>':''); }).join(' · ')
+      h+='<button class="r" data-k="'+esc(x.key)+'" onclick="op(this.getAttribute(\'data-k\'))"><span class="t"><b>'+esc(x.d)+'</b><span class="s">'
+        +(x.hold?'<span class="late">ждёт упаковка</span> · ':'')+coat(x)+x.p.map(function(y){ return esc(sur(y.n))+(y.w<y.s?' '+fmt(y.w)+' из '+fmt(y.s):x.p.length>1?' '+fmt(y.w):'')+(y.again?' <span class="late">сдано повторно</span>':''); }).join(' · ')
         +(x.old?' <span class="late">с '+esc(x.since)+'</span>':'')+(x.p.some(function(y){ return y.noMin; })?' <span class="late">нет минут</span>':'')+(x.gone>0?' <span class="late">'+fmt(x.gone)+' уже ушли дальше</span>':'')
         +'</span></span><span class="n">'+fmt(W(x))+'</span><span class="ch" aria-hidden="true">›</span></button>';
     });
-    if(!z.length) h+='<div class="none">'+(T==='b'?'Возвратов на проверку нет':'Здесь всё принято')+'</div>';
+    if(!z.length) h+='<div class="none">'+(T==='b'?'Исправленного на проверке нет':T==='p'?'Переделанного на проверке нет':'Здесь всё принято')+'</div>';
     h+='<button class="r" onclick="add()"><span class="t lnk"><b>+ Внести работу, которой нет в списке</b></span></button>';
     if(DONE.length) h+='<button class="r" onclick="go(\'d\')"><span class="t s">Принято сегодня</span><span class="s">'+fmt(DONE.reduce(function(s,e){ return s+e.a; },0))+' шт</span><span class="ch" aria-hidden="true">›</span></button>';
     if(SEE!=='sand') h+='<a class="r" href="accept.html" style="text-decoration:none"><span class="t s">Остальная приёмка</span><span class="ch" aria-hidden="true">›</span></a>';
   }
   $('v').innerHTML=h;
 }
+// чем покрыта: в «краске» — какой цвет, в «переделано» — лак, масло или цвет; в остальных стопках это видно по самой стопке
+function coat(x){ var n=x.c||''; return n?(x.hex?'<i class="dot" style="background:'+esc(x.hex)+'"></i>':'')+esc(n)+' · ':''; }
+function side(v){ V=v; T=first(); E=null; say(''); draw(); window.scrollTo(0,0); }
 function go(k){ T=k; E=null; say(''); draw(); sheet(); window.scrollTo(0,0); }
 // u — что отменяет кнопка: {batch} — приёмку, {add} — запись работы
 function say(t,u){ UNDO=u||null; $('ts').innerHTML=t?'<div class="ts"><span>'+esc(t)+'</span>'+(u?'<button onclick="undoLast()">Отменить</button>':'')+'</div>':''; }
@@ -161,6 +178,7 @@ function say(t,u){ UNDO=u||null; $('ts').innerHTML=t?'<div class="ts"><span>'+es
 function cur(){ for(var i=0;i<D.length;i++) if(E&&D[i].key===E.key) return D[i]; return null; }
 function op(key){ E={key:key,on:{}}; say(''); sheet(); }
 function shut(){ if(BUSY) return; E=null; sheet(); }
+// станок принимают всей стопкой (доработка ничья), остальное — по людям: платим за принятое, возвращённое с человека снимается
 function multi(x){ return x.k!=='m'&&x.p.length>1; }
 function inp(id,l){ return '<input id="'+id+'" aria-label="'+esc(l)+'" inputmode="numeric" autocomplete="off" oninput="calc()">'; }
 function hd(t,s){ return '<div class="hd"><span class="t">'+esc(t)+(s?'<span class="s">'+s+'</span>':'')+'</span><button class="x" aria-label="Закрыть" onclick="shut()">✕</button></div>'; }
@@ -169,38 +187,41 @@ function sheet(){
   if(!E){ el.innerHTML=''; return; }
   if(E.add){ addSheet(); return; }
   var x=cur(); if(!x){ E=null; el.innerHTML=''; document.body.style.overflow=''; return; }
-  var m=x.k==='m', M=multi(x), h='', b2=m?'в доработку':'вернуть';
-  if(M) h='<div class="g k"><span></span><span>годных</span><span>вернуть</span></div>'+x.p.map(function(y,j){
+  // «не знаю чья»: детали уходят на поддон, ни с кого не снимаются. У UV и у «переделано» поддона нет — строки нет
+  var m=x.k==='m', M=multi(x), h='', b2=m?'в доработку':'вернуть', unk=M&&x.k!=='p'&&(x.who==='sand'||x.coat);
+  if(M) h='<div class="g k"><span></span><span>годных</span><span>'+b2+'</span></div>'+x.p.map(function(y,j){
       return '<div class="g" id="l'+j+'"><button class="c" id="c'+j+'" role="checkbox" onclick="tick('+j+')"><i aria-hidden="true">✓</i><span>'+esc(sur(y.n))+' <span class="s" style="display:inline">'+fmt(y.w)+'</span>'+(y.again?'<span class="s late">сдано повторно</span>':'')+'</span></button>'+inp('g'+j,'Годных, '+y.n)+inp('r'+j,'Вернуть, '+y.n)+'</div>'; }).join('')
-      +(x.who==='sand'?'<div class="g"><span class="s" style="padding-left:34px">Не знаю чья</span><span></span>'+inp('u','Вернуть, не знаю чья')+'</div>':'');
+      +(unk?'<div class="g"><span class="s" style="padding-left:34px">Не знаю чья</span><span></span>'+inp('u','Вернуть, не знаю чья')+'</div>':'');
   else h='<div class="big on" id="l0"><label>годных'+inp('g0','Годных')+'</label><label>'+b2+inp('r0',b2)+'</label></div>';
+  if(x.v) h+='<button class="c" id="v0" role="checkbox" aria-checked="'+!!E.v+'" onclick="E.v=!E.v;this.setAttribute(\'aria-checked\',E.v);calc()"><i aria-hidden="true">✓</i><span>Втулки вкручены мной</span></button>';
   var mine=x.p.filter(function(y){ return y.mine; });
   el.innerHTML='<div class="dim" onclick="if(event.target===this)shut()"><div class="q" role="dialog" aria-modal="true" aria-label="'+esc(x.d)+'">'
-    +hd(x.d,(M?x.p.length+(x.p.length<5?' человека':' человек'):x.p.map(function(y){ return esc(sur(y.n))+(x.p.length>1?' '+fmt(y.w):''); }).join(', ')+(m?', станок':''))+', '+fmt(W(x))+' шт'+(!M&&x.p[0].again?' <span class="late">сдано повторно</span>':'')
+    +hd(x.d,(x.hold?'<span class="late">Ждёт упаковка</span><br>':'')+coat(x)+(M?x.p.length+(x.p.length<5?' человека':' человек'):x.p.map(function(y){ return esc(sur(y.n))+(x.p.length>1?' '+fmt(y.w):''); }).join(', ')+(m?', станок':''))+(!M&&!m&&x.p.length>1?', всего ':', ')+fmt(W(x))+' шт'+(!M&&x.p[0].again?' <span class="late">сдано повторно</span>':'')
       +(x.p.some(function(y){ return y.noMin; })?'<br><span class="late">Минуты станка не вписаны</span>':''))
     +h+'<div class="sumy">'+['g','b','w'].map(function(k){ return '<div class="o" id="'+k+'z"><span class="n'+(k==='b'?' late':'')+'" id="'+k+'n"></span><span id="'+k+'t"></span></div>'; }).join('')+'</div>'
     +'<div class="er" id="er" role="alert"></div><button class="go" id="go" onclick="save()"></button>'
-    +(mine.length?'<div class="mine">'+mine.map(function(y){ return '<button onclick="unadd(\''+x.k+'\',\''+x.detail+'\',\''+y.id+'\')">Убрать мою запись: '+esc(sur(y.n))+' '+fmt(y.mine)+'</button>'; }).join('<br>')+'</div>':'')+'</div></div>';
+    +(mine.length?'<div class="mine">'+mine.map(function(y){ return '<button onclick="unadd(cur().k,cur().detail,\''+y.id+'\',cur().g)">Убрать мою запись: '+esc(sur(y.n))+' '+fmt(y.mine)+'</button>'; }).join('<br>')+'</div>':'')+'</div></div>';
   calc();
 }
-function tick(j){ var y=isOn(j); E.on[j]=!y; if(y){ $('g'+j).value=''; $('r'+j).value=''; } calc(); }
-function isOn(j){ return !!(E.on[j]||$('g'+j).value.replace(/\s/g,'')||$('r'+j).value.replace(/\s/g,'')); }
-function num(id){ var e=$(id), s=e?e.value.replace(/\s/g,''):''; return s===''?null:/^\d+$/.test(s)?+s:NaN; }
+function tick(j){ var y=isOn(j); E.on[j]=!y; if(y) ['g','r'].forEach(function(c){ $(c+j).value=''; }); calc(); }
+function txt(id){ var e=$(id); return e?e.value.replace(/\s/g,''):''; }
+function isOn(j){ return !!(E.on[j]||txt('g'+j)||txt('r'+j)); }
+function num(id){ var s=txt(id); return s===''?null:/^\d+$/.test(s)?+s:NaN; }
 // что сейчас вписано: A — годных, R — вернуть, w — кто ждёт дальше, rows — для сервера
 function val(){
   var x=cur(), z={A:0,R:0,u:0,b:[],w:[],bad:'',more:null,no:'',ph:[],rows:[]}, m=x.k==='m', M=multi(x);
-  var L=M?x.p:[{id:m?'':x.p[0].id,n:m?'':x.p[0].n,w:W(x),again:x.p[0].again}], any=false, j;
+  var all=!M&&(m||x.p.length>1), L=M?x.p:[{id:all?'':x.p[0].id,n:all?'':x.p[0].n,w:W(x),again:x.p.some(function(y){ return y.again; })}], any=false, j;
   if(M) for(j=0;j<L.length;j++) if(isOn(j)) any=true;
   for(j=0;j<L.length;j++){
     var y=L[j], g=num('g'+j), r=num('r'+j), on=!M||isOn(j);
     if(M&&!on&&(any||y.again)){ z.ph.push(null); z.w.push([y.n,y.w]); continue; }   // не тронули — ждёт; «сдано повторно» само не принимается
     if(g===null&&r===null&&(m||y.again)){ z.no=z.no||(y.again?'Впишите, сколько нашли':'Впишите годные'); z.ph.push(null); z.w.push([y.n,y.w]); continue; }
-    if(g===null) g=r>=0?Math.max(0,y.w-(r||0)):0; if(r===null) r=m&&g>=0?Math.max(0,y.w-g):0;
-    var e=!(g>=0&&r>=0&&g+r<=y.w+0.0005);
+    if(g===null) g=(r||0)>=0?Math.max(0,y.w-(r||0)):0; if(r===null) r=m&&g>=0?Math.max(0,y.w-g):0;
+    var e=!(g>=0&&r>=0&&g+r<=y.w+0.0005), sum=g+r;
     $('g'+j).className=$('r'+j).className=e?'bad':'';
-    if(e){ if(!z.bad){ z.bad=(M?sur(y.n)+': записано ':'Записано ')+fmt(y.w)+(g>=0&&r>=0?', а вписано '+(g+r):''); if(g+r>y.w&&(M||x.p.length===1)) z.more={p:y.id||x.p[0].id,n:g+r}; } z.ph.push(null); continue; }
-    z.ph.push(on||!M?[g,r]:null); z.A+=g; z.R+=r; if(r) z.b.push([y.n,r]); if(y.w-g-r>0.0005) z.w.push([y.n,y.w-g-r]);
-    if(g+r>0) z.rows.push({p:y.id,w:y.w,a:g,r:r});
+    if(e){ if(!z.bad){ z.bad=(M?sur(y.n)+': записано ':'Записано ')+fmt(y.w)+(sum>=0?', а вписано '+sum:''); if(sum>y.w&&(M||x.p.length===1)) z.more={p:y.id||x.p[0].id,n:sum}; } z.ph.push(null); continue; }
+    z.ph.push(on||!M?[g,r]:null); z.A+=g; z.R+=r; if(r) z.b.push([y.n,r]); if(y.w-sum>0.0005) z.w.push([y.n,y.w-sum]);
+    if(sum>0) z.rows.push({p:y.id,w:y.w,a:g,r:r});
   }
   var u=M?num('u'):null;
   if(u!==null){ if(u!==u||u>z.A){ if(!z.bad) z.bad='Не знаю чья: больше, чем годных'; } else { z.u=u; z.A-=u; z.R+=u; if(u) z.b.push(['неизвестно чья',u]); } }
@@ -209,15 +230,16 @@ function val(){
 }
 function names(q){ return q.map(function(t){ return (t[0]==='неизвестно чья'?t[0]:sur(t[0]))+(q.length>1?' '+fmt(t[1]):''); }).join(', '); }
 function calc(){
-  if(!E||E.add) return; var x=cur(), M=multi(x), m=x.k==='m', z=val(), ok=!z.bad&&!z.no, s=z.w.reduce(function(t,q){ return t+q[1]; },0), b=$('go');
+  if(!E||E.add) return; var x=cur(), M=multi(x), m=x.k==='m', z=val(), ok=!z.bad&&!z.no, B=z.R, s=z.w.reduce(function(t,q){ return t+q[1]; },0), b=$('go');
   $('er').innerHTML=esc(z.bad)+(z.more?'<br><button onclick="more(\''+z.more.p+'\','+z.more.n+')">В стопке правда '+z.more.n+'</button>':'')+(!z.bad&&E.note?esc(E.note):'');
   z.ph.forEach(function(p,j){ $('g'+j).placeholder=p?fmt(p[0]):''; $('r'+j).placeholder=p?fmt(p[1]):'';
     if(M){ var o=isOn(j); $('l'+j).className='g'+(o?' on':''); $('c'+j).setAttribute('aria-checked',o); } });
   var unk=z.b.length===1&&z.b[0][0]==='неизвестно чья';
-  [['g',z.A,'годные, '+x.x],['b',z.R,m?'в доработку, поставит Евгений':(unk?'в доработку, ':'вернуть: ')+names(z.b)],['w',s,m?'ждут проверки':'ждут проверки: '+names(z.w)]].forEach(function(q){
+  // покрытая деталь уходит на поддон переделки (работа с человека снята), UV и шлифовка руками — возврат человеку
+  [['g',z.A,'годные, '+x.x],['b',z.R,x.k==='p'?'остаются на переделке':m?'в доработку, поставит Евгений':x.coat?'на переделку'+(unk?'':': '+names(z.b)):(unk?'в доработку, ':'вернуть: ')+names(z.b)],['w',s,m||(!M&&x.p.length>1)?'ждут проверки':'ждут проверки: '+names(z.w)]].forEach(function(q){
     $(q[0]+'z').style.display=ok&&q[1]?'':'none'; $(q[0]+'n').innerHTML=fmt(q[1]); $(q[0]+'t').innerHTML=esc(q[2]); });
   b.disabled=BUSY||!ok;
-  b.innerHTML=BUSY?'Записываю…':z.bad?'Проверьте число':z.no?z.no:!z.R?'Принять '+(s?'':'все ')+fmt(z.A):!z.A?(m?(s?'В доработку ':'Всё в доработку, '):s?'Вернуть ':'Вернуть все ')+fmt(z.R):'Принять '+fmt(z.A)+(m?', в доработку ':', вернуть ')+fmt(z.R);
+  b.innerHTML=BUSY?'Записываю…':z.bad?'Проверьте число':z.no?z.no:!B?'Принять '+(s?'':'все ')+fmt(z.A):!z.A?(m?(s?'В доработку ':'Всё в доработку, '):s?'Вернуть ':'Вернуть все ')+fmt(B):'Принять '+fmt(z.A)+(m?', в доработку ':', вернуть ')+fmt(B);
 }
 // одно действие за раз: ответ идёт несколько секунд, второе нажатие не должно записать дважды
 function act(p,done){
@@ -233,18 +255,18 @@ function err(t){ if(E&&$('er')) $('er').innerHTML=esc(t); else say(t); }
 function save(){
   var x=cur(), z=val(); if(BUSY||z.bad||z.no) return;
   var s=z.w.reduce(function(t,q){ return t+q[1]; },0);
-  act({vapi:'sanddo',k:x.k,detail:x.detail,rows:JSON.stringify(z.rows),u:z.u},function(r){
-    E=null; sheet(); say(x.d+': принято '+fmt(r.accepted)+(r.back?(x.k==='m'?', в доработку ':', вернули ')+fmt(r.back):'')+(s?', ждёт '+fmt(s):''),{batch:r.batch}); load();
+  act({vapi:'sanddo',k:x.k,g:x.g||'',detail:x.detail,rows:JSON.stringify(z.rows),u:z.u,v:E.v?1:''},function(r){
+    var v=r.sleeves; E=null; sheet(); if(v&&!v.ok) msg('Детали приняты, а втулки не записаны: '+v.error); say(x.d+': принято '+fmt(r.accepted)+(r.back?(x.k==='m'?', в доработку ':', вернули ')+fmt(r.back):'')+(v&&v.ok?', втулки '+fmt(v.qty):'')+(s?', ждёт '+fmt(s):''),{batch:r.batch}); if(!v||v.ok) load(); else setTimeout(load,8000);
   });
 }
 function undo(i){ var e=DONE[i]; act({vapi:'sandundo',batch:e.batch},function(){ say('Отменено: '+e.d+' снова ждёт приёмки'); load(); }); }
 function undoLast(){ var u=UNDO; if(!u) return;
   if(u.batch) act({vapi:'sandundo',batch:u.batch},function(){ say('Отменено'); load(); });
-  else unadd(u.add.k,u.add.detail,u.add.p); }
-function unadd(k,d,p){ act({vapi:'sandaddundo',k:k,detail:d,p:p},function(r){ E=null; sheet(); say('Запись убрана: '+fmt(r.removed)); load(); REF=null; }); }
+  else unadd(u.add.k,u.add.detail,u.add.p,u.add.g); }
+function unadd(k,d,p,g){ act({vapi:'sandaddundo',k:k,detail:d,p:p,g:g||''},function(r){ E=null; sheet(); say('Запись убрана: '+fmt(r.removed)); load(); REF=null; }); }
 // в стопке больше, чем записано, — дописать разницу и остаться в том же окне
 function more(p,n){ var x=cur(), keep={}; ['g','r'].forEach(function(c){ for(var j=0;j<x.p.length;j++) if($(c+j)) keep[c+x.p[j].id]=$(c+j).value; });
-  act({vapi:'sandadd',k:x.k,detail:x.detail,p:p,n:n},function(){ load().then(function(){ sheet(); var y=cur(); if(!y) return; for(var j=0;j<y.p.length;j++) ['g','r'].forEach(function(c){ if($(c+j)&&keep[c+y.p[j].id]) $(c+j).value=keep[c+y.p[j].id]; }); calc(); }); }); }
+  act({vapi:'sandadd',k:x.k,g:x.g||'',detail:x.detail,p:p,n:n},function(){ load().then(function(){ sheet(); var y=cur(); if(!y) return; for(var j=0;j<y.p.length;j++) ['g','r'].forEach(function(c){ if($(c+j)&&keep[c+y.p[j].id]) $(c+j).value=keep[c+y.p[j].id]; }); calc(); }); }); }
 
 // ── внести работу: деталь → кто → сколько в стопке ──
 function add(){ E={add:1}; say(''); sheet(); if(REF) return; refs(); }
@@ -252,16 +274,16 @@ function refs(){ api({vapi:'sandrefs'}).then(function(r){ if(!r||!r.ok){ err((r&
 function rowB(f,t,s,r){ return '<button class="r" onclick="'+f+'"><span class="t"><b>'+esc(t)+'</b>'+(s?'<span class="s">'+esc(s)+'</span>':'')+'</span>'+(r?'<span class="s">'+esc(r)+'</span>':'')+'<span class="ch" aria-hidden="true">›</span></button>'; }
 function addSheet(){
   var h; if(E.p){
-    var o=null; D.forEach(function(x){ if(x.k===E.k&&x.detail===E.det) x.p.forEach(function(y){ if(y.id===E.p) o=y; }); });
+    var o=null; D.forEach(function(x){ if(x.k===E.k&&x.detail===E.det&&(x.g||'')===(E.g||'')) x.p.forEach(function(y){ if(y.id===E.p) o=y; }); });
     h=hd(E.d,esc(sur(E.n))+(E.w?(E.k==='b'?', возвращали ':E.w.part?', осталось ':', по плану ')+fmt(E.w.q):'')+(o&&o.s>o.w?', принято раньше '+fmt(o.s-o.w):'')+(o?', записано '+fmt(o.w):''))
-      +(E.w?'':'<div class="kd">'+['m','h','f'].map(function(k){ return '<button aria-pressed="'+(E.k===k)+'" onclick="kind(\''+k+'\')">'+NM[k]+'</button>'; }).join('')+'</div>')
+      +(E.w||E.f?'':'<div class="kd">'+['m','h','f'].map(function(k){ return '<button aria-pressed="'+(E.k===k)+'" onclick="kind(\''+k+'\')">'+NM[k]+'</button>'; }).join('')+'</div>')
       +'<div class="one"><label>Сколько в стопке?<input id="g0" inputmode="numeric" autocomplete="off" oninput="cnt()"></label></div><div class="er" id="er" role="alert" style="text-align:center"></div><button class="go" id="go" onclick="rec()"></button>';
-  } else h=hd(E.d||'Внести работу',E.d?'':'Впишите деталь или фамилию')+'<input id="sq" class="sq" type="search" autocomplete="off" aria-label="'+(E.d?'Кто сделал':'Деталь или фамилия')+'" placeholder="'+(E.d?'Кто сделал':'Деталь или фамилия')+'" oninput="res()"><div class="er" id="er" role="alert"></div><div id="rs"></div>';
+  } else { var ph=E.d?'Кто сделал':isF()?'Деталь или цвет':'Деталь или фамилия'; h=hd(E.d||'Внести работу',E.d?'':'Впишите '+(isF()?'деталь или цвет':'деталь или фамилию'))+'<input id="sq" class="sq" type="search" autocomplete="off" aria-label="'+ph+'" placeholder="'+ph+'" oninput="res()"><div class="er" id="er" role="alert"></div><div id="rs"></div>'; }
   $('sh').innerHTML='<div class="dim" onclick="if(event.target===this)shut()"><div class="q" role="dialog" aria-modal="true" aria-label="Внести работу">'+h+'</div></div>';
   if(E.p){ cnt(); try{ $('g0').focus(); }catch(e){} } else res();
 }
 // чужая приёмка: деталь сразу идёт на сборку (UV) или, наоборот, после шлифовки — сказать, а не прятать
-function alien(w){ return SEE!=='all'&&w!==SEE?(w==='final'?'принимает финальная приёмка':'принимает приёмка шлифовки'):''; }
+function alien(w){ return (FIN&&SEE==='all'?w!=='sand':SEE!=='all'&&w!==SEE)?(w==='final'?'принимает финальная приёмка':'принимает приёмка шлифовки'):''; }
 function whoOf(id){ for(var i=0;i<REF.details.length;i++) if(REF.details[i].id===id) return REF.details[i].who; return ''; }
 function res(){
   if(!$('rs')) return; if(!REF){ $('rs').innerHTML='<div class="s cap">Загружаю список…</div>'; return; }
@@ -269,16 +291,22 @@ function res(){
   if(E.d){
     var plan={}; REF.work.forEach(function(w){ if(w.detail===E.det) plan[w.p]=1; });
     REF.people.filter(function(p){ return hit(p.n); }).sort(function(a,b){ return (plan[b.id]||0)-(plan[a.id]||0); }).slice(0,40).forEach(function(p){ h+=rowB('who2(\''+p.id+'\')',p.n,plan[p.id]?'эта деталь в работе':''); });
+  } else if(isF()){
+    var n=0; if(q.replace(/\s/g,'')) REF.final.forEach(function(f,i){ if(n<20&&hit(f.d+' '+(f.c||NM[f.k]))){ n++; h+=finB(f,i); } });
   } else {
     var s=''; REF.work.forEach(function(w,i){ if(hit(w.d+' '+w.n)&&!alien(whoOf(w.detail))) s+=rowB('pick('+i+')',w.d,sur(w.n)+', '+NM[w.k],(w.k==='b'?'возврат ':w.part?'осталось ':'план ')+fmt(w.q)); });
     if(s) h='<div class="s cap">В работе, ещё не сдали</div>'+s;
     if(q.replace(/\s/g,'')){ var l=REF.details.filter(function(d){ return hit(d.d); }).slice(0,8); if(l.length) h+='<div class="s cap">Все детали</div>'+l.map(function(d){ return alien(d.who)?'<div class="r"><span class="t"><b>'+esc(d.d)+'</b><span class="s">'+alien(d.who)+'</span></span></div>':rowB('det(\''+d.id+'\')',d.d,''); }).join(''); }
   }
-  $('rs').innerHTML=h||'<div class="s cap">'+(q?'Ничего не нашлось':'Впишите деталь или фамилию')+'</div>';
+  $('rs').innerHTML=h||'<div class="s cap">'+(q?'Ничего не нашлось':isF()?'Впишите деталь или цвет':'Впишите деталь или фамилию')+'</div>';
 }
+// финальная приёмка: деталь × покрытие × цвет — одной строкой
+function finB(f,i){ return '<button class="r" onclick="finPick('+i+')"><span class="t"><b>'+esc(f.d)+'</b><span class="s">'+(f.hex?'<i class="dot" style="background:'+esc(f.hex)+'"></i>':'')+esc(f.c||NM[f.k])+'</span></span><span class="ch" aria-hidden="true">›</span></button>'; }
+function finPick(i){ var f=REF.final[i]; E={add:1,f:f,det:f.detail,d:f.d+(f.c?', '+f.c:''),g:f.g}; sheet(); }
 function pick(i){ var w=REF.work[i]; E={add:1,w:w,det:w.detail,d:w.d,p:w.p,n:w.n,k:w.k}; sheet(); }
 function det(id){ REF.details.forEach(function(d){ if(d.id===id){ E.det=id; E.d=d.d; } }); sheet(); }
 function who2(id){
+  if(E.f){ REF.people.forEach(function(p){ if(p.id===id) E.n=p.n; }); E.p=id; E.k=E.f.k; sheet(); return; }
   for(var i=0;i<REF.work.length;i++){ var w=REF.work[i]; if(w.detail===E.det&&w.p===id&&(w.k===T||T==='d')) return pick(i); }
   for(i=0;i<REF.work.length;i++){ w=REF.work[i]; if(w.detail===E.det&&w.p===id&&w.k!=='b') return pick(i); }
   REF.people.forEach(function(p){ if(p.id===id) E.n=p.n; }); E.p=id; E.k=T==='m'||T==='h'||T==='f'?T:'h'; sheet();
@@ -288,12 +316,12 @@ function cnt(){ var v=num('g0'), bad=v!==null&&!(v>0), big=E.k==='b'&&E.w&&v>E.w
   $('go').disabled=BUSY||!(v>0)||big; $('go').innerHTML=BUSY?'Записываю…':v>0&&!big?'Записать '+v:'Впишите, сколько'; return v>0&&!big?v:0; }
 function rec(){
   var v=cnt(), e=E; if(!v||BUSY) return;
-  act({vapi:'sandadd',k:e.k,detail:e.det,p:e.p,n:v},function(r){
+  act({vapi:'sandadd',k:e.k,g:e.g||'',detail:e.det,p:e.p,n:v},function(r){
     REF=null; T=e.k; E=null;
     load().then(function(){
-      op(e.k+'|'+e.det); var x=cur(); if(!x) return; var j=0; x.p.forEach(function(y,i){ if(y.id===e.p) j=i; });
+      op(e.k+'|'+e.det+(e.g?'|'+e.g:'')); var x=cur(); if(!x) return; var j=0; x.p.forEach(function(y,i){ if(y.id===e.p) j=i; });
       if(multi(x)) E.on[j]=true; if(!r.added&&r.wait>v){ $('g'+(multi(x)?j:0)).value=v; E.note='Записано '+fmt(r.wait)+', в стопке '+v+': '+fmt(r.wait-v)+' останутся ждать'; }
-      calc(); if(r.added) say(sur(e.n)+': записано '+fmt(r.added)+', ждёт приёмки',{add:{k:e.k,detail:e.det,p:e.p}});
+      calc(); if(r.added) say(sur(e.n)+': записано '+fmt(r.added)+', ждёт приёмки',{add:{k:e.k,detail:e.det,p:e.p,g:e.g}});
     });
   });
 }

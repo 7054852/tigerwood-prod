@@ -945,7 +945,7 @@ function renderShop(){
   if(VIEW!=='shop'||!SHOP) return; var r=SHOP, id=SHOPID, v=mxView();
   OPSR[id]=r; FLOORLOG[id]={};
   var RW=RWPOOL[id]={};
-  (r.products||[]).forEach(function(p){ (p.ops||[]).forEach(function(o){ if(!o.rework) return; var k=(p.eq+'|'+p.model+'|'+o.detail).toLowerCase(); var x=RW[k]=RW[k]||{sand:0,paint:0,ss:0}; x.sand+=o.rework.sand||0; x.paint+=o.rework.paint||0; if(isSSOp(o.op)) x.ss=(x.ss||0)+(o.rework.sand||0); }); });
+  rwPool(RW,r);
   var sw='<div class="mxsw">'+[['done','Сделано'],['lie','На участке'],['left','Осталось']].map(function(t){ return '<span class="'+(v===t[0]?'on':'')+'" onclick="shopView(\''+t[0]+'\')">'+t[1]+'</span>'; }).join('')+'</div>';
   var q=(r.queue||[]).map(function(o){ return '<b>'+esc(o.num)+'</b>'+(o.paused?' <span class="muted">(на паузе)</span>':''); }).join(' → ');
   app.innerHTML='<div class="toolbar"><button class="sec" onclick="VIEW=\'list\';render()">← заказы</button> <b>📦 Склад цеха</b><div class="end">'+sw+'</div></div>'
@@ -1614,7 +1614,7 @@ function renderOps(id,r){
   var flags=(r.checks&&r.checks.opFlags)||{};
   // на переделке (вернули с покраски): у варианта — целыми штуками на последней отделочной операции (o.rework), в сводной — сумма по цветам
   var RW=RWPOOL[id]={};
-  (r.products||[]).forEach(function(p){ (p.ops||[]).forEach(function(o){ if(!o.rework) return; var k=(p.eq+'|'+p.model+'|'+o.detail).toLowerCase(); var x=RW[k]=RW[k]||{sand:0,paint:0,ss:0}; x.sand+=o.rework.sand||0; x.paint+=o.rework.paint||0; if(isSSOp(o.op)) x.ss=(x.ss||0)+(o.rework.sand||0); }); });
+  rwPool(RW,r);
   var prods=(r.products||[]).map(function(p,pi){ return prodMatrixCard(id,p,pi,flags); }).join('');
   var nP=(r.products||[]).length, issues=((r.checks||{}).issues||[]).length;
   var chk=issues?'<details class="chkd"'+(open['chk_'+id]?' open':'')+' id="chk_'+id+'"><summary>⚠ проверки логики: '+plural(issues,'замечание','замечания','замечаний')+' — показать</summary>'+opsChecksHtml(id,r.checks||{})+'</details>':'';
@@ -1644,11 +1644,30 @@ function jumpOver(id){
   setMxView0('done'); jumpToOp(id,L[i].id);
 }
 var RWPOOL={};
+/* sand — доработка (некрашеные), coat — переделка (покрытую вернула приёмка на сборку, ждёт шлифовки), paint — перекраска; fin — покрытие детали;
+   ss — доработка, показанная под «Приёмкой шлифовки»; hasSS — у детали эта приёмка есть: переделка стоит рядом с ней */
+function rwPool(RW,r){
+  (r.products||[]).forEach(function(p){ (p.ops||[]).forEach(function(o){ var w=o.rework, ss=isSSOp(o.op); if(!w&&!o.rwFin&&!ss) return;
+    var k=(p.eq+'|'+p.model+'|'+o.detail).toLowerCase(), x=RW[k]=RW[k]||{sand:0,paint:0,ss:0,coat:0,fin:''}; if(ss) x.hasSS=1; if(o.rwFin) x.fin=o.rwFin; if(!w) return;
+    x.sand+=w.sand||0; x.paint+=w.paint||0; x.coat+=w.coat||0; if(w.fin) x.fin=w.fin; if(ss) x.ss+=w.sand||0; }); });
+}
+var CKN={ oil:'масло', lak:'лак', c:'краска' };
+/* переделка строки по покрытию: { lak: 5 }; покрытие известно — число есть и при нуле (в переучёте клетку можно вписать) */
+function rwCoat(id,keys){
+  var RW=RWPOOL[id]||{}, m={}; keys.forEach(function(k){ var x=RW[String(k).toLowerCase()], f=x&&x.hasSS&&x.fin?(String(x.fin).indexOf('c:')===0?'c':x.fin):''; if(CKN[f]) m[f]=(m[f]||0)+(x.coat||0); });
+  return m;
+}
+/* какие колонки переделки нужны таблице: пустые не показываем; в переучёте — все, что бывают у её строк */
+function ckSet(qc,rows,all){
+  var m={}; rows.forEach(function(row){ for(var k in row.ck||{}) if(all||row.ck[k]>0) m[k]=1; });
+  qc._ck=Object.keys(qc).some(function(c){ return qc[c]==='ss'; })?['oil','lak','c'].filter(function(k){ return m[k]; }):[];
+}
+function rwOn(id,detail){ return ' style="cursor:pointer" onclick="rwReg(\''+esc(id)+'\',\''+esc(String(detail).replace(/\\/g,'\\\\').replace(/'/g,"\\'"))+'\')"'; }
 /* две клетки «↺ шлифовка / ↺ перекраска»: keys — варианты (eq|model|detail) строки; в сводной — все цвета детали */
 function rwCells(id,detail,keys){
-  var RW=RWPOOL[id]||{}, sand=0, paint=0; keys.forEach(function(k){ var x=RW[String(k).toLowerCase()]; if(x){ sand+=x.sand-(x.ss||0); paint+=x.paint; } });
-  var one=function(v,what){ return v>0?'<td class="lie" style="cursor:pointer" onclick="rwReg(\''+esc(id)+'\',\''+esc(String(detail).replace(/\\/g,'\\\\').replace(/'/g,"\\'"))+'\')" title="'+esc(detail+': вернули с покраски на '+what+' и ещё не переделали — на операциях не лежат: '+r1(v)+'\nнажмите — чья доработка')+'"><span class="flf">'+r1(v)+'</span></td>':'<td class="num"><span class="flf z">·</span></td>'; };
-  return one(sand,'шлифовку')+one(paint,'перекраску');
+  var RW=RWPOOL[id]||{}, sand=0, paint=0; keys.forEach(function(k){ var x=RW[String(k).toLowerCase()]; if(x){ sand+=x.sand-(x.ss||0)+(x.hasSS?0:x.coat||0); paint+=x.paint; } });
+  var one=function(v,what){ return v>0?'<td class="lie" style="cursor:pointer" onclick="rwReg(\''+esc(id)+'\',\''+esc(String(detail).replace(/\\/g,'\\\\').replace(/'/g,"\\'"))+'\')" title="'+esc(detail+': ждёт '+what+' — на операциях не лежат: '+r1(v)+'\nнажмите — что лежит и что уже в плане')+'"><span class="flf">'+r1(v)+'</span></td>':'<td class="num"><span class="flf z">·</span></td>'; };
+  return one(sand,'доработки')+one(paint,'перекраски');
 }
 /* ── порядок колонок-операций: слить цепочки деталей (операции изделия — в конце) ── */
 function opColumns(ops){
@@ -1680,20 +1699,22 @@ function mxHead(cols,fin,grp,qc,sys){
   var extra=(fin?1:0)+(fin!==null?2:0)+(sys?1:0), band='';
   if(grp){   // лента участков: подряд идущие колонки одного участка — одной ячейкой, цвет участка — полоской сверху
     var cells=[], cur=null;
-    cols.forEach(function(c){ var g=grp[c]||{group:'',color:''}, w=(qc&&qc[c])?2:1; if(cur&&cur.group===g.group){ cur.n+=w; } else { cur={ group:g.group, color:g.color, n:w }; cells.push(cur); } });   // «ждёт ОТК» — в том же участке
+    cols.forEach(function(c){ var g=grp[c]||{group:'',color:''}, w=(qc&&qc[c])?2+(qc[c]==='ss'?(qc._ck||[]).length:0):1; if(cur&&cur.group===g.group){ cur.n+=w; } else { cur={ group:g.group, color:g.color, n:w }; cells.push(cur); } });   // «ждёт ОТК» — в том же участке
     band='<tr class="grp"><th class="dn"></th><th></th>'+cells.map(function(x){ return '<th colspan="'+x.n+'" title="'+esc(x.group)+'" style="--gc:'+(x.color||'var(--line2)')+'">'+(x.n>=2?esc(x.group):'')+'</th>'; }).join('')   // в одну колонку название не влезает — только полоска и подсказка+(extra?'<th colspan="'+extra+'"></th>':'')+'</tr>';
   }
-  var anyQc=!!(qc&&cols.some(function(c){ return qc[c]; })), sub='';
+  var anyQc=!!(qc&&cols.some(function(c){ return qc[c]; })), sub='', ck=(qc&&qc._ck)||[];
   // операцию принимает ОТК — общее имя над ДВУМЯ подколонками «ждёт ОТК | принято ✓», как в ведомости переучёта (владелец 29.10.2026)
   var head=cols.map(function(c,i){ var gs=grp&&i>0&&(grp[c]||{}).group!==(grp[cols[i-1]]||{}).group, tw=!!(qc&&qc[c]);
-      if(tw&&qc[c]==='ss'){ sub+='<th class="qs w'+(gs?' gs':'')+'" style="cursor:pointer" onclick="rwReg(MXORD,\'\')" title="'+esc(c+': отложено контролёром или вернули с покраски — ждёт «Доработки»\nнажмите — что лежит на доработке и чьё')+'">доработка</th><th class="qs a" title="'+esc(c+': принято контролёром, можно грунтовать')+'">принята</th>';
-        return '<th class="op qcg'+(gs?' gs':'')+'" colspan="2" title="'+esc(c+': доработка → принята')+'"><span>'+esc(c)+'</span></th>'; }
+      if(tw&&qc[c]==='ss'){ sub+='<th class="qs w'+(gs?' gs':'')+'" style="cursor:pointer" onclick="rwReg(MXORD,\'\')" title="'+esc(c+': отложено контролёром — ждёт «Доработки»\nнажмите — что лежит на доработке и чьё')+'">доработка</th>'
+          +ck.map(function(k){ return '<th class="qs w" style="cursor:pointer" onclick="rwReg(MXORD,\'\')" title="'+esc('переделка, '+CKN[k]+': вернула приёмка на сборку, ждёт шлифовки, потом перекраска\nнажмите — что лежит и что уже в плане')+'">'+CKN[k]+'</th>'; }).join('')
+          +'<th class="qs a" title="'+esc(c+': принято контролёром, можно грунтовать')+'">принята</th>';
+        return '<th class="op qcg'+(gs?' gs':'')+'" colspan="'+(2+ck.length)+'" title="'+esc(c+': доработка'+(ck.length?' · переделка':'')+' → принята')+'"><span>'+esc(c)+'</span></th>'; }
       if(tw){ sub+='<th class="qs w'+(gs?' gs':'')+'" title="'+esc(c+': сделано и подано нарядом, контролёр ещё не принял')+'">ждёт ОТК</th><th class="qs a" title="'+esc(c+': принято ОТК')+'">принято ✓</th>';
         return '<th class="op qcg'+(gs?' gs':'')+'" colspan="2" title="'+esc(c+': сделано → приёмка ОТК')+'"><span>'+esc(c)+'</span></th>'; }
       return '<th class="op'+(gs?' gs':'')+'"'+(anyQc?' rowspan="2"':'')+' title="'+esc(c)+'"><span>'+esc(c)+'</span></th>'; }).join('');
   return '<thead>'+band+'<tr><th class="dn"'+(anyQc?' rowspan="2"':'')+'>Деталь</th><th class="num"'+(anyQc?' rowspan="2"':'')+' title="сколько нужно по заказу">Нужно</th>'+head
     +(fin?'<th class="op fin"'+(anyQc?' rowspan="2"':'')+' title="прошли все операции детали и лежат (у изделия — упакованы)"><span>✓ прошли всё</span></th>':'')
-    +(fin!==null?'<th class="op rw"'+(anyQc?' rowspan="2"':'')+' style="cursor:pointer" onclick="rwReg(MXORD,\'\')" title="приёмка шлифовки — доработка: отложено контролёром или вернули с покраски, ещё не доделали\nнажмите — что лежит и чьё"><span>↺ доработка</span></th><th class="op rw"'+(anyQc?' rowspan="2"':'')+' style="cursor:pointer" onclick="rwReg(MXORD,\'\')" title="вернули на перекраску и ещё не перекрасили: на операциях не лежат\nнажмите — что лежит и чьё"><span>↺ перекраска</span></th>':'')
+    +(fin!==null?'<th class="op rw"'+(anyQc?' rowspan="2"':'')+' style="cursor:pointer" onclick="rwReg(MXORD,\'\')" title="доработка: отложено контролёром, ещё не доделали\nнажмите — что лежит и чьё"><span>↺ доработка</span></th><th class="op rw"'+(anyQc?' rowspan="2"':'')+' style="cursor:pointer" onclick="rwReg(MXORD,\'\')" title="перекраска: после переделки подшлифовано, ждёт малярку — на операциях не лежат\nнажмите — что лежит и что уже в плане"><span>↺ перекраска</span></th>':'')
     +(sys?'<th class="sysh"'+(anyQc?' rowspan="2"':'')+' title="сколько этой детали в цеху по программе: на всех этапах и внутри собранных и упакованных изделий. Впишете цифры — рядом появится, сколько станет, и разница">в системе</th>':'')+(anyQc?'</tr><tr class="qsub">'+sub:'')+'</tr></thead>';
 }
 /* строки матрицы: деталь → по операции её строка расчёта; prev — предыдущая операция в цепочке детали */
@@ -1725,9 +1746,12 @@ function ssRw(x){ return x?(x.rws!=null?Number(x.rws)||0:Number(x.rework&&x.rewo
 /* клетка «ждёт ОТК»: подано нарядом, контролёр ещё не принял — одна и та же цифра во всех видах (сделано / на участке / осталось) */
 function qcTd(qc,c,x,row,id){
   if(!qc||!qc[c]) return '';
-  if(mxArrow(row,c)) return '<td class="spl qcw"></td>';
-  if(!x) return '<td class="no"></td>';
-  if(qc[c]==='ss'){ var w=ssRw(x); return '<td class="qcw'+(w>0?' has':'')+'"'+(w>0&&id?' style="cursor:pointer" onclick="rwReg(\''+esc(id)+'\',\''+esc(String(x.detail||row.name).replace(/\\/g,'\\\\').replace(/'/g,"\\'"))+'\')"':'')+' title="'+esc((x.detail||row.name)+' · доработка: '+r1(w)+'\nпосле «Доработки» вернутся в шлифованные'+(w>0&&id?'\nнажмите — чья доработка':''))+'"><span class="flf'+(w>0?'':' z')+'">'+(w>0?r1(w):'·')+'</span></td>'; }
+  // у «Приёмки шлифовки» клеток: доработка + по одной на покрытие переделки — столько же и в пустой строке
+  var ck=qc[c]==='ss'?(qc._ck||[]):[], pad=function(td){ var s=td; ck.forEach(function(){ s+=td; }); return s; };
+  if(mxArrow(row,c)) return pad('<td class="spl qcw"></td>');
+  if(!x) return pad('<td class="no"></td>');
+  if(qc[c]==='ss'){ var w=ssRw(x), nm=x.detail||row.name; return ck.reduce(function(h,k){ var v=(row.ck&&row.ck[k])||0;
+      return h+'<td class="qcw'+(v>0?' has':'')+'"'+(v>0&&id?rwOn(id,nm):'')+' title="'+esc(nm+' · переделка, '+CKN[k]+': '+r1(v)+'\nвернула приёмка на сборку: ждёт шлифовки, потом перекраска'+(v>0&&id?'\nнажмите — что уже в плане':''))+'"><span class="flf'+(v>0?'':' z')+'">'+(v>0?r1(v):'·')+'</span></td>'; }, '<td class="qcw'+(w>0?' has':'')+'"'+(w>0&&id?' style="cursor:pointer" onclick="rwReg(\''+esc(id)+'\',\''+esc(String(x.detail||row.name).replace(/\\/g,'\\\\').replace(/'/g,"\\'"))+'\')"':'')+' title="'+esc((x.detail||row.name)+' · доработка: '+r1(w)+'\nпосле «Доработки» вернутся в шлифованные'+(w>0&&id?'\nнажмите — чья доработка':''))+'"><span class="flf'+(w>0?'':' z')+'">'+(w>0?r1(w):'·')+'</span></td>'); }
   var v=Number(x.qc)||0;
   return '<td class="qcw'+(v>0?' has':'')+'" title="'+esc((x.detail||row.name)+' · '+c+'\nждёт ОТК: сделано и подано нарядом, контролёр ещё не принял — '+r1(v)+'\nпосле приёмки перейдут в «'+c+'»')+'"><span class="flf'+(v>0?'':' z')+'">'+(v>0?r1(v):'·')+'</span></td>';
 }
@@ -1808,6 +1832,7 @@ function mxRowName(row,p){
 }
 function prodMatrixCard(id,p,pi,flags){ MXORD=id;
   var ops=p.ops||[], cols=opColumns(ops), rows=mxRows(ops), CX=COMMONX[id]||{}, qc=opQc(ops);
+  rows.forEach(function(row){ row.ck=row.prod||row.comm?{}:rwCoat(id,[p.eq+'|'+p.model+'|'+row.name]); }); ckSet(qc,rows);
   rows.forEach(function(row){ row.done=row.seq.every(function(op){ return (Number(row.cells[op].left)||0)<=0.001; }); });
   // ⚠ разбивку «все цвета / ↳ этот товар» здесь владелец отверг (29.10.2026: «всё съехало, вернуть как было») — она только в «Сводно по заказу»
   var pct=Math.min(100,p.pct||0);
@@ -1953,6 +1978,7 @@ function summaryMatrixHtml(id,r){ MXORD=id;
     });
     rows=out;
     rows.forEach(function(row){ if(!row.need){ var n=0; cols.forEach(function(c){ var x=row.cells[c]; if(x&&x.need>n) n=x.need; }); row.need=n; } row.done=cols.every(function(c){ var x=row.cells[c]; return !x||x.left<=0.001; }); });
+    rows.forEach(function(row){ row.ck=row.prod||row.noRw?{}:rwCoat(id,Object.keys(row.keys||{})); }); ckSet(qc,rows,CM);
     var body=rows.map(function(row,ri){
       // группа «деталь → её отделки ↳»: линия сверху у детали и снизу у последней отделки — соседние группы не сливаются (владелец 29.10.2026)
       var trc=[row.sub?'sumsub':'', (row.gfirst||row.split&&Object.keys(row.split).length)?'gmain':'', (row.glast||row.sub&&!(rows[ri+1]&&rows[ri+1].sub))?'gend':''].filter(Boolean).join(' ');
@@ -2065,17 +2091,22 @@ function cntCell(row,c,x){
   return cntInput(ks, Number(x.fact)||0, row, c);
 }
 function cntQc(qc,c,x,row){
-  if(!qc||!qc[c]) return ''; if(!x) return '<td class="no"></td>';
+  var ck=qc&&qc[c]==='ss'?(qc._ck||[]):[];
+  if(!qc||!qc[c]) return ''; if(!x){ var no='<td class="no"></td>'; ck.forEach(function(){ no+='<td class="no"></td>'; }); return no; }
   // доработка склада шлифовки (11.12.2026): та же клетка ведомости, что «↺ доработка» детали, — вписывается здесь, справа её у такой детали нет
   if(qc[c]==='ss'){ var rk=[]; CNT.ssRw=CNT.ssRw||{}; x.ids.forEach(function(i){ var r=CNT.K.rw&&CNT.K.rw[i]; if(r&&r.sand&&rk.indexOf(r.sand)<0){ rk.push(r.sand); CNT.ssRw[r.sand]=1; } });
-    return rk.length?cntInput(rk,ssRw(x),row,c+' · доработка'):'<td class="no"></td>'; }
+    // переделка (25.12.2026): своя клетка ведомости, в колонке покрытия строки; у строки она одна
+    var ckey='', used=false; x.ids.some(function(i){ var r=CNT.K.rw&&CNT.K.rw[i]; ckey=(r&&r.coat)||''; return !!ckey; });
+    return (rk.length?cntInput(rk,ssRw(x),row,c+' · доработка'):'<td class="no"></td>')+ck.map(function(k){ if(!ckey||used||!row.ck||row.ck[k]==null) return '<td class="no"></td>'; used=true; return cntInput([ckey],row.ck[k],row,'переделка: '+CKN[k]); }).join(''); }
   var ks=cntKeys(CNT.K.qc||{},x.ids); return ks.length?cntInput(ks,Number(x.qc)||0,row,c+' · ждёт ОТК'):'<td class="no"></td>';
 }
 function cntRw(row){
   var rw=null; Object.keys(row.cells).some(function(c){ return row.cells[c].ids.some(function(i){ if(CNT.K.rw[i]){ rw=CNT.K.rw[i]; return true; } return false; }); });
-  var RW=RWPOOL[CNT.id]||{}, was={ sand:0, paint:0 }; Object.keys(row.keys).forEach(function(k){ var x=RW[String(k).toLowerCase()]; if(x){ was.sand+=x.sand; was.paint+=x.paint; } });
-  // доработку, вписанную под «Складом шлифовки», справа не повторяем
-  return ['sand','paint'].map(function(a){ return rw&&rw[a]&&!(a==='sand'&&CNT.ssRw&&CNT.ssRw[rw.sand])?cntInput([rw[a]],was[a],row,a==='sand'?'↺ доработка':'↺ перекраска'):'<td class="no"></td>'; }).join('');
+  var RW=RWPOOL[CNT.id]||{}, was={ sand:0, paint:0, coat:0 }; Object.keys(row.keys).forEach(function(k){ var x=RW[String(k).toLowerCase()]; if(x){ was.sand+=x.sand; was.paint+=x.paint; was.coat+=x.coat||0; } });
+  // доработку, вписанную под «Приёмкой шлифовки», справа не повторяем; переделка детали без этой приёмки — в клетке «↺ доработка»
+  var noSS=!Object.keys(row.cells).some(isSSOp);
+  return ['sand','paint'].map(function(a){ if(a==='sand'&&rw&&!rw.sand&&rw.coat&&noSS) return cntInput([rw.coat],was.coat,row,'↺ переделка');
+    return rw&&rw[a]&&!(a==='sand'&&CNT.ssRw&&CNT.ssRw[rw.sand])?cntInput([rw[a]],was[a],row,a==='sand'?'↺ доработка':'↺ перекраска'):'<td class="no"></td>'; }).join('');
 }
 /* ── «в системе» справа в строке детали (владелец 20.12.2026: «справа в таблице — количество деталей в системе, отдельно каждой детали,
    а когда вбиваешь данные переучёта — рядом вторую цифру, и я видел разницу»). Число детали — на всех этапах + внутри собранных узлов
@@ -2094,7 +2125,7 @@ function cntSysLoad(){
     // клетка ведомости → места журнала (строка операции знает свою клетку и своё место)
     // own: чья это клетка — самой детали (её этапы) или изделия / узла, в котором деталь уже стоит
     var C={}, O={}, K=me.K, det='', put=function(cell,pi){ if(cell&&pi>=0){ (C[cell]=C[cell]||{})[pi]=1; if(det) (O[cell]=O[cell]||{})[det]=1; } };
-    Object.keys(r.row).forEach(function(id){ var x=r.row[id], rw=(K.rw&&K.rw[id])||{}; det=x[0]||''; put(K.byOp[id],x[1]); put(K.qc&&K.qc[id],x[2]); put(rw.sand,x[3]); put(rw.paint,x[4]); });
+    Object.keys(r.row).forEach(function(id){ var x=r.row[id], rw=(K.rw&&K.rw[id])||{}; det=x[0]||''; put(K.byOp[id],x[1]); put(K.qc&&K.qc[id],x[2]); put(rw.sand,x[3]); put(rw.paint,x[4]); put(rw.coat,x[5]); });
     me.sys=r; me.cpl=C; me.cown=O; cntSysDraw();
   }).catch(function(){});
 }
@@ -3024,23 +3055,24 @@ function rwReg(orderId,detail){
   closeMove();
   var ov=document.createElement('div'); ov.className='mvov dlg-bg'; ov.id='mvov';
   ov.onclick=function(e){ if(e.target===ov) closeMove(); };
-  ov.innerHTML='<div class="mvbox dlg"><span class="mvclose" onclick="closeMove()">✕</span><h3>Доработка</h3>'
+  ov.innerHTML='<div class="mvbox dlg"><span class="mvclose" onclick="closeMove()">✕</span><h3>Доработка и переделка</h3>'
     +'<div class="muted small">'+esc(detail||'все детали заказа')+'</div><div id="mvbody" style="margin-top:var(--s-3);max-height:70vh;overflow:auto" class="muted">загрузка…</div></div>';
   document.body.appendChild(ov);
   var rq={vapi:'reworklist',order:orderId}; if(detail) rq.detail=detail;
   api(rq).then(function(r){
     var b=$('mvbody'); if(!b) return;
     if(!r||!r.ok){ b.innerHTML='<div class="err">'+esc((r&&r.error)||'ошибка')+'</div>'; return; }
-    var rows=r.rows||[]; if(!rows.length){ b.className=''; b.innerHTML='<div class="muted">на доработке '+(detail?'по этой детали':'по деталям заказа')+' ничего не лежит</div>'; return; }
-    // три кучки: ничья доработка (её ставят в план), возвраты с хозяином, перекраска; вместе — всё, что лежит (24.12.2026)
-    var grp=[{ t:'Доработка', r:[] },{ t:'Возвраты', r:[] },{ t:'Перекраска', r:[] }];
-    rows.forEach(function(x){ x.pq=0; (x.plan||[]).forEach(function(q){ x.pq+=q.qty; }); grp[x.area==='paint'?2:x.ownerId?1:0].r.push(x); });
+    var rows=r.rows||[]; if(!rows.length){ b.className=''; b.innerHTML='<div class="muted">на доработке и переделке '+(detail?'по этой детали':'по деталям заказа')+' ничего не лежит</div>'; return; }
+    // четыре кучки: ничья доработка (её ставят в план), возвраты с хозяином, переделка (вернула приёмка на сборку), перекраска; вместе — всё, что лежит
+    var grp=[{ t:'Доработка', r:[] },{ t:'Возвраты', r:[] },{ t:'Переделка', r:[] },{ t:'Перекраска', r:[] }];
+    rows.forEach(function(x){ x.pq=0; (x.plan||[]).forEach(function(q){ x.pq+=q.qty; }); grp[x.area==='paint'?3:x.area==='coat'?2:x.ownerId?1:0].r.push(x); });
     b.className='';
     // в шапке кучки — сколько лежит и сколько из этого уже в плане, в строке — кому и на какой день (владелец 21.12.2026)
     b.innerHTML=grp.filter(function(g){ return g.r.length; }).map(function(g){ var n=0, p=0; g.r.forEach(function(x){ n+=x.qty; p+=Math.min(x.qty,x.pq); });
       return '<div style="margin:0 0 var(--s-4)"><div style="margin-bottom:var(--s-2);font:var(--t-strong)">'+g.t+' '+r1(n)+(p>0?' <span class="muted small">в плане '+r1(p)+'</span>':'')+'</div>'
       +g.r.map(function(x){ var who=x.ownerId?'<b>'+esc(x.owner)+'</b>':''; return '<div style="display:flex;align-items:center;gap:var(--s-3);padding:var(--s-2) 0;border-top:1px solid var(--line)">'
         +'<div style="flex:1;min-width:0">'+(detail?who||esc(x.detail):'<div>'+esc(x.detail)+'</div>'+who)
+        +(x.finRu?'<div class="muted small">'+esc(x.area==='paint'?'ждёт малярку':'ждёт шлифовки')+' · '+esc(x.cols||(x.fin==='lak'||x.fin==='oil'?x.finRu:'краска: '+x.finRu))+'</div>':'')
         +(x.ownerId||x.since?'<div class="muted small">'+[x.op?'с операции «'+esc(x.op)+'»':'',x.since?'с '+esc(x.since):''].filter(Boolean).join(' · ')+'</div>':'')
         +(x.pq>0?'<div class="small" style="color:var(--green)">в плане: '+x.plan.map(function(q){ return esc(q.who)+' · '+esc(q.date)+' · '+r1(q.qty)+' шт'; }).join('; ')+'</div>':'')+'</div>'
         +'<b style="white-space:nowrap">'+r1(x.qty)+' шт</b>'
