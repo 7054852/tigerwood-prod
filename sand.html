@@ -49,6 +49,8 @@
   .sumy{ min-height:96px; margin-top:12px; }
   .o{ display:flex; gap:10px; align-items:baseline; padding:4px 0; }
   .o .n{ min-width:48px; text-align:right; }
+  .wn{ position:relative; display:inline-block; height:auto; min-height:0; padding:4px 12px; margin:0 3px; border:1px solid var(--line2); border-radius:8px; background:none; color:var(--fg); font:var(--t-body); font-weight:600; vertical-align:middle; }
+  .wn::after{ content:''; position:absolute; left:-8px; right:-8px; top:-12px; bottom:-12px; }
   .er{ min-height:22px; color:var(--red); font:var(--t-body); }
   .er button, .mine button{ border:0; background:none; padding:8px 0; height:auto; min-height:40px; color:var(--accent-text); font:var(--t-body); font-weight:600; }
   .go{ display:block; width:100%; height:56px; margin-top:8px; border:0; border-radius:12px; background:var(--green); color:var(--card); font:var(--t-title); }
@@ -203,16 +205,17 @@ function sheet(){
   if(!E){ el.innerHTML=''; return; }
   if(E.add){ addSheet(); return; }
   var x=cur(); if(!x){ E=null; el.innerHTML=''; document.body.style.overflow=''; return; }
+  if(E.ed){ edSheet(x); return; }
   // «не знаю чья»: детали уходят на поддон, ни с кого не снимаются. У UV и у «переделано» поддона нет — строки нет
   var m=x.k==='m', M=multi(x), h='', b2=m?'в доработку':'вернуть', unk=!m&&x.k!=='p'&&(x.who==='sand'||x.coat)&&!(x.p.length===1&&x.p[0].n===UNK);
   if(M) h='<div class="g k"><span></span><span>годных</span><span>'+b2+'</span></div>'+x.p.map(function(y,j){
-      return '<div class="g" id="l'+j+'"><button class="c" id="c'+j+'" role="checkbox" onclick="tick('+j+')"><i aria-hidden="true">✓</i><span>'+esc(sur(y.n))+' <span class="s" style="display:inline">'+fmt(y.w)+'</span>'+(y.again?'<span class="s late">сдано повторно</span>':'')+'</span></button>'+inp('g'+j,'Годных, '+y.n)+inp('r'+j,'Вернуть, '+y.n)+'</div>'; }).join('')
+      return '<div class="g" id="l'+j+'"><button class="c" id="c'+j+'" role="checkbox" onclick="tick('+j+')"><i aria-hidden="true">✓</i><span>'+esc(sur(y.n))+' <span class="wn" role="button" aria-label="Изменить число в стопке" onclick="edit('+j+');event.stopPropagation()">'+fmt(y.w)+'</span>'+(y.again?'<span class="s late">сдано повторно</span>':'')+'</span></button>'+inp('g'+j,'Годных, '+y.n)+inp('r'+j,'Вернуть, '+y.n)+'</div>'; }).join('')
       +(unk?'<div class="g"><span class="s" style="padding-left:34px">Не знаю чья</span><span></span>'+inp('u','Вернуть, не знаю чья')+'</div>':'');
   else h='<div class="big on'+(unk?' three':'')+'" id="l0"><label>годных'+inp('g0','Годных')+'</label><label>'+b2+inp('r0',b2)+'</label>'+(unk?'<label>не знаю чья'+inp('u','Вернуть, не знаю чья')+'</label>':'')+'</div>';
   if(x.v) h+='<button class="c" id="v0" role="checkbox" aria-checked="'+!!E.v+'" onclick="E.v=!E.v;this.setAttribute(\'aria-checked\',E.v);calc()"><i aria-hidden="true">✓</i><span>Втулки вкручены мной</span></button>';
   var mine=x.p.filter(function(y){ return y.mine; });
   el.innerHTML='<div class="dim" onclick="if(event.target===this)shut()"><div class="q" role="dialog" aria-modal="true" aria-label="'+esc(x.d)+'">'
-    +hd(x.d,(x.hold?'<span class="late">Ждёт упаковка</span><br>':'')+coat(x)+(M?x.p.length+(x.p.length<5?' человека':' человек'):x.p.map(function(y){ return esc(sur(y.n))+(x.p.length>1?' '+fmt(y.w):''); }).join(', ')+(m?', станок':''))+(!M&&!m&&x.p.length>1?', всего ':', ')+fmt(W(x))+' шт'+(!M&&x.p[0].again?' <span class="late">сдано повторно</span>':'')
+    +hd(x.d,(x.hold?'<span class="late">Ждёт упаковка</span><br>':'')+coat(x)+(M?x.p.length+(x.p.length<5?' человека':' человек')+', '+fmt(W(x))+' шт':x.p.length>1?x.p.map(function(y,i){ return esc(sur(y.n))+' '+wn(i,y.w); }).join(', ')+', станок, всего '+fmt(W(x))+' шт':esc(sur(x.p[0].n))+(m?', станок':'')+', '+wn(0,x.p[0].w)+' шт')+(!M&&x.p[0].again?' <span class="late">сдано повторно</span>':'')
       +(x.p.some(function(y){ return y.noMin; })?'<br><span class="late">Минуты станка не вписаны</span>':''))
     +h+'<div class="sumy">'+['g','b','w'].map(function(k){ return '<div class="o" id="'+k+'z"><span class="n'+(k==='b'?' late':'')+'" id="'+k+'n"></span><span id="'+k+'t"></span></div>'; }).join('')+'</div>'
     +'<div class="er" id="er" role="alert"></div><button class="go" id="go" onclick="save()"></button>'
@@ -246,7 +249,7 @@ function val(){
 }
 function names(q){ return q.map(function(t){ return (t[0]==='неизвестно чья'?t[0]:sur(t[0]))+(q.length>1?' '+fmt(t[1]):''); }).join(', '); }
 function calc(){
-  if(!E||E.add) return; var x=cur(), M=multi(x), m=x.k==='m', z=val(), ok=!z.bad&&!z.no, B=z.R, s=z.w.reduce(function(t,q){ return t+q[1]; },0), b=$('go');
+  if(!E||E.add||E.ed) return; var x=cur(), M=multi(x), m=x.k==='m', z=val(), ok=!z.bad&&!z.no, B=z.R, s=z.w.reduce(function(t,q){ return t+q[1]; },0), b=$('go');
   $('er').innerHTML=esc(z.bad)+(z.more?'<br><button onclick="more(\''+z.more.p+'\','+z.more.n+')">В стопке правда '+z.more.n+'</button>':'')+(!z.bad&&E.note?esc(E.note):'');
   z.ph.forEach(function(p,j){ $('g'+j).placeholder=p?fmt(p[0]):''; $('r'+j).placeholder=p?fmt(p[1]):'';
     if(M){ var o=isOn(j); $('l'+j).className='g'+(o?' on':''); $('c'+j).setAttribute('aria-checked',o); } });
@@ -266,7 +269,7 @@ function act(p,done){
     done(r);
   })['catch'](function(e){ BUSY=false; busy(); err('Нет связи: '+(e&&e.message||e)+'. Закройте окно и проверьте список'); });
 }
-function busy(){ if(E&&!E.add) calc(); else if(E&&$('g0')) cnt(); }
+function busy(){ if(E&&E.ed) edc(); else if(E&&!E.add) calc(); else if(E&&$('g0')) cnt(); }
 function err(t){ if(E&&$('er')) $('er').innerHTML=esc(t); else say(t); }
 function save(){
   var x=cur(), z=val(); if(BUSY||z.bad||z.no) return;
@@ -281,8 +284,29 @@ function undoLast(){ var u=UNDO; if(!u) return;
   else unadd(u.add.k,u.add.detail,u.add.p,u.add.g); }
 function unadd(k,d,p,g){ act({vapi:'sandaddundo',k:k,detail:d,p:p,g:g||''},function(r){ E=null; sheet(); say('Запись убрана: '+fmt(r.removed)); load(); REF=null; }); }
 // в стопке больше, чем записано, — дописать разницу и остаться в том же окне
-function more(p,n){ var x=cur(), keep={}; ['g','r'].forEach(function(c){ for(var j=0;j<x.p.length;j++) if($(c+j)) keep[c+x.p[j].id]=$(c+j).value; });
-  act({vapi:'sandadd',k:x.k,g:x.g||'',detail:x.detail,p:p,n:n},function(){ load().then(function(){ sheet(); var y=cur(); if(!y) return; for(var j=0;j<y.p.length;j++) ['g','r'].forEach(function(c){ if($(c+j)&&keep[c+y.p[j].id]) $(c+j).value=keep[c+y.p[j].id]; }); calc(); }); }); }
+// ── число в стопке: приёмщик пересчитал — его число и встаёт в наряд (больше или меньше) ──
+function wn(i,w){ return '<button class="wn" aria-label="Изменить число в стопке" onclick="edit('+i+')">'+fmt(w)+'</button>'; }
+// вписанное в окне приёмки переживает правку числа
+function keepv(){ var x=cur(), k={}; ['g','r'].forEach(function(c){ for(var j=0;j<x.p.length;j++) if($(c+j)) k[c+x.p[j].id]=$(c+j).value; }); k.u=$('u')?$('u').value:''; return k; }
+function putv(k){ var y=cur(); for(var j=0;j<y.p.length;j++) ['g','r'].forEach(function(c){ if($(c+j)&&k[c+y.p[j].id]) $(c+j).value=k[c+y.p[j].id]; }); if($('u')&&k.u) $('u').value=k.u; }
+function edit(i){ if(BUSY) return; E.ed={i:i,keep:keepv()}; sheet(); }
+function edx(){ if(BUSY) return; var k=E.ed.keep; E.ed=null; sheet(); putv(k); calc(); }
+function edSheet(x){
+  var y=x.p[E.ed.i]; if(!y){ E.ed=null; sheet(); return; }
+  $('sh').innerHTML='<div class="dim" onclick="if(event.target===this)edx()"><div class="q" role="dialog" aria-modal="true" aria-label="Сколько в стопке">'
+    +'<div class="hd"><span class="t">'+esc(x.d)+'<span class="s">'+coat(x)+esc(sur(y.n))+', записано '+fmt(y.w)+' шт</span></span><button class="x" aria-label="Назад" onclick="edx()">✕</button></div>'
+    +'<div class="one"><label>Сколько в стопке на самом деле?<input id="en" inputmode="numeric" autocomplete="off" oninput="edc()"></label></div><div class="er" id="er" role="alert" style="text-align:center"></div>'
+    +'<button class="go" id="go" onclick="eds()"></button><div class="mine" style="text-align:center"><button onclick="edx()">Не менять</button></div></div></div>';
+  edc(); try{ $('en').focus(); }catch(e){}
+}
+function edc(){ var x=cur(), y=x&&x.p[E.ed.i]; if(!y) return 0; var n=num('en'), bad=n!==null&&n!==n, same=n===y.w, ok=n!==null&&!bad&&!same;
+  $('er').innerHTML=bad?'Впишите целое число':''; $('go').disabled=BUSY||!ok;
+  $('go').innerHTML=BUSY?'Записываю…':!ok?(same?'Столько и записано':'Впишите, сколько лежит'):n===0?'В стопке нет — убрать из наряда':'В наряде станет '+n; return ok?[y.id,y.w,n]:0; }
+function eds(){ var v=edc(); if(!v||BUSY) return; setw(v[0],v[1],v[2],E.ed.keep); }
+function setw(p,w,n,keep){ var x=cur();
+  act({vapi:n>w?'sandadd':'sandfix',k:x.k,g:x.g||'',detail:x.detail,p:p,w:w,n:n},function(){ E.ed=null; load().then(function(){ sheet(); if(!cur()){ say(x.d+': убрано из наряда'); return; } putv(keep); if(val().bad){ var q=$('sh').getElementsByTagName('input'); for(var i=0;i<q.length;i++) q[i].value=''; } calc(); }); }); }
+// вписали больше, чем записано, — та же правка числа одной кнопкой
+function more(p,n){ var x=cur(), w=0; x.p.forEach(function(y){ if(y.id===p) w=y.w; }); setw(p,w,n,keepv()); }
 
 // ── внести работу: деталь → кто → сколько в стопке ──
 function add(){ E={add:1}; say(''); sheet(); if(REF) return; refs(); }
