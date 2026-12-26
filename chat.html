@@ -305,7 +305,14 @@ function loadFeed(silent){
     el('dName').innerHTML=esc(r.title)+(r.username?'<i>@'+esc(r.username)+'</i>':'');
     el('dWho').innerHTML=r.mine?'<span class="pill acc">веду я</span>':(r.assignee?'<span class="pill muted">'+esc(r.assignee)+'</span>':'');
     el('bSide').style.display='';
-    el('reply').style.display='flex'; el('block').style.display=r.block?'block':'none'; el('block').textContent=r.block||''; el('replyRow').style.display=r.block?'none':'flex'; winView();
+    /* окно 24 часа закрыто: из Прохаба отправить нельзя, но человек в самом Instagram написать может — готовим текст и открываем эту переписку там */
+    var out=!!r.block&&!r.left&&/^[A-Za-z0-9._]+$/.test(r.username||'');
+    if(out&&!OUTSIDE) TRAY=[];
+    OUTSIDE=out;
+    el('reply').style.display='flex'; el('block').style.display=r.block?'block':'none';
+    el('block').textContent=out?'Клиент писал больше 24 часов назад — отсюда отправить нельзя. Наберите текст: кнопка скопирует его и откроет эту переписку в Instagram, там вставьте и отправьте.':(r.block||'');
+    el('replyRow').style.display=(r.block&&!out)?'none':'flex'; el('bClip').style.display=out?'none':''; el('txt').placeholder=out?'Текст для Instagram':'Ответ клиенту';
+    trayDraw(); winView();
     if(key!==FEEDKEY){ renderFeed(r, !fresh); FEEDKEY=key; }
     var ck=(r.client?r.client.id:'')+'|'+(r.mine?1:0)+'|'+(r.assignee||'');
     if(ck!==CLIENTKEY){ CLIENTKEY=ck; loadSide(); }
@@ -313,7 +320,21 @@ function loadFeed(silent){
 }
 function grow(){ var t=el('txt'); t.style.height='auto'; t.style.height=Math.min(160,t.scrollHeight+2)+'px'; }
 function keySend(e){ if(e.keyCode===13 && !e.shiftKey && window.innerWidth>860){ e.preventDefault(); send(); } }
+/* текст — в буфер, переписка с клиентом — в Instagram (на телефоне откроется приложение); отправляет человек своей рукой */
+function toInsta(){
+  var t=el('txt'), text=t.value.replace(/^\s+|\s+$/g,''), ok=true, url='https://ig.me/m/'+FEED.username, tg=null;
+  if(text){
+    ok=false; t.value=text;
+    try{ t.focus(); t.select(); ok=document.execCommand('copy'); }catch(e){}
+    try{ if(navigator.clipboard&&navigator.clipboard.writeText){ navigator.clipboard.writeText(text); ok=true; } }catch(e){}
+    if(!ok){ oops('Текст не скопировался сам. Выделите его, скопируйте и нажмите кнопку ещё раз.'); return; }
+  }
+  try{ tg=window.top.Telegram&&window.top.Telegram.WebApp; }catch(e){}
+  if(tg&&tg.openLink&&tg.initData) tg.openLink(url); else window.open(url,'_blank');
+  if(text){ t.value=''; grow(); el('sendMsg').textContent='Текст скопирован: вставьте его в Instagram и отправьте. Здесь сообщение появится через минуту.'; }
+}
 function send(){
+  if(OUTSIDE) return toInsta();
   var text=el('txt').value.replace(/^\s+|\s+$/g,''); if((!text&&!TRAY.length)||SENDING||UPBUSY||!CUR) return;
   /* ключ нажатия: повтор запроса при обрыве связи второе сообщение клиенту не отправит */
   var key='k'+Date.now()+Math.random().toString(36).slice(2,10), id=CUR, step=Promise.resolve({ok:true}), p, refs, i;
@@ -337,6 +358,7 @@ function send(){
 /* ══════════ картинки и видео ══════════
    Клиент получает обычное фото или видео, не ссылку. Материал лежит у нас один раз и шлётся в одно нажатие;
    файл «с устройства» уходит клиенту и у нас не сохраняется; публикация пересылается как есть. */
+var OUTSIDE=false;
 var MATS={}, MATLIST=null, TRAY=[], MSEL=[], MTAB='mats', MGRP='', POSTS=null, UPBUSY=false;
 function loadMats(){
   return quiet({vapi:'chatmats'}).then(function(r){ if(!r||!r.ok) return;
@@ -350,7 +372,7 @@ function trayDraw(){
     h+='<span class="it" title="'+esc(t.name)+'">'+(t.thumb?'<img src="'+esc(t.thumb)+'" alt="">':'<i>'+(t.kind==='video'?'🎬':t.kind==='post'?'📌':'🖼')+'</i>')+(t.kind==='video'?'<em>▶</em>':'')+'<button onclick="trayDel('+i+')" title="Убрать">×</button></span>'; }
   b.innerHTML=h; b.style.display=TRAY.length?'flex':'none';
   /* на телефоне кнопка не растёт: полю ответа нужно место */
-  if(!SENDING) el('bSend').textContent=(TRAY.length>1&&window.innerWidth>860)?('Отправить '+TRAY.length+' фото'):'Отправить';
+  if(!SENDING) el('bSend').textContent=OUTSIDE?'В Instagram →':(TRAY.length>1&&window.innerWidth>860)?('Отправить '+TRAY.length+' фото'):'Отправить';
 }
 function trayDel(i){ TRAY.splice(i,1); trayDraw(); }
 function trayAdd(t){
