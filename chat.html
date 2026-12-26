@@ -120,11 +120,11 @@
   <div class="ch-pane list"><div class="ch-list" id="list"><div class="empty" style="padding:var(--s-4)">Загрузка…</div></div></div>
   <div class="ch-pane feed">
     <div class="ch-head"><button class="back sm ch-only" id="bBack" onclick="closeDialog()">←</button><div class="n" id="dName">Выберите диалог</div><span id="dWho"></span><button class="sec sm ch-only" id="bSide" style="display:none" onclick="showSide(true)">Клиент</button></div>
-    <div class="ch-feed" id="feed"><div class="empty">Слева — диалоги Instagram. Нажмите на диалог, чтобы открыть переписку.</div></div>
-    <div class="ch-reply" id="reply" style="display:none">
+    <div class="ch-feed" id="feed" ondragover="dragOver(event)" ondrop="dropFiles(event)"><div class="empty">Слева — диалоги Instagram. Нажмите на диалог, чтобы открыть переписку.</div></div>
+    <div class="ch-reply" id="reply" style="display:none" ondragover="dragOver(event)" ondrop="dropFiles(event)">
       <div class="note warn" id="block" style="display:none"></div>
       <div class="ch-tray" id="tray" style="display:none"></div>
-      <div class="rw" id="replyRow"><button class="sec" id="bClip" onclick="openMats()" title="Картинки и видео">📎</button><textarea id="txt" rows="1" placeholder="Ответ клиенту" oninput="grow()" onkeydown="keySend(event)"></textarea><button id="bSend" onclick="send()">Отправить</button></div>
+      <div class="rw" id="replyRow"><button class="sec" id="bClip" onclick="openMats()" title="Картинки и видео">📎</button><textarea id="txt" rows="1" placeholder="Ответ клиенту" oninput="grow()" onkeydown="keySend(event)" onpaste="pasteFiles(event)"></textarea><button id="bSend" onclick="send()">Отправить</button></div>
       <div class="w"><span id="win"></span> <span class="msg" id="sendMsg"></span></div>
     </div>
   </div>
@@ -358,7 +358,22 @@ function trayAdd(t){
   if(TRAY.length>=10){ oops('В одном сообщении — до десяти картинок. Остальные отправьте следующим.'); return false; }
   TRAY.push(t); trayDraw(); return true;
 }
-function mnote(t, bad){ var n=el('mnote'); n.className='note'+(bad?' bad':''); n.textContent=t||''; n.style.display=t?'block':'none'; }
+function mnote(t, bad){ var n=el('mnote'); n.className='note'+(bad?' bad':''); n.textContent=t||''; n.style.display=t?'block':'none';
+  /* окно материалов закрыто (картинку вставили или перетащили прямо в ответ) — ход загрузки виден под полем ответа */
+  if(el('matmodal').style.display==='none'){ if(bad&&t) oops(t); else el('sendMsg').textContent=t||''; }
+}
+/* картинка из буфера (снимок экрана) или перетащенный файл — сразу в сообщение, как «С устройства» */
+function mediaOf(list){ var out=[], i, f; for(i=0;i<(list||[]).length;i++){ f=list[i]; if(f&&/^(image\/|video\/(mp4|quicktime|webm)$)/.test(f.type||'')) out.push(f); } return out; }
+function takeFiles(fs){ if(!fs.length) return false; if(!canAttach()||UPBUSY) return true; upAll(fs, false, ''); return true; }
+function pasteFiles(e){
+  var cd=e.clipboardData, fs=[], i, it, f;
+  if(!cd) return;
+  if(cd.files&&cd.files.length) fs=mediaOf(cd.files);
+  else for(i=0;i<(cd.items||[]).length;i++){ it=cd.items[i]; if(it.kind==='file'){ f=it.getAsFile(); if(f) fs=fs.concat(mediaOf([f])); } }
+  if(takeFiles(fs)) e.preventDefault();
+}
+function dropFiles(e){ var fs=mediaOf(e.dataTransfer&&e.dataTransfer.files); if(!fs.length) return; e.preventDefault(); takeFiles(fs); }
+function dragOver(e){ var t=e.dataTransfer&&e.dataTransfer.types, i; for(i=0;i<(t||[]).length;i++) if(t[i]==='Files'){ e.preventDefault(); return; } }
 /* окно открывается и без диалога — чтобы наполнить материалы заранее; тогда выбрать «в сообщение» некуда */
 function canAttach(){ return !!CUR && !!FEED && !FEED.block; }
 function openMats(){
