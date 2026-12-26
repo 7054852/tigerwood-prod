@@ -1,0 +1,342 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<script src="tw-theme.js?v=2026122601"></script>
+<script src="tw-config.js"></script>
+<script src="tw-newsale.js?v=20261105b"></script>
+<title>Переписки</title>
+<style>
+/* Переписки: слева диалоги, в середине лента, справа клиент. На телефоне — по одному экрану. */
+.ch-top{ display:flex; flex-wrap:wrap; align-items:center; gap:var(--s-2); margin-bottom:var(--s-2); }
+.ch-top input{ flex:1; min-width:140px; max-width:260px; }
+.ch-top .end{ margin-left:auto; display:flex; align-items:center; gap:var(--s-2); }
+.ch-grid{ display:grid; grid-template-columns:320px minmax(0,1fr) 300px; gap:var(--s-3); min-height:320px; }
+.ch-pane{ min-height:0; min-width:0; display:flex; flex-direction:column; border:1px solid var(--line); border-radius:var(--r-card); background:var(--card); overflow:hidden; }
+.ch-list{ overflow:auto; flex:1; min-height:0; }
+.ch-row{ display:flex; gap:var(--s-2); align-items:flex-start; padding:var(--s-2) var(--s-3); border-bottom:1px solid var(--line); cursor:pointer; min-height:56px; }
+.ch-row:hover{ background:var(--card2); }
+.ch-row.on{ background:var(--accent-bg); }
+.ch-row .t{ flex:1; min-width:0; }
+.ch-row .n{ font:var(--t-strong); white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
+.ch-row .l{ font:var(--t-small); color:var(--muted); white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
+.ch-row .l.in{ color:var(--fg); }
+.ch-row .r{ font:var(--t-tiny); color:var(--muted); text-align:right; white-space:nowrap; display:flex; flex-direction:column; align-items:flex-end; gap:var(--s-1); }
+.ch-dot{ width:8px; height:8px; border-radius:50%; background:var(--amber); margin-top:6px; flex:none; }
+.ch-dot.off{ background:transparent; }
+.ch-head{ display:flex; align-items:center; gap:var(--s-2); padding:var(--s-2) var(--s-3); border-bottom:1px solid var(--line); min-height:48px; }
+.ch-head .n{ font:var(--t-strong); flex:1; min-width:0; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
+.ch-head .n i{ font:var(--t-small); color:var(--muted); font-style:normal; margin-left:var(--s-2); }
+.ch-feed{ flex:1; min-height:0; overflow:auto; padding:var(--s-3); display:flex; flex-direction:column; gap:var(--s-2); background:var(--bg2); }
+.ch-day{ align-self:center; font:var(--t-tiny); color:var(--muted); padding:var(--s-1) var(--s-2); }
+.ch-b{ max-width:78%; padding:var(--s-2) var(--s-3); border-radius:var(--r-card); font:var(--t-body); white-space:pre-wrap; overflow-wrap:anywhere; background:var(--card); border:1px solid var(--line); align-self:flex-start; }
+.ch-b.out{ align-self:flex-end; background:var(--accent-bg); border-color:var(--accent-bg); }
+.ch-b.bad{ border-color:var(--red); }
+.ch-b .m{ display:block; font:var(--t-tiny); color:var(--muted); margin-top:var(--s-1); white-space:normal; }
+.ch-b.bad .m{ color:var(--red); }
+.ch-b img{ display:block; max-width:100%; max-height:260px; border-radius:var(--r-xs); margin-bottom:var(--s-1); }
+.ch-b a.f{ display:inline-block; margin-bottom:var(--s-1); }
+.ch-new{ align-self:center; position:sticky; bottom:0; }
+.ch-reply{ border-top:1px solid var(--line); padding:var(--s-2) var(--s-3); display:flex; flex-direction:column; gap:var(--s-1); }
+.ch-reply .rw{ display:flex; gap:var(--s-2); align-items:flex-end; }
+.ch-reply textarea{ flex:1; min-height:var(--h-ctl); max-height:160px; resize:none; }
+.ch-reply .w{ font:var(--t-tiny); color:var(--muted); }
+.ch-side{ overflow:auto; padding:var(--s-3); display:flex; flex-direction:column; gap:var(--s-3); }
+.ch-side h4{ margin:0; font:var(--t-label); color:var(--muted); text-transform:uppercase; letter-spacing:.04em; }
+.ch-deal{ display:block; padding:var(--s-2); border:1px solid var(--line); border-radius:var(--r-ctl); color:var(--fg); text-decoration:none; }
+.ch-deal:hover{ background:var(--card2); }
+.ch-deal .a{ display:flex; justify-content:space-between; gap:var(--s-2); font:var(--t-strong); }
+.ch-deal .b{ font:var(--t-small); color:var(--muted); margin-top:var(--s-1); }
+.ch-deal .b b{ color:var(--red); font-weight:600; }
+.ch-btns{ display:flex; flex-wrap:wrap; gap:var(--s-2); }
+.ch-pick{ max-height:50vh; overflow:auto; margin-top:var(--s-2); }
+.ch-only{ display:none; }
+@media (max-width:1100px){
+  .ch-grid{ grid-template-columns:300px minmax(0,1fr); }
+  .ch-grid .ch-pane.side{ display:none; }
+  .ch-grid.side .ch-pane.feed{ display:none; } .ch-grid.side .ch-pane.side{ display:flex; }
+  .ch-only{ display:inline-flex; }
+}
+@media (max-width:860px){
+  .ch-grid{ grid-template-columns:minmax(0,1fr); }
+  .ch-grid .ch-pane.feed, .ch-grid .ch-pane.side{ display:none; }
+  .ch-grid.open .ch-pane.list{ display:none; } .ch-grid.open .ch-pane.feed{ display:flex; }
+  .ch-grid.open.side .ch-pane.feed{ display:none; } .ch-grid.open.side .ch-pane.side{ display:flex; }
+  .ch-b{ max-width:88%; }
+  /* открыт диалог — верхняя строка с вкладками не занимает экран телефона */
+  body.ch-open .ch-top, body.ch-open #ttl{ display:none; }
+  #tabs{ overflow-x:auto; }
+}
+</style>
+</head>
+<body>
+<div id="twload"><i></i></div>
+<div class="hi" id="ttl">💬 Переписки</div>
+
+<div class="ch-top">
+  <div class="tabs seg" id="tabs">
+    <button data-t="all" class="on" onclick="setTab('all')">Все</button>
+    <button data-t="wait" onclick="setTab('wait')">Без ответа <span class="tbadge warn" id="nWait" style="display:none"></span></button>
+    <button data-t="mine" onclick="setTab('mine')">Мои</button>
+    <button data-t="sent" onclick="setTab('sent')">Ждём клиента</button>
+  </div>
+  <input id="q" type="search" placeholder="Поиск: имя, ник, клиент" oninput="renderList()">
+  <div class="end"><span id="chan"></span><button class="sec sm" onclick="syncNow()" title="Прочитать Instagram сейчас">обновить</button></div>
+</div>
+<div class="note warn" id="chanNote" style="display:none"></div>
+
+<div class="ch-grid" id="grid">
+  <div class="ch-pane list"><div class="ch-list" id="list"><div class="empty" style="padding:var(--s-4)">Загрузка…</div></div></div>
+  <div class="ch-pane feed">
+    <div class="ch-head"><button class="back sm ch-only" id="bBack" onclick="closeDialog()">←</button><div class="n" id="dName">Выберите диалог</div><span id="dWho"></span><button class="sec sm ch-only" id="bSide" style="display:none" onclick="showSide(true)">Клиент</button></div>
+    <div class="ch-feed" id="feed"><div class="empty">Слева — диалоги Instagram. Нажмите на диалог, чтобы открыть переписку.</div></div>
+    <div class="ch-reply" id="reply" style="display:none">
+      <div class="note warn" id="block" style="display:none"></div>
+      <div class="rw" id="replyRow"><textarea id="txt" rows="1" placeholder="Ответ клиенту" oninput="grow()" onkeydown="keySend(event)"></textarea><button id="bSend" onclick="send()">Отправить</button></div>
+      <div class="w"><span id="win"></span> <span class="msg" id="sendMsg"></span></div>
+    </div>
+  </div>
+  <div class="ch-pane side"><div class="ch-side" id="side"><div class="empty">Здесь будет клиент и его сделки.</div></div></div>
+</div>
+
+<!-- вопрос / выбор -->
+<div class="dlg-bg" id="askmodal" style="display:none"><div class="dlg sm">
+  <h3 id="askT"></h3><div id="askB"></div>
+  <div class="dlg-btns"><button class="sec" id="askNo" onclick="hide('askmodal')">Отмена</button><button id="askOk">OK</button></div>
+</div></div>
+<div class="dlg-bg" id="oopsmodal" style="display:none;z-index:60"><div class="dlg sm">
+  <h3>Не получилось</h3><div id="oopsB" class="note bad" style="display:block;white-space:pre-line"></div>
+  <div class="dlg-btns"><button onclick="hide('oopsmodal')">Понятно</button></div>
+</div></div>
+
+<script>
+/* ══════════ связь с сервером (как sales.html) ══════════ */
+var BASE=(window.TW_CFG&&TW_CFG.hub)||'';
+var APP='tw7prod';
+function qp(n){ var m=new RegExp('[?&]'+n+'=([^&]+)').exec(location.search); return m?decodeURIComponent(m[1]):''; }
+var TGID=qp('tgid')||(function(){try{return localStorage.getItem('tw_tgid')||'';}catch(e){return '';}})();
+function twTok(){ try{ return qp('tok')||localStorage.getItem('tw_tok')||''; }catch(e){ return qp('tok')||''; } }
+(function(){ var t=qp('tok'); if(t){ try{ localStorage.setItem('tw_tok',t); }catch(e){} } })();
+function el(id){ return document.getElementById(id); }
+function esc(s){ return String(s==null?'':s).replace(/[&<>"']/g,function(c){return {'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c];}); }
+function twAuthWall(r){
+  if(r&&r.needAuth){ document.body.innerHTML='<div style="padding:var(--s-6);font:var(--t-body);color:var(--fg)"><div style="font:var(--t-title);margin-bottom:var(--s-3)">🔒 Нужен вход</div><div>'
+    +esc(r.error||'Откройте сервис из бота @TWOtchbot или войдите по личному коду.')+'</div></div>';
+    return new Promise(function(){}); }
+  return r;
+}
+function qs(p){ var t=twTok(); if(t) p.tok=t; p.app=APP; if(TGID&&!p.tgid) p.tgid=TGID;
+  return Object.keys(p).map(function(k){ return k+'='+encodeURIComponent(p[k]==null?'':p[k]); }).join('&'); }
+var LD=0; function loadOn(){ LD++; el('twload').style.display='block'; }
+function loadOff(){ LD=Math.max(0,LD-1); if(!LD) el('twload').style.display='none'; }
+function done(pr){ return pr.then(function(r){ loadOff(); return r.json(); }, function(e){ loadOff(); throw e; }).then(twAuthWall); }
+function get(p){ loadOn(); return done(fetch(BASE+'?'+qs(p))); }
+function post(p){ loadOn(); return done(fetch(BASE,{method:'POST',headers:{'Content-Type':'application/x-www-form-urlencoded;charset=UTF-8'},body:qs(p)})); }
+/* тихое чтение для опроса: полоска загрузки сверху не мигает */
+function quiet(p){ return fetch(BASE+'?'+qs(p)).then(function(r){ return r.json(); }).then(twAuthWall); }
+function errText(r){ return (r&&(r.error||r.message))||'Сервер не ответил — повторите.'; }
+function netText(e){ return 'Связь оборвалась: '+((e&&e.message)||e)+'. Проверьте интернет и повторите.'; }
+function oops(t){ el('oopsB').textContent=t||'Сервер не ответил — повторите.'; el('oopsmodal').style.display='flex'; }
+function hide(id){ el(id).style.display='none'; }
+function ask(title, body, onOk, okText){
+  el('askT').textContent=title; el('askB').innerHTML=body; el('askOk').textContent=okText||'OK'; el('askOk').style.display=onOk?'':'none';
+  el('askOk').onclick=function(){ if(onOk(el('askB'))!==false) hide('askmodal'); };
+  el('askmodal').style.display='flex';
+}
+function money(n){ if(window.twMoney) return twMoney(n); n=Number(n)||0; return n.toFixed(2).replace(/\B(?=(\d{3})+(?!\d))/g,' '); }
+function pageUrl(page, k, v){ var sp=new URLSearchParams(location.search); ['deal','lead','client','contract','framework','dialog'].forEach(function(x){ sp.delete(x); }); sp.set(k, v); return page+'?'+sp.toString(); }
+function find(q){ return window.twFind ? twFind(q) : function(s){ return String(s).toLowerCase().indexOf(String(q).toLowerCase())>=0; }; }
+
+/* ══════════ состояние ══════════ */
+var LIST=[], REV=0, TAB='all', CUR='', FEED=null, FEEDKEY='', CLIENTKEY='', BOSS=false, SENDING=false, WINAT=0, WINLEFT=0;
+
+function pad(n){ return n<10?'0'+n:''+n; }
+function hm(ms){ var d=new Date(ms); return pad(d.getHours())+':'+pad(d.getMinutes()); }
+function dayOf(ms){ var d=new Date(ms), n=new Date(), y=new Date(n.getTime()-86400000);
+  if(d.toDateString()===n.toDateString()) return 'Сегодня'; if(d.toDateString()===y.toDateString()) return 'Вчера';
+  return pad(d.getDate())+'.'+pad(d.getMonth()+1)+(d.getFullYear()!==n.getFullYear()?'.'+d.getFullYear():''); }
+function when(ms){ var d=dayOf(ms); return d==='Сегодня'?hm(ms):d; }
+function leftText(ms){ if(ms<=0) return ''; var m=Math.floor(ms/60000), h=Math.floor(m/60); return h?(h+' ч '+(m%60)+' мин'):(m+' мин'); }
+
+/* ══════════ список ══════════ */
+function setTab(t){ TAB=t; var bs=el('tabs').getElementsByTagName('button'); for(var i=0;i<bs.length;i++) bs[i].className=bs[i].getAttribute('data-t')===t?'on':''; renderList(); }
+function inTab(d){ return TAB==='all' || (TAB==='wait'&&d.dir==='in') || (TAB==='mine'&&d.mine) || (TAB==='sent'&&d.dir==='out'); }
+function renderList(){
+  var fit=find(el('q').value||''), h='', n=0, wait=0, i, d;
+  for(i=0;i<LIST.length;i++) if(LIST[i].dir==='in') wait++;
+  el('nWait').style.display=wait?'':'none'; el('nWait').textContent=wait;
+  for(i=0;i<LIST.length;i++){ d=LIST[i];
+    if(!inTab(d) || !fit(d.title+' '+d.username+' '+d.client)) continue; n++;
+    h+='<div class="ch-row'+(d.id===CUR?' on':'')+'" id="r-'+d.id+'" onclick="openDialog(\''+d.id+'\')">'
+      +'<span class="ch-dot'+(d.dir==='in'?'':' off')+'" title="'+(d.dir==='in'?'клиент ждёт ответа':'')+'"></span>'
+      +'<div class="t"><div class="n">'+esc(d.title)+'</div><div class="l'+(d.dir==='in'?' in':'')+'">'+(d.dir==='out'?'Вы: ':'')+esc(d.last)+'</div></div>'
+      +'<div class="r"><span>'+when(d.lastAt)+'</span>'+(d.client?'<span class="pill ok" title="клиент в справочнике">'+esc(d.client.length>16?d.client.slice(0,15)+'…':d.client)+'</span>':'')+(d.assignee&&!d.mine?'<span>'+esc(d.assignee)+'</span>':'')+'</div></div>';
+  }
+  var box=el('list'), top=box.scrollTop;
+  box.innerHTML=h||'<div class="empty" style="padding:var(--s-4)">'+(LIST.length?'В этом списке диалогов нет.':'Диалогов пока нет.')+'</div>';
+  box.scrollTop=top;
+}
+function chanView(c){
+  BOSS=!!window.__boss;
+  var note='', pill='';
+  if(c.connected){ pill='<span class="pill '+(c.error?'bad':'ok')+'" title="'+esc(c.error||'Instagram подключён')+'">@'+esc(c.username)+'</span>';
+    if(c.error) note='Instagram отвечает ошибкой: '+esc(c.error)+'.';
+    else if(c.keyDays!==null && c.keyDays<7) note='Доступ Instagram истекает через '+c.keyDays+' дн. — нажмите «Подключить Instagram», чтобы продлить.';
+  } else note='Instagram не подключён'+(BOSS?'.':' — подключить может админ или директор.');
+  if(BOSS && (!c.connected || note)) pill+=' <button class="sm" onclick="connectIg()">Подключить Instagram</button>';
+  el('chan').innerHTML=pill; el('chanNote').style.display=note?'block':'none'; el('chanNote').innerHTML=note; fit();
+}
+function loadList(silent){
+  return (silent?quiet:get)({vapi:'chatlist'}).then(function(r){
+    if(!r||!r.ok){ if(!silent) el('list').innerHTML='<div class="note bad" style="display:block;margin:var(--s-3)">'+esc(errText(r))+'</div>'; return; }
+    LIST=r.dialogs||[]; REV=r.rev; window.__boss=r.boss; chanView(r.channel||{}); renderList();
+  }, function(e){ if(!silent) el('list').innerHTML='<div class="note bad" style="display:block;margin:var(--s-3)">'+esc(netText(e))+'</div>'; });
+}
+function syncNow(){ get({vapi:'chatsync'}).then(function(r){ if(!r||!r.ok) oops(errText(r)); return loadList(true); }).then(function(){ if(CUR) loadFeed(true); }, function(e){ oops(netText(e)); }); }
+function connectIg(){ get({vapi:'chatconnect'}).then(function(r){ if(!r||!r.ok){ oops(errText(r)); return; }
+  ask('Подключить Instagram','Откроется страница Instagram. Войдите в аккаунт магазина и нажмите «Разрешить». Потом вернитесь сюда и нажмите «обновить».<div class="dlg-btns"><a class="btn" target="_blank" rel="noopener" href="'+esc(r.url)+'" onclick="hide(\'askmodal\')">Открыть Instagram</a></div>',null); }, function(e){ oops(netText(e)); }); }
+
+/* ══════════ лента ══════════ */
+function openDialog(id){
+  CUR=id; FEED=null; FEEDKEY=''; CLIENTKEY='';
+  el('grid').className='ch-grid open'; document.body.className='ch-open'; fit(); renderList();
+  el('feed').innerHTML='<div class="empty">Загрузка…</div>'; el('reply').style.display='none'; el('side').innerHTML='';
+  try{ window.top.postMessage({tw:'loc',sec:qp('twsec'),q:'dialog='+id},'*'); }catch(e){}
+  loadFeed(false);
+}
+function closeDialog(){ CUR=''; el('grid').className='ch-grid'; document.body.className=''; fit(); renderList(); try{ window.top.postMessage({tw:'loc',sec:qp('twsec'),q:''},'*'); }catch(e){} }
+function showSide(on){ var g=el('grid'); g.className='ch-grid open'+(on?' side':''); }
+function fileHtml(f){
+  var u=esc(f.url), names={video:'🎬 видео',file:'📎 файл',audio:'🎤 голосовое',story_mention:'упоминание в сторис',story_reply:'ответ на сторис',share:'пересланная публикация',ig_reel:'рилс',reel:'рилс',ig_post:'публикация'};
+  if(f.type==='image') return '<a href="'+u+'" target="_blank" rel="noopener"><img src="'+u+'" alt="фото" loading="lazy" onerror="this.parentNode.textContent=\'📷 фото (ссылка Instagram устарела)\'"></a>';
+  return '<a class="f" href="'+u+'" target="_blank" rel="noopener">'+(names[f.type]||'📎 вложение')+'</a><br>';
+}
+function metaOf(m){
+  if(m.status==='deleted') return 'удалено';
+  if(m.dir==='in') return hm(m.at);
+  var who=m.author==='manager'?(m.by||'сотрудник'):m.author==='ai'?'помощник':'из приложения Instagram';
+  if(m.status==='sending') return who+' · отправляется…';
+  if(m.status==='failed') return who+' · не отправлено: '+m.error;
+  return who+' · '+hm(m.at);
+}
+function renderFeed(r, keep){
+  var box=el('feed'), atEnd=box.scrollHeight-box.scrollTop-box.clientHeight<60, top=box.scrollTop, h='', day='', i, m, fs, j;
+  for(i=0;i<r.messages.length;i++){ m=r.messages[i];
+    if(dayOf(m.at)!==day){ day=dayOf(m.at); h+='<div class="ch-day">'+day+'</div>'; }
+    fs=''; for(j=0;j<(m.files||[]).length;j++) fs+=fileHtml(m.files[j]);
+    h+='<div class="ch-b'+(m.dir==='out'?' out':'')+(m.status==='failed'?' bad':'')+'">'+fs+(m.status==='deleted'?'<i>сообщение удалено</i>':esc(m.text))+'<span class="m">'+esc(metaOf(m))+'</span></div>';
+  }
+  box.innerHTML=h||'<div class="empty">Сообщений нет.</div>';
+  /* экран не прыгает: читали старое — остаёмся на месте, были внизу — остаёмся внизу */
+  if(!keep||atEnd) box.scrollTop=box.scrollHeight; else box.scrollTop=top;
+}
+function winView(){
+  var left=WINLEFT-(Date.now()-WINAT);
+  el('win').textContent=left>0?('Ответить можно ещё '+leftText(left)):'';
+}
+function loadFeed(silent){
+  var id=CUR; if(!id) return Promise.resolve();
+  return (silent?quiet:get)({vapi:'chatfeed', id:id}).then(function(r){
+    if(id!==CUR) return;
+    if(!r||!r.ok){ if(!silent) el('feed').innerHTML='<div class="note bad" style="display:block">'+esc(errText(r))+'</div>'; return; }
+    var last=r.messages[r.messages.length-1], key=r.messages.length+'|'+(last?last.id+last.status:'');
+    var fresh=!FEED;
+    FEED=r; WINAT=Date.now(); WINLEFT=r.left;
+    el('dName').innerHTML=esc(r.title)+(r.username?'<i>@'+esc(r.username)+'</i>':'');
+    el('dWho').innerHTML=r.mine?'<span class="pill acc">веду я</span>':(r.assignee?'<span class="pill muted">'+esc(r.assignee)+'</span>':'');
+    el('bSide').style.display='';
+    el('reply').style.display='flex'; el('block').style.display=r.block?'block':'none'; el('block').textContent=r.block||''; el('replyRow').style.display=r.block?'none':'flex'; winView();
+    if(key!==FEEDKEY){ renderFeed(r, !fresh); FEEDKEY=key; }
+    var ck=(r.client?r.client.id:'')+'|'+(r.mine?1:0)+'|'+(r.assignee||'');
+    if(ck!==CLIENTKEY){ CLIENTKEY=ck; loadSide(); }
+  }, function(e){ if(!silent) el('feed').innerHTML='<div class="note bad" style="display:block">'+esc(netText(e))+'</div>'; });
+}
+function grow(){ var t=el('txt'); t.style.height='auto'; t.style.height=Math.min(160,t.scrollHeight+2)+'px'; }
+function keySend(e){ if(e.keyCode===13 && !e.shiftKey && window.innerWidth>860){ e.preventDefault(); send(); } }
+function send(){
+  var text=el('txt').value.replace(/^\s+|\s+$/g,''); if(!text||SENDING||!CUR) return;
+  /* ключ нажатия: повтор запроса при обрыве связи второе сообщение клиенту не отправит */
+  var key='k'+Date.now()+Math.random().toString(36).slice(2,10), id=CUR;
+  SENDING=true; el('bSend').disabled=true; el('bSend').textContent='Отправляю…'; el('sendMsg').textContent='';
+  function fin(){ SENDING=false; el('bSend').disabled=false; el('bSend').textContent='Отправить'; }
+  post({vapi:'chatsend', id:id, text:text, key:key}).then(function(r){ fin();
+    if(!r||!r.ok){ oops(errText(r)); } else { el('txt').value=''; grow(); }
+    loadFeed(true); loadList(true);
+  }, function(e){ fin(); oops(netText(e)+' Прежде чем повторять, посмотрите ленту — сообщение могло уйти.'); loadFeed(true); });
+}
+
+/* ══════════ клиент и его продажи ══════════ */
+function loadSide(){
+  var id=CUR, r=FEED; if(!id||!r) return;
+  var h='<div class="ch-btns"><button class="back sm ch-only" onclick="showSide(false)">← к переписке</button></div>'
+    +'<div><h4>Кто ведёт</h4><div class="ch-btns" style="margin-top:var(--s-2)">'+(r.mine?'<span class="pill acc">я</span><button class="sec sm" onclick="assign(0)">снять с себя</button>'
+      :(r.assignee?'<span class="pill muted">'+esc(r.assignee)+'</span>':'<span class="pill muted">никто</span>')+'<button class="sm" onclick="assign(1)">взять себе</button>')+'</div></div>';
+  if(!r.client){
+    h+='<div><h4>Клиент</h4><div class="empty">Диалог не привязан к клиенту из справочника.</div><div class="ch-btns"><button class="sm" onclick="pickClient()">Найти в справочнике</button><button class="sec sm" onclick="newClient()">＋ Новый клиент</button></div></div>';
+    el('side').innerHTML=h; return;
+  }
+  h+='<div><h4>Клиент</h4><div style="margin:var(--s-2) 0"><a href="'+esc(pageUrl('counterparties.html','client',r.client.key))+'"><b>'+esc(r.client.name)+'</b></a></div>'
+    +'<div class="ch-btns"><button class="sm" onclick="twNewSale(\''+esc(r.client.key)+'\')" title="счёт по рамочному, новый договор или счёт к открытой сделке">＋ Продажа</button><button class="gho sm" onclick="unlink()">отвязать</button></div></div>'
+    +'<div><h4>Сделки</h4><div id="deals" style="display:flex;flex-direction:column;gap:var(--s-2);margin-top:var(--s-2)"><div class="empty">Загрузка…</div></div></div>';
+  el('side').innerHTML=h;
+  quiet({vapi:'chatclient', id:id}).then(function(c){
+    if(id!==CUR||!el('deals')) return;
+    if(!c||!c.ok){ el('deals').innerHTML='<div class="note bad" style="display:block">'+esc(errText(c))+'</div>'; return; }
+    var s='', i, d, cls={inquiry:'muted',order:'info',in_production:'warn',shipped:'ok',lost:'muted',cancelled:'muted'};
+    for(i=0;i<c.deals.length;i++){ d=c.deals[i];
+      s+='<a class="ch-deal" href="'+esc(pageUrl('sales.html','deal',d.id))+'"><span class="a"><span>'+esc(d.num||'сделка')+' <span class="pill '+(cls[d.stage]||'muted')+'">'+esc(d.stageRu)+'</span></span><span>'+money(d.sum)+' '+esc(d.currency)+'</span></span>'
+        +'<span class="b">'+esc(d.date)+' · оплачено '+money(d.paid)+(d.debt>0?' · <b>долг '+money(d.debt)+'</b>':'')+'</span></a>';
+    }
+    el('deals').innerHTML=s||'<div class="empty">Сделок пока нет. «＋ Продажа» заведёт первую.</div>';
+  }, function(){});
+}
+function act(p){ return post(p).then(function(r){ if(!r||!r.ok){ oops(errText(r)); return null; } CLIENTKEY=''; loadList(true); return loadFeed(true).then(function(){ return r; }); }, function(e){ oops(netText(e)); return null; }); }
+function assign(on){ act({vapi:'chatassign', id:CUR, on:on}); }
+function unlink(){ ask('Отвязать клиента?','Диалог останется, сделки клиента не изменятся.',function(){ act({vapi:'chatlink', id:CUR, key:''}); },'Отвязать'); }
+function newClient(){
+  ask('Новый клиент','<label>ФИО<input id="ncName" value="'+esc(FEED&&FEED.title&&FEED.title.charAt(0)!=='@'&&FEED.title!=='Клиент Instagram'?FEED.title:'')+'"></label><label style="display:block;margin-top:var(--s-2)">Телефон<input id="ncPhone" inputmode="tel" placeholder="необязательно"></label><div class="empty">Физлицо. Юрлицо заведите в «Контрагентах» и найдите здесь.</div>',function(){
+    var n=el('ncName').value.replace(/^\s+|\s+$/g,''); if(!n){ el('ncName').focus(); return false; }
+    act({vapi:'chatlink', id:CUR, name:n, phone:el('ncPhone').value});
+  },'Завести и привязать');
+}
+var BUYERS=null;
+function pickClient(){
+  ask('Клиент из справочника','<input id="pcQ" type="search" placeholder="Имя, УНП или телефон" oninput="pickDraw()"><div class="ch-pick" id="pcL"><div class="empty">Загрузка…</div></div>',null);
+  if(BUYERS){ pickDraw(); return; }
+  get({vapi:'buyers'}).then(function(r){ BUYERS=(r&&r.buyers)||[]; pickDraw(); }, function(e){ el('pcL').innerHTML='<div class="note bad" style="display:block">'+esc(netText(e))+'</div>'; });
+}
+function bKey(b){ return String(b['УНП']||'').replace(/^\s+|\s+$/g,'') || String(b['ИНН']||'').replace(/^\s+|\s+$/g,'') || String(b['ID']||'').replace(/^\s+|\s+$/g,''); }
+function bName(b){ return String(b['Наименование ЮЛ (полное)']||'').replace(/^\s+|\s+$/g,'') || String(b['Полное ФИО']||'').replace(/^\s+|\s+$/g,'') || '—'; }
+function pickDraw(){
+  if(!el('pcL')||!BUYERS) return;
+  var q=el('pcQ').value||'', fit=find(q), h='', n=0, i, b, k;
+  for(i=BUYERS.length-1;i>=0&&n<40;i--){ b=BUYERS[i]; k=bKey(b); if(!k||!fit(bName(b)+' '+k+' '+(b['тел']||''))) continue; n++;
+    h+='<div class="cb-li" onclick="pickDone(\''+esc(k)+'\')"><span>'+esc(bName(b))+'</span></div>'; }
+  el('pcL').innerHTML=h||'<div class="empty">Никого не нашли. Заведите нового клиента.</div>';
+}
+function pickDone(k){ hide('askmodal'); act({vapi:'chatlink', id:CUR, key:k}); }
+
+/* ══════════ размер и живое обновление ══════════ */
+function fit(){ var g=el('grid'); g.style.height=Math.max(320, window.innerHeight-g.getBoundingClientRect().top-12)+'px'; }
+window.addEventListener('resize', fit);
+var POLLING=false;
+function poll(){
+  if(document.hidden||!window.innerWidth||POLLING||SENDING) return;
+  POLLING=true;
+  quiet({vapi:'chatrev'}).then(function(r){ POLLING=false;
+    if(!r||!r.ok||r.rev===REV) return;
+    REV=r.rev; loadList(true); if(CUR) loadFeed(true);
+  }, function(){ POLLING=false; });
+}
+setInterval(poll, 4000);
+setInterval(winView, 30000);
+fit();
+loadList(false).then(function(){ var d=qp('dialog'); if(d) openDialog(d); });
+(function(){
+  try{ window.top.postMessage({tw:'hello',sec:qp('twsec')},'*'); }catch(e){}
+  window.addEventListener('message',function(e){ var d=e&&e.data; if(d&&d.tw==='refresh'){ loadList(true); if(CUR) loadFeed(true); } });
+})();
+</script>
+</body>
+</html>
