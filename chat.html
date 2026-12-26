@@ -12,6 +12,8 @@
 .ch-top{ display:flex; flex-wrap:wrap; align-items:center; gap:var(--s-2); margin-bottom:var(--s-2); }
 .ch-top input{ flex:1; min-width:140px; max-width:260px; }
 .ch-top .end{ margin-left:auto; display:flex; align-items:center; gap:var(--s-2); }
+.ch-st{ display:inline-flex; align-items:center; gap:var(--s-1); white-space:nowrap; color:var(--muted); cursor:pointer; }
+.ch-st input{ width:auto; min-width:0; flex:none; margin:0; }
 .ch-grid{ display:grid; grid-template-columns:320px minmax(0,1fr) 300px; gap:var(--s-3); min-height:320px; }
 .ch-pane{ min-height:0; min-width:0; display:flex; flex-direction:column; border:1px solid var(--line); border-radius:var(--r-card); background:var(--card); overflow:hidden; }
 .ch-list{ overflow:auto; flex:1; min-height:0; }
@@ -112,7 +114,7 @@
     <button data-t="sent" onclick="setTab('sent')">Ждём клиента</button>
   </div>
   <input id="q" type="search" placeholder="Поиск: имя, ник, клиент" oninput="renderList()">
-  <div class="end"><span id="chan"></span><button class="sec sm" onclick="openMats()" title="Картинки и видео, которые шлём клиентам">Материалы</button><button class="sec sm" onclick="syncNow()" title="Прочитать Instagram сейчас">обновить</button></div>
+  <div class="end"><label id="stBox" class="ch-st" style="display:none" title="Этот компьютер отправляет очередь сообщений через Instagram: вкладка открывается и закрывается сама"><input type="checkbox" id="stOn" onchange="stationSet(this.checked)"> отправитель</label><span id="chan"></span><button class="sec sm" onclick="openMats()" title="Картинки и видео, которые шлём клиентам">Материалы</button><button class="sec sm" onclick="syncNow()" title="Прочитать Instagram сейчас">обновить</button></div>
 </div>
 <div class="note warn" id="chanNote" style="display:none"></div>
 
@@ -273,6 +275,8 @@ function metaOf(m){
   if(m.dir==='in') return hm(m.at);
   var who=m.author==='manager'?(m.by||'сотрудник'):m.author==='ai'?'помощник':'из приложения Instagram';
   if(m.status==='sending') return who+' · отправляется…';
+  if(m.status==='queued') return who+' · ждёт отправки через Instagram';
+  if(m.status==='relay') return who+' · отправляется через Instagram…';
   if(m.status==='failed') return who+' · не отправлено: '+m.error;
   return who+' · '+hm(m.at);
 }
@@ -284,7 +288,7 @@ function renderFeed(r, keep){
     if(fs.indexOf('ch-th')>=0) fs='<div class="ch-gal'+(m.files.length===1?' one':'')+'">'+fs+'</div>';
     /* пустого пузыря не бывает: текста и вложения нет — значит, Instagram не отдал содержимое (пересланная публикация, альбом) */
     if(!fs&&!m.text&&m.status!=='deleted') fs='<i>Вложение: Instagram его не передаёт — откройте в приложении.</i>';
-    h+='<div class="ch-b'+(m.dir==='out'?' out':'')+(m.status==='failed'?' bad':'')+'">'+fs+(m.status==='deleted'?'<i>сообщение удалено</i>':esc(m.text))+'<span class="m">'+esc(metaOf(m))+'</span></div>';
+    h+='<div class="ch-b'+(m.dir==='out'?' out':'')+(m.status==='failed'?' bad':'')+'">'+fs+(m.status==='deleted'?'<i>сообщение удалено</i>':esc(m.text))+'<span class="m">'+esc(metaOf(m))+(m.status==='queued'?' · <a href="#" onclick="relayCancel(\''+esc(m.id)+'\');return false">отменить</a>':'')+'</span></div>';
   }
   box.innerHTML=h||'<div class="empty">Сообщений нет.</div>';
   /* экран не прыгает: читали старое — остаёмся на месте, были внизу — остаёмся внизу */
@@ -311,7 +315,8 @@ function loadFeed(silent){
     OUTSIDE=out;
     el('reply').style.display='flex'; el('block').style.display=r.block?'block':'none';
     el('block').textContent=out?'Клиент писал больше 24 часов назад — отсюда отправить нельзя. Наберите текст: кнопка скопирует его и откроет эту переписку в Instagram, там вставьте и отправьте.':(r.block||'');
-    if(out&&igExt()) el('block').textContent='Клиент писал больше 24 часов назад — сообщение уйдёт через Instagram в этом браузере: вкладка откроется и закроется сама.';
+    if(out&&relayMode()==='ext') el('block').textContent='Клиент писал больше 24 часов назад — сообщение уйдёт через Instagram в этом браузере: вкладка откроется и закроется сама.';
+    if(out&&relayMode()==='queue') el('block').textContent='Клиент писал больше 24 часов назад — сообщение отправит через Instagram компьютер-отправитель, обычно в течение минуты.';
     el('replyRow').style.display=(r.block&&!out)?'none':'flex'; el('bClip').style.display=out?'none':''; el('txt').placeholder=out?'Текст для Instagram':'Ответ клиенту';
     trayDraw(); winView();
     if(key!==FEEDKEY){ renderFeed(r, !fresh); FEEDKEY=key; }
@@ -323,17 +328,22 @@ function grow(){ var t=el('txt'); t.style.height='auto'; t.style.height=Math.min
 function keySend(e){ if(e.keyCode===13 && !e.shiftKey && window.innerWidth>860){ e.preventDefault(); send(); } }
 /* текст — в буфер, переписка с клиентом — в Instagram (на телефоне откроется приложение); отправляет человек своей рукой */
 function igExt(){ return document.documentElement.getAttribute('data-tw-ig')==='2'; }
+/* чем отправляем после 24 часов: ext — этот браузер с расширением; queue — компьютер-отправитель на связи; copy — вручную через Instagram */
+function relayMode(){ return igExt()?'ext':(FEED&&FEED.relay?'queue':'copy'); }
 function toInsta(){
-  var t=el('txt'), text=t.value.replace(/^\s+|\s+$/g,''), ok=true, url='https://ig.me/m/'+FEED.username, tg=null;
-  /* на компьютере с нашим расширением для Chrome одна кнопка: расширение открывает вкладку Instagram, отправляет и закрывает её */
-  if(igExt()){
-    if(!text||SENDING) return;
-    if(text.length>2000){ oops('Сообщение длиннее 2000 знаков — Instagram такое не примет. Разделите на два.'); return; }
+  var t=el('txt'), text=t.value.replace(/^\s+|\s+$/g,''), ok=true, url='https://ig.me/m/'+FEED.username, tg=null, mode=relayMode();
+  if(mode!=='copy'){
+    if(!text||SENDING||!CUR) return;
+    if(text.length>1000){ oops('Сообщение длиннее 1000 знаков — Instagram такое не примет. Разделите на два.'); return; }
+    /* сообщение сразу встаёт в ленту с именем сотрудника; ключ нажатия не даёт задвоить */
     var key='i'+Date.now()+Math.random().toString(36).slice(2,10);
-    SENDING=true; el('bSend').disabled=true; el('bSend').textContent='Отправляю…'; el('sendMsg').textContent='Открываю Instagram…';
-    /* ответа нет минуту — не оставляем кнопку серой навсегда */
-    IGJOB={ key:key, timer:setTimeout(function(){ igDone({ key:key, ok:false, error:'Instagram не подтвердил отправку. Проверьте вкладку Instagram: если текст стоит в поле — нажмите «Отправить» там.' }); }, 60000) };
-    window.postMessage({tw:'ig-send', key:key, nick:FEED.username, text:text, account:IGACC}, location.origin);
+    SENDING=true; el('bSend').disabled=true; el('bSend').textContent='Отправляю…'; el('sendMsg').textContent='';
+    post({vapi:'chatqueue', id:CUR, text:text, key:key, take:mode==='ext'?'1':''}).then(function(r){
+      if(!r||!r.ok){ igFree(); oops(errText(r)); return; }
+      t.value=''; grow(); loadFeed(true);
+      if(mode==='queue'||r.repeat){ igFree(); el('sendMsg').textContent='В очереди: компьютер-отправитель отправит через Instagram, обычно в течение минуты.'; return; }
+      igStart({ msg:r.msg, nick:r.nick, text:r.text, own:true });
+    }, function(e){ igFree(); oops(netText(e)); });
     return;
   }
   if(text){
@@ -346,12 +356,36 @@ function toInsta(){
   if(tg&&tg.openLink&&tg.initData) tg.openLink(url); else window.open(url,'_blank');
   if(text){ t.value=''; grow(); el('sendMsg').textContent='Текст скопирован: вставьте его в Instagram и отправьте. Здесь сообщение появится через минуту.'; }
 }
-/* итог от расширения: отправлено — чистим поле; нет — текст остаётся, причина на экране */
+function igFree(){ SENDING=false; el('bSend').disabled=false; trayDraw(); }
+/* отдать сообщение расширению: оно откроет вкладку Instagram, отправит и закроет её. Одно за раз, остальные ждут в IGWAIT */
+function igStart(j){
+  if(IGJOB){ IGWAIT.push(j); return; }
+  var key='i'+j.msg;
+  if(j.own) el('sendMsg').textContent='Открываю Instagram…';
+  /* ответа нет минуту — не держим кнопку серой и не оставляем сообщение «отправляется» навсегда */
+  IGJOB={ key:key, msg:j.msg, own:!!j.own, text:j.text, timer:setTimeout(function(){ igDone({ key:key, ok:false, error:'Instagram не подтвердил отправку. Проверьте вкладку Instagram: если текст стоит в поле — нажмите «Отправить» там.' }); }, 60000) };
+  window.postMessage({tw:'ig-send', key:key, nick:j.nick, text:j.text, account:IGACC}, location.origin);
+}
+/* итог от расширения записываем в ленту; своё сообщение при отказе возвращаем в поле, причина — на экране */
 function igDone(d){
   if(!IGJOB||d.key!==IGJOB.key) return;
-  clearTimeout(IGJOB.timer); IGJOB=null; SENDING=false; el('bSend').disabled=false; trayDraw();
-  if(d.ok){ el('txt').value=''; grow(); el('sendMsg').textContent='Отправлено через Instagram. В ленте появится в течение минуты.'; setTimeout(function(){ if(CUR) loadFeed(true); }, 65000); }
-  else { el('sendMsg').textContent=''; oops(d.error||'Instagram не подтвердил отправку.'); }
+  var j=IGJOB, again=function(){ if(CUR) loadFeed(true); };
+  clearTimeout(j.timer); IGJOB=null;
+  quiet({vapi:'chatrelaydone', msg:j.msg, ok:d.ok?'1':'0', error:d.ok?'':(d.error||'')}).then(again, again);
+  if(j.own){
+    igFree();
+    if(d.ok) el('sendMsg').textContent='Отправлено через Instagram.';
+    else { el('sendMsg').textContent=''; if(!el('txt').value){ el('txt').value=j.text; grow(); } oops(d.error||'Instagram не подтвердил отправку.'); }
+  }
+  if(IGWAIT.length) igStart(IGWAIT.shift());
+}
+function relayCancel(id){ post({vapi:'chatrelaycancel', msg:id}).then(function(r){ if(!r||!r.ok) oops(errText(r)); if(CUR) loadFeed(true); }, function(e){ oops(netText(e)); }); }
+/* компьютер-отправитель: браузер с расширением и отметкой «отправитель» раз в 15 секунд забирает очередь — и чужие сообщения, и «заказ готов» */
+function stationOn(){ try{ return localStorage.getItem('tw.chat.station')==='1'; }catch(e){ return false; } }
+function stationSet(on){ try{ localStorage.setItem('tw.chat.station', on?'1':'0'); }catch(e){} stationTick(); }
+function stationTick(){
+  if(!igExt()||!stationOn()||IGJOB||IGWAIT.length) return;
+  quiet({vapi:'chatrelaytake'}).then(function(r){ if(r&&r.ok&&r.job) igStart(r.job); }, function(){});
 }
 function send(){
   if(OUTSIDE) return toInsta();
@@ -378,7 +412,7 @@ function send(){
 /* ══════════ картинки и видео ══════════
    Клиент получает обычное фото или видео, не ссылку. Материал лежит у нас один раз и шлётся в одно нажатие;
    файл «с устройства» уходит клиенту и у нас не сохраняется; публикация пересылается как есть. */
-var OUTSIDE=false, IGACC='', IGJOB=null;
+var OUTSIDE=false, IGACC='', IGJOB=null, IGWAIT=[];
 var MATS={}, MATLIST=null, TRAY=[], MSEL=[], MTAB='mats', MGRP='', POSTS=null, UPBUSY=false;
 function loadMats(){
   return quiet({vapi:'chatmats'}).then(function(r){ if(!r||!r.ok) return;
@@ -392,7 +426,7 @@ function trayDraw(){
     h+='<span class="it" title="'+esc(t.name)+'">'+(t.thumb?'<img src="'+esc(t.thumb)+'" alt="">':'<i>'+(t.kind==='video'?'🎬':t.kind==='post'?'📌':'🖼')+'</i>')+(t.kind==='video'?'<em>▶</em>':'')+'<button onclick="trayDel('+i+')" title="Убрать">×</button></span>'; }
   b.innerHTML=h; b.style.display=TRAY.length?'flex':'none';
   /* на телефоне кнопка не растёт: полю ответа нужно место */
-  if(!SENDING) el('bSend').textContent=OUTSIDE?(igExt()?'Отправить':'В Instagram →'):(TRAY.length>1&&window.innerWidth>860)?('Отправить '+TRAY.length+' фото'):'Отправить';
+  if(!SENDING) el('bSend').textContent=OUTSIDE?(relayMode()!=='copy'?'Отправить':'В Instagram →'):(TRAY.length>1&&window.innerWidth>860)?('Отправить '+TRAY.length+' фото'):'Отправить';
 }
 function trayDel(i){ TRAY.splice(i,1); trayDraw(); }
 function trayAdd(t){
@@ -643,6 +677,7 @@ loadList(false).then(function(){ var d=qp('dialog'); if(d) openDialog(d); });
 (function(){
   try{ window.top.postMessage({tw:'hello',sec:qp('twsec')},'*'); }catch(e){}
   window.addEventListener('message',function(e){ var d=e&&e.data; if(d&&d.tw==='refresh'){ loadList(true); if(CUR) loadFeed(true); } if(d&&d.tw==='ig-done'&&e.source===window) igDone(d); });
+  if(igExt()){ el('stBox').style.display=''; el('stOn').checked=stationOn(); setInterval(stationTick, 15000); stationTick(); }
 })();
 </script>
 </body>
