@@ -108,7 +108,7 @@
     <button data-t="sent" onclick="setTab('sent')">Ждём клиента</button>
   </div>
   <input id="q" type="search" placeholder="Поиск: имя, ник, клиент" oninput="renderList()">
-  <div class="end"><span id="chan"></span><button class="sec sm" onclick="syncNow()" title="Прочитать Instagram сейчас">обновить</button></div>
+  <div class="end"><span id="chan"></span><button class="sec sm" onclick="openMats()" title="Картинки и видео, которые шлём клиентам">Материалы</button><button class="sec sm" onclick="syncNow()" title="Прочитать Instagram сейчас">обновить</button></div>
 </div>
 <div class="note warn" id="chanNote" style="display:none"></div>
 
@@ -351,14 +351,15 @@ function trayAdd(t){
   TRAY.push(t); trayDraw(); return true;
 }
 function mnote(t, bad){ var n=el('mnote'); n.className='note'+(bad?' bad':''); n.textContent=t||''; n.style.display=t?'block':'none'; }
+/* окно открывается и без диалога — чтобы наполнить материалы заранее; тогда выбрать «в сообщение» некуда */
+function canAttach(){ return !!CUR && !!FEED && !FEED.block; }
 function openMats(){
-  if(!CUR) return;
   MSEL=[]; mnote(''); el('mq').value=''; el('matmodal').style.display='flex'; matTab(MTAB);
   if(!MATLIST) loadMats().then(matDraw);
 }
 function matTab(t){
   MTAB=t; el('mtMats').className=t==='mats'?'on':''; el('mtPosts').className=t==='posts'?'on':'';
-  el('mOk').style.display=t==='mats'?'':'none'; el('mgrps').style.display=t==='mats'?'':'none';
+  el('mOk').style.display=(t==='mats'&&canAttach())?'':'none'; el('bOnce').style.display=canAttach()?'':'none'; el('mgrps').style.display=t==='mats'?'':'none';
   if(t==='posts' && !POSTS){ el('mgrid').innerHTML='<div class="empty">Загрузка…</div>';
     get({vapi:'chatposts'}).then(function(r){ if(!r||!r.ok){ mnote(errText(r), true); POSTS=null; el('mgrid').innerHTML=''; return; } POSTS=r.posts; matDraw(); }, function(e){ mnote(netText(e), true); el('mgrid').innerHTML=''; });
     return; }
@@ -371,7 +372,7 @@ function matDraw(){
     for(i=0;i<(POSTS||[]).length;i++){ m=POSTS[i]; if(ok&&!ok(m.text)) continue; n++;
       h+='<div class="ch-mat" onclick="postPick('+i+')" title="'+esc(m.text)+'">'+(m.thumb?'<img src="'+esc(m.thumb)+'" alt="" loading="lazy">':'<div class="ph">📌</div>')+(m.kind==='VIDEO'?'<em>▶ видео</em>':'')+'<div class="nm">'+esc(m.text||'Публикация')+'</div></div>'; }
     el('mgrid').innerHTML=h||'<div class="empty">'+(POSTS&&POSTS.length?'Ничего не найдено.':'Публикаций нет.')+'</div>';
-    el('msel').textContent='Публикация придёт клиенту как пересланный пост — нажмите на неё.'; return;
+    el('msel').textContent=canAttach()?'Публикация придёт клиенту как пересланный пост — нажмите на неё.':'Чтобы переслать публикацию, откройте диалог с клиентом.'; return;
   }
   for(i=0;i<(MATLIST||[]).length;i++){ m=MATLIST[i]; if(m.off) continue; if(m.grp&&!seen[m.grp]){ seen[m.grp]=1; gs.push(m.grp); } }
   if(MGRP&&!seen[MGRP]) MGRP='';
@@ -384,11 +385,12 @@ function matDraw(){
     h+='<div class="ch-mat'+(on>=0?' on':'')+'" onclick="matPick(\''+m.id+'\')" title="'+esc(m.title)+'">'+(m.thumb?'<img src="'+esc(m.thumb)+'" alt="">':'<div class="ph">'+(m.kind==='video'?'🎬':'🖼')+'</div>')
       +(m.kind==='video'?'<em>▶ видео</em>':'')+(on>=0?'<span class="no">'+(on+1)+'</span>':'')+'<div class="nm">'+esc(m.title)+'</div><button class="gho sm ed" onclick="matEdit(event,\''+m.id+'\')" title="Название, папка, убрать">✎</button></div>'; }
   el('mgrid').innerHTML=h||'<div class="empty">'+(MATLIST===null?'Загрузка…':MATLIST.length&&n===0?'Ничего не найдено.':'Материалов пока нет. Нажмите «＋ В материалы» и выберите картинки и видео, которые шлёте клиентам чаще всего.')+'</div>';
-  el('msel').textContent=MSEL.length?('Выбрано: '+MSEL.length+(MSEL.length>1?' — уйдут галереей':'')):'Нажмите на картинки по порядку — несколько уйдут клиенту галереей.';
+  el('msel').textContent=!canAttach()?'Здесь — всё, что можно отправить клиенту в одно нажатие.':MSEL.length?('Выбрано: '+MSEL.length+(MSEL.length>1?' — уйдут галереей':'')):'Нажмите на картинки по порядку — несколько уйдут клиенту галереей.';
   el('mOk').disabled=!MSEL.length;
 }
 function matPick(id){
   var i=MSEL.indexOf(id), m=MATS[id], hasVideo=false, j;
+  if(!canAttach()) return;
   mnote('');
   if(i>=0){ MSEL.splice(i,1); matDraw(); return; }
   for(j=0;j<MSEL.length;j++) if(MATS[MSEL[j]].kind==='video') hasVideo=true;
@@ -401,16 +403,17 @@ function matTake(){
   for(i=0;i<MSEL.length;i++){ m=MATS[MSEL[i]]; if(!trayAdd({ref:'m:'+m.id, kind:m.kind, thumb:m.thumb, name:m.title})) break; }
   MSEL=[]; hide('matmodal'); el('txt').focus();
 }
-function postPick(i){ var p=POSTS[i]; if(trayAdd({kind:'post', post:p.id, link:p.link, thumb:p.thumb, name:p.text||'Публикация'})){ hide('matmodal'); el('txt').focus(); } }
+function postPick(i){ var p=POSTS[i]; if(canAttach()&&trayAdd({kind:'post', post:p.id, link:p.link, thumb:p.thumb, name:p.text||'Публикация'})){ hide('matmodal'); el('txt').focus(); } }
 function matEdit(e, id){
   if(e&&e.stopPropagation) e.stopPropagation();
   var m=MATS[id], gl='', seen={}, i, g;
   for(i=0;i<MATLIST.length;i++){ g=MATLIST[i].grp; if(g&&!seen[g]){ seen[g]=1; gl+='<option value="'+esc(g)+'">'; } }
   ask('Материал', '<label>Название<input id="meT" value="'+esc(m.title)+'"></label><label style="display:block;margin-top:var(--s-2)">Папка — шаг разговора<input id="meG" list="meL" value="'+esc(m.grp)+'" placeholder="Выбор модели, Цены, Дожим…"><datalist id="meL">'+gl+'</datalist></label>'
-    +'<div style="margin-top:var(--s-3)"><button class="sec sm" onclick="matOff(\''+id+'\')">Убрать из выбора</button></div>', function(){
+    +'<div class="ch-btns" style="margin-top:var(--s-3)"><button class="sec sm" onclick="matView(\''+id+'\')">Открыть целиком</button><button class="sec sm" onclick="matOff(\''+id+'\')">Убрать из выбора</button></div>', function(){
       post({vapi:'chatmatsave', id:id, title:el('meT').value, grp:el('meG').value}).then(function(r){ if(!r||!r.ok){ oops(errText(r)); return; } loadMats().then(matDraw); }, function(e){ oops(netText(e)); });
     }, 'Сохранить');
 }
+function matView(id){ var w=window.open('about:blank','_blank'); get({vapi:'chatmatview', id:id}).then(function(r){ if(!r||!r.ok){ if(w) w.close(); oops(errText(r)); return; } if(w) w.location=r.url; else location.href=r.url; }, function(e){ if(w) w.close(); oops(netText(e)); }); }
 function matOff(id){ hide('askmodal'); post({vapi:'chatmatsave', id:id, off:1}).then(function(r){ if(!r||!r.ok){ oops(errText(r)); return; } loadMats().then(matDraw); }, function(e){ oops(netText(e)); }); }
 
 /* файл с устройства: маленькая картинка для выбора, отпечаток (чтобы один файл не грузить дважды), загрузка кусками */
