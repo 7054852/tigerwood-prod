@@ -44,6 +44,10 @@
 .ch-th img, .ch-th i{ display:block; width:92px; height:92px; object-fit:cover; border-radius:var(--r-xs); margin:0; background:var(--card2); }
 .ch-th i{ font-style:normal; display:flex; align-items:center; justify-content:center; font:var(--t-title); }
 .ch-th b{ display:block; font:var(--t-tiny); font-weight:400; color:var(--muted); white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
+.ch-th.tap{ cursor:pointer; }
+/* одна картинка в сообщении видна целиком, без обрезки в квадрат: по ней понятно, что ушло клиенту */
+.ch-gal.one .ch-th{ width:200px; max-width:100%; }
+.ch-gal.one .ch-th img{ width:100%; height:auto; max-height:260px; object-fit:contain; }
 .ch-th em, .ch-tray em, .ch-mat em{ position:absolute; top:4px; right:4px; font:var(--t-tiny); font-style:normal; padding:0 var(--s-1); border-radius:var(--r-xs); background:var(--fg); color:var(--bg); }
 /* выбранное к отправке — над полем ответа */
 .ch-tray{ display:flex; gap:var(--s-2); overflow-x:auto; padding-bottom:var(--s-1); }
@@ -254,7 +258,9 @@ function closeDialog(){ CUR=''; el('grid').className='ch-grid'; document.body.cl
 function showSide(on){ var g=el('grid'); g.className='ch-grid open'+(on?' side':''); }
 function ownHtml(f){
   var t=f.thumb||(f.mat&&MATS[f.mat]&&MATS[f.mat].thumb)||'';
-  return '<span class="ch-th" title="'+esc(f.name||'')+'">'+(t?'<img src="'+esc(t)+'" alt="">':'<i>'+(f.type==='video'?'🎬':'🖼')+'</i>')+(f.type==='video'?'<em>▶ видео</em>':'')+'<b>'+esc(f.name||'')+'</b></span>';
+  /* материал открывается целиком (лежит у нас один раз); от разового файла остаётся только эта маленькая копия */
+  var tap=f.mat&&/^[0-9a-f-]{36}$/i.test(f.mat)?' tap" onclick="matView(\''+f.mat+'\')':'';
+  return '<span class="ch-th'+tap+'" title="'+esc(f.name||'')+'">'+(t?'<img src="'+esc(t)+'" alt="">':'<i>'+(f.type==='video'?'🎬':'🖼')+'</i>')+(f.type==='video'?'<em>▶ видео</em>':'')+'<b>'+esc(f.name||'')+'</b></span>';
 }
 function fileHtml(f){
   if(f.mat||f.thumb||!f.url) return f.type==='share'?'📌 наша публикация<br>':ownHtml(f);
@@ -275,7 +281,9 @@ function renderFeed(r, keep){
   for(i=0;i<r.messages.length;i++){ m=r.messages[i];
     if(dayOf(m.at)!==day){ day=dayOf(m.at); h+='<div class="ch-day">'+day+'</div>'; }
     fs=''; for(j=0;j<(m.files||[]).length;j++) fs+=fileHtml(m.files[j]);
-    if(fs.indexOf('ch-th')>=0) fs='<div class="ch-gal">'+fs+'</div>';
+    if(fs.indexOf('ch-th')>=0) fs='<div class="ch-gal'+(m.files.length===1?' one':'')+'">'+fs+'</div>';
+    /* пустого пузыря не бывает: текста и вложения нет — значит, Instagram не отдал содержимое (пересланная публикация, альбом) */
+    if(!fs&&!m.text&&m.status!=='deleted') fs='<i>Вложение: Instagram его не передаёт — откройте в приложении.</i>';
     h+='<div class="ch-b'+(m.dir==='out'?' out':'')+(m.status==='failed'?' bad':'')+'">'+fs+(m.status==='deleted'?'<i>сообщение удалено</i>':esc(m.text))+'<span class="m">'+esc(metaOf(m))+'</span></div>';
   }
   box.innerHTML=h||'<div class="empty">Сообщений нет.</div>';
@@ -424,10 +432,15 @@ function shaOf(blob, cb){
   }catch(e){ cb(''); }
 }
 function drawThumb(src, w, h){
-  var k=Math.min(1, 240/Math.max(w,h,1)), cv=document.createElement('canvas'), q=0.72, s;
-  cv.width=Math.max(1,Math.round(w*k)); cv.height=Math.max(1,Math.round(h*k)); cv.getContext('2d').drawImage(src,0,0,cv.width,cv.height);
-  s=cv.toDataURL('image/jpeg', q); while(s.length>22000 && q>0.3){ q-=0.12; s=cv.toDataURL('image/jpeg', q); }
-  return s.length>22000?'':s;
+  var cv=document.createElement('canvas'), sides=[240,180,120], n, k, q, s='';
+  /* маленькая копия нужна всегда — по ней в ленте видно, что ушло клиенту: не уложилась в размер — уменьшаем сторону */
+  for(n=0;n<sides.length;n++){
+    k=Math.min(1, sides[n]/Math.max(w,h,1)); q=0.72;
+    cv.width=Math.max(1,Math.round(w*k)); cv.height=Math.max(1,Math.round(h*k)); cv.getContext('2d').drawImage(src,0,0,cv.width,cv.height);
+    s=cv.toDataURL('image/jpeg', q); while(s.length>22000 && q>0.3){ q-=0.12; s=cv.toDataURL('image/jpeg', q); }
+    if(s.length<=22000) return s;
+  }
+  return '';
 }
 function thumbOf(file, cb){
   var u=URL.createObjectURL(file), fin=false, im, v;
