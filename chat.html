@@ -37,6 +37,10 @@
 .ch-b.bad .m{ color:var(--red); }
 .ch-b img{ display:block; max-width:100%; max-height:260px; border-radius:var(--r-xs); margin-bottom:var(--s-1); }
 .ch-b a.f{ display:inline-block; margin-bottom:var(--s-1); }
+.ch-card{ border-left:3px solid var(--line); padding-left:var(--s-2); margin-bottom:var(--s-1); }
+.ch-card b{ display:block; font:var(--t-tiny); color:var(--muted); }
+.ch-card .pill{ margin:var(--s-1) var(--s-1) 0 0; white-space:normal; }
+.ch-re{ display:block; margin-top:var(--s-1); font:var(--t-small); white-space:normal; }
 .ch-new{ align-self:center; position:sticky; bottom:0; }
 /* наши картинки и видео в ленте: несколько — плиткой, как галерея у клиента */
 .ch-gal{ display:flex; flex-wrap:wrap; gap:var(--s-1); margin-bottom:var(--s-1); white-space:normal; }
@@ -111,6 +115,7 @@
     <button data-t="wait" onclick="setTab('wait')">Без ответа <span class="tbadge warn" id="nWait" style="display:none"></span></button>
     <button data-t="mine" onclick="setTab('mine')">Мои</button>
     <button data-t="sent" onclick="setTab('sent')">Ждём клиента</button>
+    <button data-t="off" id="tOff" style="display:none" onclick="setTab('off')" title="Реклама и боты: убраны из остальных списков">Не клиенты</button>
   </div>
   <input id="q" type="search" placeholder="Поиск: имя, ник, клиент" oninput="renderList()">
   <div class="end"><span id="chan"></span><button class="sec sm" onclick="openMats()" title="Картинки и видео, которые шлём клиентам">Материалы</button><button class="sec sm" onclick="syncNow()" title="Прочитать Instagram сейчас">обновить</button></div>
@@ -126,7 +131,7 @@
       <div class="note warn" id="block" style="display:none"></div>
       <div class="ch-tray" id="tray" style="display:none"></div>
       <div class="rw" id="replyRow"><button class="sec" id="bClip" onclick="openMats()" title="Картинки и видео">📎</button><textarea id="txt" rows="1" placeholder="Ответ клиенту" oninput="grow()" onkeydown="keySend(event)" onpaste="pasteFiles(event)"></textarea><button id="bSend" onclick="send()">Отправить</button></div>
-      <div class="w"><a href="#" id="bIg" style="display:none" onclick="openInsta();return false" title="Открыть эту переписку в Instagram. Набранный текст скопируется — останется вставить.">В Instagram →</a><a href="#" id="bNoRep" style="display:none" onclick="noReply();return false"></a> <span class="msg" id="sendMsg"></span></div>
+      <div class="w"><a href="#" id="bIg" style="display:none" onclick="openInsta();return false" title="Открыть эту переписку в Instagram. Набранный текст скопируется — останется вставить.">В Instagram →</a><a href="#" id="bNoRep" style="display:none" onclick="noReply();return false"></a><a href="#" id="bOff" style="display:none" onclick="notClient();return false"></a> <span class="msg" id="sendMsg"></span></div>
     </div>
   </div>
   <div class="ch-pane side"><div class="ch-side" id="side"><div class="empty">Здесь будет клиент и его сделки.</div></div></div>
@@ -213,10 +218,12 @@ function leftText(ms){ if(ms<=0) return ''; var m=Math.floor(ms/60000), h=Math.f
 function setTab(t){ TAB=t; var bs=el('tabs').getElementsByTagName('button'); for(var i=0;i<bs.length;i++) bs[i].className=bs[i].getAttribute('data-t')===t?'on':''; renderList(); }
 /* ждёт ли диалог ответа: последнее слово за клиентом и нет отметки «не требует ответа» (сервер без отметки отдаёт только dir) */
 function waitOf(d){ return d.wait===undefined?d.dir==='in':!!d.wait; }
-function inTab(d){ return TAB==='all' || (TAB==='wait'&&waitOf(d)) || (TAB==='mine'&&d.mine) || (TAB==='sent'&&d.dir==='out'); }
+function inTab(d){ if(d.off||TAB==='off') return !!d.off&&TAB==='off'; return TAB==='all' || (TAB==='wait'&&waitOf(d)) || (TAB==='mine'&&d.mine) || (TAB==='sent'&&d.dir==='out'); }
 function renderList(){
   var fit=find(el('q').value||''), h='', n=0, wait=0, i, d;
-  for(i=0;i<LIST.length;i++) if(waitOf(LIST[i])) wait++;
+  var off=0; for(i=0;i<LIST.length;i++){ if(waitOf(LIST[i])) wait++; if(LIST[i].off) off++; }
+  if(TAB==='off'&&!off) return setTab('all');
+  el('tOff').style.display=off?'':'none';
   el('nWait').style.display=wait?'':'none'; el('nWait').textContent=wait;
   for(i=0;i<LIST.length;i++){ d=LIST[i];
     if(!inTab(d) || !fit(d.title+' '+d.username+' '+d.client)) continue; n++;
@@ -265,11 +272,23 @@ function ownHtml(f){
   var tap=f.mat&&/^[0-9a-f-]{36}$/i.test(f.mat)?' tap" onclick="matView(\''+f.mat+'\')':'';
   return '<span class="ch-th'+tap+'" title="'+esc(f.name||'')+'">'+(t?'<img src="'+esc(t)+'" alt="">':'<i>'+(f.type==='video'?'🎬':'🖼')+'</i>')+(f.type==='video'?'<em>▶ видео</em>':'')+'<b>'+esc(f.name||'')+'</b></span>';
 }
-function fileHtml(f){
+function fileHtml(f, m){
+  var mine=m&&m.dir==='out', b='', k;
+  if(f.type==='card'){
+    for(k=0;k<(f.buttons||[]).length;k++) b+='<span class="pill muted">'+esc(f.buttons[k])+'</span>';
+    return '<div class="ch-card"><b>'+(mine?'карточка с кнопками':'карточка с кнопками — так пишут боты и реклама')+'</b>'+esc(f.title||'')+(b?'<div>'+b+'</div>':'')+'</div>';
+  }
   if(f.mat||f.thumb||!f.url) return f.type==='share'?'📌 наша публикация<br>':ownHtml(f);
-  var u=esc(f.url), names={video:'🎬 видео',file:'📎 файл',audio:'🎤 голосовое',story_mention:'упоминание в сторис',story_reply:'ответ на сторис',share:'пересланная публикация',ig_reel:'рилс',reel:'рилс',ig_post:'публикация'};
+  var u=esc(f.url), names={video:'🎬 видео',file:'📎 файл',audio:'🎤 голосовое',story_mention:'клиент упомянул нас в истории — открыть',story_reply:(mine?'наш ответ на историю клиента':'ответ на нашу историю')+' — открыть',share:(mine?'мы переслали публикацию':'клиент переслал публикацию')+' — открыть',ig_reel:'рилс',reel:'рилс',ig_post:'публикация'};
   if(f.type==='image') return '<a href="'+u+'" target="_blank" rel="noopener"><img src="'+u+'" alt="фото" loading="lazy" onerror="this.parentNode.textContent=\'📷 фото (ссылка Instagram устарела)\'"></a>';
+  /* история: показываем сам кадр, если он картинка; видео и устаревшая ссылка остаются строкой */
+  if(f.type==='story_reply'||f.type==='story_mention') return '<a class="f" href="'+u+'" target="_blank" rel="noopener">'+names[f.type]+'<img src="'+u+'" alt="" loading="lazy" onerror="this.style.display=\'none\'"></a><br>';
   return '<a class="f" href="'+u+'" target="_blank" rel="noopener">'+(names[f.type]||'📎 вложение')+'</a><br>';
+}
+function reHtml(m){
+  var r=m.re||[], h='', i;
+  for(i=0;i<r.length;i++) h+=(h?' · ':'')+esc(r[i].emoji)+' '+(r[i].by==='us'?'мы':'клиент');
+  return h?'<span class="ch-re" title="реакция на это сообщение">'+h+'</span>':'';
 }
 function metaOf(m){
   if(m.status==='deleted') return 'удалено';
@@ -283,11 +302,13 @@ function renderFeed(r, keep){
   var box=el('feed'), atEnd=box.scrollHeight-box.scrollTop-box.clientHeight<60, top=box.scrollTop, h='', day='', i, m, fs, j;
   for(i=0;i<r.messages.length;i++){ m=r.messages[i];
     if(dayOf(m.at)!==day){ day=dayOf(m.at); h+='<div class="ch-day">'+day+'</div>'; }
-    fs=''; for(j=0;j<(m.files||[]).length;j++) fs+=fileHtml(m.files[j]);
+    fs=''; for(j=0;j<(m.files||[]).length;j++) fs+=fileHtml(m.files[j], m);
     if(fs.indexOf('ch-th')>=0) fs='<div class="ch-gal'+(m.files.length===1?' one':'')+'">'+fs+'</div>';
     /* пустого пузыря не бывает: текста и вложения нет — значит, Instagram не отдал содержимое (пересланная публикация, альбом) */
-    if(!fs&&!m.text&&m.status!=='deleted') fs='<i>Вложение: Instagram его не передаёт — откройте в приложении.</i>';
-    h+='<div class="ch-b'+(m.dir==='out'?' out':'')+(m.status==='failed'?' bad':'')+'">'+fs+(m.status==='deleted'?'<i>сообщение удалено</i>':esc(m.text))+'<span class="m">'+esc(metaOf(m))+'</span></div>';
+    var toIg=(r.igUrl||r.username)?' <a href="#" onclick="openInsta(1);return false">Открыть в Instagram →</a>':'';
+    if(!fs&&!m.text&&m.status!=='deleted') fs='<i>Instagram не передаёт это сообщение.</i>'+toIg;
+    else if(/^Сообщение такого вида Instagram не передаёт/.test(m.text||'')){ fs+='<i>Instagram не передаёт это сообщение.</i>'+toIg; m={dir:m.dir,status:m.status,at:m.at,author:m.author,by:m.by,error:m.error,re:m.re,text:''}; }
+    h+='<div class="ch-b'+(m.dir==='out'?' out':'')+(m.status==='failed'?' bad':'')+'">'+fs+(m.status==='deleted'?'<i>сообщение удалено</i>':esc(m.text))+reHtml(m)+'<span class="m">'+esc(metaOf(m))+'</span></div>';
   }
   box.innerHTML=h||'<div class="empty">Сообщений нет.</div>';
   /* экран не прыгает: читали старое — остаёмся на месте, были внизу — остаёмся внизу */
@@ -298,7 +319,10 @@ function loadFeed(silent){
   return (silent?quiet:get)({vapi:'chatfeed', id:id}).then(function(r){
     if(id!==CUR) return;
     if(!r||!r.ok){ if(!silent) el('feed').innerHTML='<div class="note bad" style="display:block">'+esc(errText(r))+'</div>'; return; }
-    var last=r.messages[r.messages.length-1], key=r.messages.length+'|'+(last?last.id+last.status:'');
+    /* лента перерисовывается и когда сообщения те же, а изменилось дописанное позже: реакция клиента, разобранное вложение */
+    var last=r.messages[r.messages.length-1], extra=0, x;
+    for(x=0;x<r.messages.length;x++) extra+=(r.messages[x].re||[]).length*7+(r.messages[x].files||[]).length;
+    var key=r.messages.length+'|'+(last?last.id+last.status:'')+'|'+extra+'|'+(r.igUrl?1:0);
     var fresh=!FEED;
     FEED=r;
     el('dName').innerHTML=esc(r.title)+(r.username?'<i>@'+esc(r.username)+'</i>':'');
@@ -308,7 +332,10 @@ function loadFeed(silent){
     /* у старого диалога номера переписки ещё нет — сервер спросит Instagram один раз; до ответа ссылка ведёт по нику */
     if(r.igUrl===''&&!IGASKED[r.id]){ IGASKED[r.id]=1; quiet({vapi:'chatiglink', id:r.id}).then(function(x){ if(x&&x.ok&&x.url&&FEED&&FEED.id===r.id) FEED.igUrl=x.url; }, function(){}); }
     /* последнее слово за клиентом: можно снять диалог с ожидания — и вернуть, если нажали по ошибке */
-    el('bNoRep').style.display=(r.dir==='in'&&r.wait!==undefined)?'':'none';
+    el('bNoRep').style.display=(r.dir==='in'&&r.wait!==undefined&&!r.off)?'':'none';
+    el('bOff').style.display=r.off===undefined?'none':'';
+    el('bOff').textContent=r.off?'Вернуть в клиенты':'Не клиент';
+    el('bOff').title=r.off?'Диалог вернётся в общие списки':'Реклама или бот: убрать диалог из списков и больше не звать по нему менеджеров';
     el('bNoRep').textContent=r.wait?'Не требует ответа':'Вернуть в «Без ответа»';
     el('bNoRep').title=r.wait?'Убрать диалог из «Без ответа». Клиент напишет снова — диалог вернётся сам.':'Диалог снова будет ждать ответа';
     el('reply').style.display='flex'; el('block').style.display=r.block?'block':'none'; el('block').textContent=r.block||'';
@@ -323,10 +350,11 @@ function grow(){ var t=el('txt'); t.style.height='auto'; t.style.height=Math.min
 function keySend(e){ if(e.keyCode===13 && !e.shiftKey && window.innerWidth>860){ e.preventDefault(); send(); } }
 /* в любой момент: переписка с клиентом открывается в Instagram (на телефоне — в приложении); набранный текст едет в буфере */
 function noReply(){ if(!CUR||!FEED) return; act({vapi:'chatnoreply', id:CUR, on:FEED.wait?'1':'0'}); }
+function notClient(){ if(!CUR||!FEED) return; act({vapi:'chatnotclient', id:CUR, on:FEED.off?'0':'1'}); }
 var IGASKED={};
-function openInsta(){
+function openInsta(plain){
   if(!FEED||(!FEED.igUrl&&!FEED.username)) return;
-  var t=el('txt'), text=t.value.replace(/^\s+|\s+$/g,''), ok=false, tg=null, url=FEED.igUrl||('https://ig.me/m/'+FEED.username);
+  var t=el('txt'), text=plain?'':t.value.replace(/^\s+|\s+$/g,''), ok=false, tg=null, url=FEED.igUrl||('https://ig.me/m/'+FEED.username);
   if(text){
     try{ t.focus(); t.select(); ok=document.execCommand('copy'); }catch(e){}
     try{ if(navigator.clipboard&&navigator.clipboard.writeText){ navigator.clipboard.writeText(text).then(null,function(){}); ok=true; } }catch(e){}
