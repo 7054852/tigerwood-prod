@@ -146,8 +146,8 @@
   <div class="note" id="mnote" style="display:none"></div>
   <div class="ch-mats" id="mgrid"></div>
   <div class="dlg-btns"><span class="ch-msel" id="msel"></span><button class="sec" onclick="hide('matmodal')">Закрыть</button><button id="mOk" onclick="matTake()">В сообщение</button></div>
-  <input type="file" id="fOnce" accept="image/*,video/mp4,video/quicktime,video/webm" multiple style="display:none" onchange="filesPicked(this,false)">
-  <input type="file" id="fKeep" accept="image/*,video/mp4,video/quicktime,video/webm" multiple style="display:none" onchange="filesPicked(this,true)">
+  <input type="file" id="fOnce" accept="image/*,video/mp4,video/quicktime,video/webm" multiple style="display:none" onclick="this.value=''" onchange="filesPicked(this,false)">
+  <input type="file" id="fKeep" accept="image/*,video/mp4,video/quicktime,video/webm" multiple style="display:none" onclick="this.value=''" onchange="filesPicked(this,true)">
 </div></div>
 
 <!-- вопрос / выбор -->
@@ -454,7 +454,19 @@ function matView(id){ var w=window.open('about:blank','_blank'); get({vapi:'chat
 function matOff(id){ hide('askmodal'); post({vapi:'chatmatsave', id:id, off:1}).then(function(r){ if(!r||!r.ok){ oops(errText(r)); return; } loadMats().then(matDraw); }, function(e){ oops(netText(e)); }); }
 
 /* файл с устройства: маленькая картинка для выбора, отпечаток (чтобы один файл не грузить дважды), загрузка кусками */
-function readB64(blob, cb){ var fr=new FileReader(); fr.onload=function(){ var s=String(fr.result); cb(s.slice(s.indexOf(',')+1)); }; fr.onerror=function(){ cb(null); }; fr.readAsDataURL(blob); }
+/* файл читаем целиком, один раз и сразу после выбора: чтение кусками «по месту» срывается, когда файл лежит в облаке,
+   на подключённом телефоне или его уже убрали. Не прочитался — пробуем ещё раз и называем причину. */
+function readAll(file, cb, again){
+  var fr=new FileReader();
+  fr.onload=function(){ cb(new Uint8Array(fr.result), ''); };
+  fr.onerror=function(){ if(!again) return setTimeout(function(){ readAll(file, cb, true); }, 500); cb(null, (fr.error&&fr.error.name)||''); };
+  try{ fr.readAsArrayBuffer(file); }catch(e){ cb(null, (e&&e.name)||''); }
+}
+function readWhy(n){
+  if(n==='NotFoundError') return 'Файл не найден: его переместили или удалили после выбора. Выберите файл заново.';
+  return 'Устройство не дало прочитать файл'+(n?' ('+n+')':'')+'. Так бывает, когда файл лежит в облаке, на подключённом телефоне или открыт в другой программе. Сохраните его в «Загрузки» и выберите оттуда.';
+}
+function b64Of(u8, from, to){ var s='', i; for(i=from;i<to;i+=0x8000) s+=String.fromCharCode.apply(null, u8.subarray(i, Math.min(to, i+0x8000))); return btoa(s); }
 function shaOf(blob, cb){
   try{ if(!(window.crypto&&crypto.subtle&&blob.arrayBuffer)) return cb('');
     blob.arrayBuffer().then(function(b){ return crypto.subtle.digest('SHA-256', b); }).then(function(d){ var a=new Uint8Array(d), s='', i; for(i=0;i<a.length;i++) s+=(a[i]<16?'0':'')+a[i].toString(16); cb(s); }, function(){ cb(''); });
@@ -494,30 +506,37 @@ function fitImage(file, cb){
 }
 function upload(file0, keep, grp, onProg){
   return new Promise(function(res, rej){
-    fitImage(file0, function(file){ thumbOf(file, function(th){ shaOf(file, function(sha){
-      var name=file.name||file0.name||'файл', p={vapi:'chatupstart', name:name, mime:file.type, size:file.size, thumb:th, keep:keep?'1':''};
+    readAll(file0, function(u8, why){
+      if(!u8) return rej(new Error(readWhy(why)));
+      /* дальше работаем с копией в памяти: исходный файл больше не нужен */
+      var mem=new Blob([u8], {type:file0.type}); mem.name=file0.name;
+      fitImage(mem, function(file){
+        /* картинку могли пересохранить в JPEG — тогда берём её содержимое */
+        if(file!==mem) return readAll(file, function(b, w2){ if(!b) return rej(new Error(readWhy(w2))); go(file, b); });
+        go(file, u8);
+      });
+    });
+    function go(file, bytes){ thumbOf(file, function(th){ shaOf(file, function(sha){
+      var name=file.name||file0.name||'файл', size=bytes.length, p={vapi:'chatupstart', name:name, mime:file.type, size:size, thumb:th, keep:keep?'1':''};
       if(keep){ p.sha=sha; p.grp=grp||''; }
       post(p).then(function(r){
         if(!r||!r.ok) return rej(new Error(errText(r)));
         var off=0, tries=0;
         function next(){
-          readB64(file.slice(off, Math.min(file.size, off+r.chunk)), function(b64){
-            if(b64===null) return rej(new Error('Файл не читается с устройства.'));
-            post({vapi:'chatupchunk', up:r.up, off:off, b64:b64}).then(function(c){
-              if(!c||!c.ok) return rej(new Error(errText(c)));
-              tries=0; off=c.next; if(onProg) onProg(off/file.size);
-              if(c.done) return res({mat:c.mat, file:c.file, thumb:th, name:name, kind:/^video\//.test(file.type)?'video':'image'});
-              next();
-            }, function(e){ if(++tries>3) return rej(new Error(netText(e))); setTimeout(next, 1500); });
-          });
+          post({vapi:'chatupchunk', up:r.up, off:off, b64:b64Of(bytes, off, Math.min(size, off+r.chunk))}).then(function(c){
+            if(!c||!c.ok) return rej(new Error(errText(c)));
+            tries=0; off=c.next; if(onProg) onProg(off/size);
+            if(c.done) return res({mat:c.mat, file:c.file, thumb:th, name:name, kind:/^video\//.test(file.type)?'video':'image'});
+            next();
+          }, function(e){ if(++tries>3) return rej(new Error(netText(e))); setTimeout(next, 1500); });
         }
         next();
       }, function(e){ rej(new Error(netText(e))); });
-    }); }); });
+    }); }); }
   });
 }
 function filesPicked(inp, keep){
-  var fs=[], i; for(i=0;i<inp.files.length;i++) fs.push(inp.files[i]); inp.value='';
+  var fs=[], i; for(i=0;i<inp.files.length;i++) fs.push(inp.files[i]);
   if(!fs.length||UPBUSY) return;
   if(!keep) return upAll(fs, false, '');
   var gl='', seen={}, g;
