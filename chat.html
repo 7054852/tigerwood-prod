@@ -72,7 +72,7 @@
 .ch-reply .rw{ display:flex; gap:var(--s-2); align-items:flex-end; }
 .ch-reply textarea{ flex:1; min-height:var(--h-ctl); max-height:160px; resize:none; }
 .ch-reply .w{ font:var(--t-tiny); color:var(--muted); }
-.ch-reply .w a{ font:var(--t-small); display:inline-block; padding:var(--s-1) 0; margin-right:var(--s-2); white-space:nowrap; }
+.ch-reply .w a{ font:var(--t-small); display:inline-block; padding:var(--s-1) 0; margin-right:var(--s-4); white-space:nowrap; }
 .ch-side{ overflow:auto; padding:var(--s-3); display:flex; flex-direction:column; gap:var(--s-3); }
 .ch-side h4{ margin:0; font:var(--t-label); color:var(--muted); text-transform:uppercase; letter-spacing:.04em; }
 .ch-deal{ display:block; padding:var(--s-2); border:1px solid var(--line); border-radius:var(--r-ctl); color:var(--fg); text-decoration:none; }
@@ -126,7 +126,7 @@
       <div class="note warn" id="block" style="display:none"></div>
       <div class="ch-tray" id="tray" style="display:none"></div>
       <div class="rw" id="replyRow"><button class="sec" id="bClip" onclick="openMats()" title="Картинки и видео">📎</button><textarea id="txt" rows="1" placeholder="Ответ клиенту" oninput="grow()" onkeydown="keySend(event)" onpaste="pasteFiles(event)"></textarea><button id="bSend" onclick="send()">Отправить</button></div>
-      <div class="w"><a href="#" id="bIg" style="display:none" onclick="openInsta();return false" title="Открыть эту переписку в Instagram. Набранный текст скопируется — останется вставить.">В Instagram →</a> <span class="msg" id="sendMsg"></span></div>
+      <div class="w"><a href="#" id="bIg" style="display:none" onclick="openInsta();return false" title="Открыть эту переписку в Instagram. Набранный текст скопируется — останется вставить.">В Instagram →</a><a href="#" id="bNoRep" style="display:none" onclick="noReply();return false"></a> <span class="msg" id="sendMsg"></span></div>
     </div>
   </div>
   <div class="ch-pane side"><div class="ch-side" id="side"><div class="empty">Здесь будет клиент и его сделки.</div></div></div>
@@ -211,16 +211,18 @@ function leftText(ms){ if(ms<=0) return ''; var m=Math.floor(ms/60000), h=Math.f
 
 /* ══════════ список ══════════ */
 function setTab(t){ TAB=t; var bs=el('tabs').getElementsByTagName('button'); for(var i=0;i<bs.length;i++) bs[i].className=bs[i].getAttribute('data-t')===t?'on':''; renderList(); }
-function inTab(d){ return TAB==='all' || (TAB==='wait'&&d.dir==='in') || (TAB==='mine'&&d.mine) || (TAB==='sent'&&d.dir==='out'); }
+/* ждёт ли диалог ответа: последнее слово за клиентом и нет отметки «не требует ответа» (сервер без отметки отдаёт только dir) */
+function waitOf(d){ return d.wait===undefined?d.dir==='in':!!d.wait; }
+function inTab(d){ return TAB==='all' || (TAB==='wait'&&waitOf(d)) || (TAB==='mine'&&d.mine) || (TAB==='sent'&&d.dir==='out'); }
 function renderList(){
   var fit=find(el('q').value||''), h='', n=0, wait=0, i, d;
-  for(i=0;i<LIST.length;i++) if(LIST[i].dir==='in') wait++;
+  for(i=0;i<LIST.length;i++) if(waitOf(LIST[i])) wait++;
   el('nWait').style.display=wait?'':'none'; el('nWait').textContent=wait;
   for(i=0;i<LIST.length;i++){ d=LIST[i];
     if(!inTab(d) || !fit(d.title+' '+d.username+' '+d.client)) continue; n++;
     h+='<div class="ch-row'+(d.id===CUR?' on':'')+'" id="r-'+d.id+'" onclick="openDialog(\''+d.id+'\')">'
-      +'<span class="ch-dot'+(d.dir==='in'?'':' off')+'" title="'+(d.dir==='in'?'клиент ждёт ответа':'')+'"></span>'
-      +'<div class="t"><div class="n">'+esc(d.title)+'</div><div class="l'+(d.dir==='in'?' in':'')+'">'+(d.dir==='out'?'Вы: ':'')+esc(d.last)+'</div></div>'
+      +'<span class="ch-dot'+(waitOf(d)?'':' off')+'" title="'+(waitOf(d)?'клиент ждёт ответа':'')+'"></span>'
+      +'<div class="t"><div class="n">'+esc(d.title)+'</div><div class="l'+(waitOf(d)?' in':'')+'">'+(d.dir==='out'?'Вы: ':'')+esc(d.last)+'</div></div>'
       +'<div class="r"><span>'+when(d.lastAt)+'</span>'+(d.client?'<span class="pill ok" title="клиент в справочнике">'+esc(d.client.length>16?d.client.slice(0,15)+'…':d.client)+'</span>':'')+(d.assignee&&!d.mine?'<span>'+esc(d.assignee)+'</span>':'')+'</div></div>';
   }
   var box=el('list'), top=box.scrollTop;
@@ -303,6 +305,10 @@ function loadFeed(silent){
     el('dWho').innerHTML=r.mine?'<span class="pill acc">веду я</span>':(r.assignee?'<span class="pill muted">'+esc(r.assignee)+'</span>':'');
     el('bSide').style.display='';
     el('bIg').style.display=/^[A-Za-z0-9._]+$/.test(r.username||'')?'':'none';
+    /* последнее слово за клиентом: можно снять диалог с ожидания — и вернуть, если нажали по ошибке */
+    el('bNoRep').style.display=(r.dir==='in'&&r.wait!==undefined)?'':'none';
+    el('bNoRep').textContent=r.wait?'Не требует ответа':'Вернуть в «Без ответа»';
+    el('bNoRep').title=r.wait?'Убрать диалог из «Без ответа». Клиент напишет снова — диалог вернётся сам.':'Диалог снова будет ждать ответа';
     el('reply').style.display='flex'; el('block').style.display=r.block?'block':'none'; el('block').textContent=r.block||'';
     el('replyRow').style.display=r.block?'none':'flex';
     trayDraw();
@@ -314,6 +320,7 @@ function loadFeed(silent){
 function grow(){ var t=el('txt'); t.style.height='auto'; t.style.height=Math.min(160,t.scrollHeight+2)+'px'; }
 function keySend(e){ if(e.keyCode===13 && !e.shiftKey && window.innerWidth>860){ e.preventDefault(); send(); } }
 /* в любой момент: переписка с клиентом открывается в Instagram (на телефоне — в приложении); набранный текст едет в буфере */
+function noReply(){ if(!CUR||!FEED) return; act({vapi:'chatnoreply', id:CUR, on:FEED.wait?'1':'0'}); }
 function openInsta(){
   if(!FEED||!FEED.username) return;
   var t=el('txt'), text=t.value.replace(/^\s+|\s+$/g,''), ok=false, tg=null, url='https://ig.me/m/'+FEED.username;
