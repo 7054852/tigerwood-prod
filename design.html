@@ -100,15 +100,19 @@ function start(){ api({vapi:'dsme'}).then(function(r){ if(!r.ok) return say(r.er
 function spaces(){ V=null; VV=null; SP=null; clearTimeout(T); say(''); el('tabs').innerHTML='';
   el('bar').innerHTML='<span class="nm">Области клиентов</span><div class="end"><button onclick="spNew()">＋ Новая область</button></div>';
   api({vapi:'dsspaces'}).then(function(r){ if(!r.ok) return say(r.error,'bad'); spDraw(r); }); }
-function spDraw(r){ SPS=r.rows; var h=SPS.map(function(s,i){
+function spDraw(r){ SPS=r.rows; PROTO=r.proto||null; var h=SPS.map(function(s,i){
     var ppl=s.members.map(function(m){ return esc(m.name)+' <button class="gho sm" title="Убрать из области" onclick="memOff(\''+m.id+'\',\''+esc(m.name).replace(/'/g,'')+'\')">×</button>'; }).join(' ');
     var ks=s.keys.filter(function(k){ return k.kind==='mcp'; }).map(function(k){ return '«'+esc(k.name)+'» ···'+esc(k.hint)+' · '+(k.usedAt?'работал '+when(k.usedAt):'ещё не работал')+' <button class="gho sm" onclick="keyOff(\''+k.id+'\')">отозвать</button>'; }).join('<br>');
     return '<tr><td><button class="gho" onclick="spOpen('+i+')"><b>'+esc(s.name)+'</b></button></td><td class="num">'+s.projects+'</td>'
       +'<td><span class="mono">'+n1(s.markupPct)+' %</span> · '+(s.currency==='EUR'?'€':'руб.')+' · <span class="pill '+(s.open?'ok':'mute')+'" title="Возможности производства, цены материалов и перечень крепежа для ИИ клиента">'+(s.open?'открыто':'закрыто')+'</span> <button class="gho sm" onclick="spEdit('+i+')">изменить</button></td>'
       +'<td>'+(ppl||'<span class="sub2">никого</span>')+' <button class="gho sm" onclick="keyNew('+i+',\'invite\')">＋ пригласить</button></td>'
       +'<td>'+(ks||'<span class="sub2">нет</span>')+' <button class="gho sm" onclick="keyNew('+i+',\'mcp\')">＋ выдать ключ</button></td></tr>'; }).join('');
-  el('bd').innerHTML=h?'<div class="tbl-wrap"><table class="tbl sm"><thead><tr><th>Область</th><th class="num">Проектов</th><th>Надбавка на материалы · знания о производстве</th><th>Люди</th><th>Ключи ИИ</th></tr></thead><tbody>'+h+'</tbody></table></div>'
-    :'<div class="empty">Областей ещё нет. Область — отдельное место клиента: его проекты изделий, люди и ключ для его ИИ</div>'; }
+  el('bd').innerHTML=(PROTO?'<p class="sub2" style="margin:0 0 var(--s-2)">Прототип: прибыль '+n1(PROTO.profitPct)+' % · рабочий остаток листа — кусок от '+PROTO.restMin+' мм <button class="gho sm" onclick="protoEdit()">изменить</button></p>':'')+(h?'<div class="tbl-wrap"><table class="tbl sm"><thead><tr><th>Область</th><th class="num">Проектов</th><th>Надбавка на материалы · знания о производстве</th><th>Люди</th><th>Ключи ИИ</th></tr></thead><tbody>'+h+'</tbody></table></div>'
+    :'<div class="empty">Областей ещё нет. Область — отдельное место клиента: его проекты изделий, люди и ключ для его ИИ</div>'); }
+var PROTO=null;
+function protoEdit(){ dlg('Цена прототипа','<div class="frm"><label>Прибыль прототипа, %<input id="prP" inputmode="decimal" value="'+n1(PROTO.profitPct)+'"></label><label>Рабочий остаток листа: короткая сторона от, мм<input id="prR" inputmode="numeric" value="'+PROTO.restMin+'"></label></div>'
+  +'<p class="sub2">Прототип — одна штука до партии. Фанера считается по занятой части листа: прямоугольный кусок не уже этого размера забираем себе, остальное идёт в цену. Клиент видит одну сумму, прибыль — нет.</p>','<button onclick="protoSave()">Сохранить</button>'); }
+function protoSave(){ api({vapi:'dsprotoset',profit:el('prP').value,rest:el('prR').value}).then(function(r){ if(!r.ok) return say(r.error,'bad'); shut(); say(''); spDraw(r); }); }
 function spOpen(i){ SP={id:SPS[i].id,name:SPS[i].name}; projects(); }
 function spForm(s){ return '<div class="frm"><label class="w">Название — обычно имя клиента<input id="spN" value="'+esc(s?s.name:'')+'"></label><label>Надбавка на материалы и крепёж, %<input id="spM" inputmode="decimal" value="'+(s?n1(s.markupPct):'0')+'"></label>'
   +'<label>Валюта оценки<select id="spC"><option value="EUR"'+(s&&s.currency==='BYN'?'':' selected')+'>евро</option><option value="BYN"'+(s&&s.currency==='BYN'?' selected':'')+'>рубли</option></select></label></div>'
@@ -262,7 +266,9 @@ function estHtml(){ var s=D(), e=s.est, o=s.own, h='', mn=function(x){ return es
   if(!e) return '<div class="empty">Оценка появится, когда в проекте будут детали</div>';
   // версия, сохранённая до лесенки: у неё только крупные строки и итог
   if(!e.steps) return '<div class="cd"><h3>Оценка за штуку · на день сохранения версии</h3>'+(e.lines||[]).map(function(l){ return '<div class="sum"><span>'+esc(l.title)+'</span><span>'+mn(l.sum)+'</span></div>'; }).join('')+'<div class="sum t"><span>Итого, партия '+e.n+'</span><span>'+mn(e.total)+'</span></div><p class="sub2">Оценка прежнего вида: сохраните версию заново, чтобы увидеть себестоимость по ступеням.</p></div>';
-  h+='<div class="two"><div class="cd"><h3>Себестоимость за штуку'+(VV?' · на день сохранения версии':'')+'</h3>'+e.steps.map(function(st){
+  h+='<div class="two"><div class="cd"><h3>Себестоимость за штуку'+(VV?' · на день сохранения версии':'')+'</h3>'
+    +(VV?'':'<label style="display:flex;gap:var(--s-2);align-items:center;margin:0 0 var(--s-2)"><input type="checkbox" style="width:auto" '+(e.assembled?'checked ':'')+'onchange="put({data:{assembled:this.checked}})"> Отгружать собранным</label>')
+    +e.steps.map(function(st){
       return '<div class="st"><div class="sum t"><span>'+esc(st.title)+'</span><span>'+(st.sum||!e.partial?mn(st.sum):'<span class="sub2">уточняется</span>')+'</span></div><div class="sub2">'+esc(st.why)+'</div>'
         +(st.rows.length>1||(st.rows[0]&&st.rows[0].items)?st.rows.map(function(r){ return '<div class="sum"><span>'+esc(r.title)+'</span><span>'+mn(r.sum)+'</span></div>'
           +(r.items||[]).map(function(x){ return '<div class="sum it"><span>'+esc(x.name)+(x.qty?' · '+esc(x.qty):'')+'</span><span>'+mn(x.sum)+'</span></div>'; }).join(''); }).join(''):'')+'</div>'; }).join('')
@@ -270,12 +276,17 @@ function estHtml(){ var s=D(), e=s.est, o=s.own, h='', mn=function(x){ return es
     +((e.notes||[]).length?'<div class="sub2" style="margin-top:var(--s-1)">'+e.notes.map(function(x){ return '<div>'+esc(x)+'</div>'; }).join('')+'</div>':'')
     +(e.stale?'<div class="note warn" style="margin-top:var(--s-2)">Листы не разложены или раскладка старая — листовой материал в оценке не точен. Откройте «Раскладку» и разложите.</div>':'')
     +(e.partial?'<div class="note warn" style="margin-top:var(--s-2)"><div><b>Оценка неполная</b>'+e.open.map(function(x){ return '<div>'+esc(x)+'</div>'; }).join('')+'</div></div>':'')
-    +'<p class="sub2" style="margin:var(--s-2) 0 0">Предварительно, до образца. Это себестоимость производства; цену продажи называет Tigerwood.</p></div>';
+    +'<p class="sub2" style="margin:var(--s-2) 0 0">Предварительно, до образца. Это себестоимость производства; цену продажи называет Tigerwood.</p>'
+    +(e.proto?'<div class="sum t" style="margin-top:var(--s-3)"><span>Изготовление прототипа · 1 шт'+(e.proto.partial?' · без неуточнённого':'')+'</span><span>'+mn(e.proto.sum)+'</span></div><div class="sub2">'+esc(e.proto.note)+'</div>':'')+'</div>';
   h+='<div>'+(e.top&&e.top.length?'<div class="cd" style="margin-bottom:var(--s-3)"><h3>Что дороже всего</h3>'+e.top.map(function(x){ return '<div class="sum"><span>'+esc(x.title)+' <span class="sub2">'+esc(x.step.toLowerCase())+'</span></span><span>'+mn(x.sum)+'</span></div>'; }).join('')+'</div>':'')
     +(e.sheets.length?'<div class="cd" style="margin-bottom:var(--s-3)"><h3>Листы</h3>'+e.sheets.map(function(x){ return '<div class="sum"><span>'+esc(x.sheet)+'</span><span>'+esc(x.qty||'не разложено')+'</span></div>'; }).join('')+'</div>':'');
   if(o) h+='<div class="cd"><h3>Наша разбивка · клиент не видит</h3><div class="sum"><span>Материалы по нашей расчётной цене</span><span>'+m2(o.mat)+' руб.</span></div><div class="sum"><span>Работа</span><span>'+m2(o.labor)+' руб.</span></div><div class="sum"><span>Себестоимость наша</span><span>'+m2(o.cost)+' руб.</span></div>'
     +(o.costClient!=null?'<div class="sum"><span>Себестоимость для клиента · материалы +'+n1(o.matPct)+' %</span><span>'+m2(o.costClient)+' руб.</span></div>':'')
     +'<div class="sum t"><span>Цена при желаемой прибыли</span><span>'+m2(o.target)+' руб.'+(o.targetEur!=null?' · '+String(o.targetEur).replace('.',',')+' €':'')+'</span></div>'
+    +(o.proto?'<div class="sum t" style="margin-top:var(--s-3)"><span>Прототип · 1 шт</span><span></span></div>'
+      +o.proto.sheets.map(function(x){ return '<div class="sum it"><span>'+esc(x.sheet)+' · '+(x.whole?'лист целиком — раскладку запустить заново':'занято '+Math.round(x.used*100)+' %'+(x.keep?' · забираем '+esc(x.keep):' · рабочего остатка нет'))+'</span><span>'+(x.sum==null?'—':m2(x.sum)+' руб.')+'</span></div>'; }).join('')
+      +'<div class="sum"><span>Материалы на 1 шт, без коробки</span><span>'+m2(o.proto.mat)+' руб.</span></div><div class="sum"><span>Работа, без упаковки</span><span>'+m2(o.proto.labor)+' руб.</span></div>'
+      +'<div class="sum"><span>Себестоимость прототипа</span><span>'+m2(o.proto.cost)+' руб.</span></div><div class="sum t"><span>Цена прототипа · прибыль '+n1(o.proto.profitPct)+' %</span><span>'+m2(o.proto.target)+' руб.</span></div>':'')
     +(o.gaps?'<div class="note warn" style="margin-top:var(--s-2)">Не посчитано позиций: '+o.gaps+'. Откройте расчёт и выберите детали-ориентиры для работы и похожий товар для упаковки.</div>':'')
     +(VV?'':'<p style="margin:var(--s-2) 0 0"><a class="btn sec sm" href="newcalc.html?id='+V.id+'">Открыть в «Расчёте нового изделия»</a></p>')+'</div>';
   return h+'</div></div>'; }
