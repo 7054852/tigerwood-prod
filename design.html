@@ -8,7 +8,7 @@
 <script src="tw-config.js"></script>
 <script src="tw-3d.js?v=2026121902"></script>
 <title>Тигервуд — Разработка изделий</title>
-<!-- Области клиентов (владелец 29–30.12.2026): клиент ведёт проекты изделий — черновик и версии-снимки, 3D, раскладка на лист, крупная оценка.
+<!-- Области клиентов (владелец 29–30.12.2026): клиент ведёт проекты изделий — черновик и версии-снимки, 3D, раскладка на лист, себестоимость лесенкой, проверки сервера, документация.
      Мы видим то же и свою разбивку. Считает сервер (prohub/src/design, vapi ds*); ИИ клиента работает через MCP теми же функциями.
      Страница открывается и у клиента в Telegram — ES5. -->
 <style>
@@ -46,6 +46,12 @@
   .post img, .post video{ max-width:100%; max-height:360px; border-radius:var(--r-xs); display:block; margin-top:var(--s-2); }
   .frm{ display:grid; grid-template-columns:1fr 1fr; gap:var(--s-2) var(--s-3); } .frm label{ display:block; font:var(--t-small); color:var(--muted); min-width:0; } .frm input, .frm select{ width:100%; box-sizing:border-box; } .frm .w{ grid-column:1 / -1; }
   #bd .tbl-wrap{ max-height:none; } td.num{ white-space:nowrap; } .tbl select{ margin:0; min-width:170px; }
+  .sum.it{ font:var(--t-small); color:var(--muted); padding:0 0 0 var(--s-3); } .sum.big{ font:var(--t-heading); }
+  .st{ padding:0 0 var(--s-2); } .st .sub2{ margin:0 0 var(--s-1); }
+  .rule{ padding:var(--s-2) 0; border-top:1px solid var(--line); } .rule .rh{ display:flex; gap:var(--s-2); align-items:center; flex-wrap:wrap; } .rule .chk{ padding-left:var(--s-3); }
+  .doc{ overflow-wrap:anywhere; } .doc table{ overflow-wrap:normal; } .doc h2{ font:var(--t-heading); margin:var(--s-3) 0 var(--s-2); } .doc h3, .doc h4{ font:var(--t-strong); margin:var(--s-3) 0 var(--s-1); } .doc p, .doc ul{ margin:0 0 var(--s-2); } .doc ul{ padding-left:var(--s-4); }
+  .doc code, .doc pre{ font:var(--t-mono); background:var(--bg2); border-radius:var(--r-xs); } .doc code{ padding:1px 4px; } .doc pre{ padding:var(--s-2); white-space:pre-wrap; margin:0 0 var(--s-2); }
+  .dtop{ display:flex; gap:var(--s-1); flex-wrap:wrap; margin:0 0 var(--s-3); }
   @media (max-width:760px){ .two, .frm{ grid-template-columns:1fr; } .nm{ max-width:none; } }
 </style>
 </head>
@@ -56,7 +62,7 @@
 <div id="msg" role="status"></div>
 <div id="bd"><div class="empty">Загрузка…</div></div>
 <datalist id="dlmat"></datalist><datalist id="dlsheet"></datalist><datalist id="dlpaint"></datalist>
-<input type="file" id="fc" accept=".dxf,.tap,.nc,.txt" style="display:none" onchange="addDxf(this)">
+<input type="file" id="fc" accept=".dxf,.svg,.tap,.nc,.txt" style="display:none" onchange="addDxf(this)">
 <input type="file" id="ff" style="display:none" onchange="addFile(this)">
 <div class="scrim" id="dlg" style="display:none"><div class="modal dlg md"><h3 id="dlgT"></h3><div id="dlgB"></div><div class="dlg-btns" id="dlgF"></div></div></div>
 <script>
@@ -71,7 +77,7 @@ function esc(s){ return String(s==null?'':s).replace(/[&<>"]/g,function(c){retur
 function num(v){ var n=Number(String(v==null?'':v).replace(',','.').replace(/\s/g,'')); return isFinite(n)?n:0; }
 function n1(x){ return String(Math.round(x*10)/10).replace('.',','); }
 function m2(x){ if(x==null) return '—'; var s=Math.abs(x).toFixed(2).split('.'); return (x<0?'−':'')+s[0].replace(/\B(?=(\d{3})+(?!\d))/g,' ')+','+s[1]; }
-function money(x,cur){ return x==null?'—':'≈ '+String(x).replace('.',',')+' '+(cur==='EUR'?'€':'руб.'); }
+function money(x,cur){ return x==null?'—':m2(x)+' '+(cur==='EUR'?'€':'руб.'); }
 function when(t){ var d=new Date(t), z=function(n){ return (n<10?'0':'')+n; }; return z(d.getDate())+'.'+z(d.getMonth()+1)+' · '+z(d.getHours())+':'+z(d.getMinutes()); }
 function qs(p){ if(TOK) p.tok=TOK; p.app=APP; if(TGID) p.tgid=TGID; return Object.keys(p).map(function(k){ return k+'='+encodeURIComponent(p[k]==null?'':p[k]); }).join('&'); }
 var LD=0; function load(on){ LD=Math.max(0,LD+(on?1:-1)); el('twload').style.display=LD?'block':'none'; }
@@ -98,18 +104,19 @@ function spDraw(r){ SPS=r.rows; var h=SPS.map(function(s,i){
     var ppl=s.members.map(function(m){ return esc(m.name)+' <button class="gho sm" title="Убрать из области" onclick="memOff(\''+m.id+'\',\''+esc(m.name).replace(/'/g,'')+'\')">×</button>'; }).join(' ');
     var ks=s.keys.filter(function(k){ return k.kind==='mcp'; }).map(function(k){ return '«'+esc(k.name)+'» ···'+esc(k.hint)+' · '+(k.usedAt?'работал '+when(k.usedAt):'ещё не работал')+' <button class="gho sm" onclick="keyOff(\''+k.id+'\')">отозвать</button>'; }).join('<br>');
     return '<tr><td><button class="gho" onclick="spOpen('+i+')"><b>'+esc(s.name)+'</b></button></td><td class="num">'+s.projects+'</td>'
-      +'<td><span class="mono">'+n1(s.markupPct)+' %</span> · '+(s.currency==='EUR'?'€':'руб.')+' <button class="gho sm" onclick="spEdit('+i+')">изменить</button></td>'
+      +'<td><span class="mono">'+n1(s.markupPct)+' %</span> · '+(s.currency==='EUR'?'€':'руб.')+' · <span class="pill '+(s.open?'ok':'mute')+'" title="Возможности производства, цены материалов и перечень крепежа для ИИ клиента">'+(s.open?'открыто':'закрыто')+'</span> <button class="gho sm" onclick="spEdit('+i+')">изменить</button></td>'
       +'<td>'+(ppl||'<span class="sub2">никого</span>')+' <button class="gho sm" onclick="keyNew('+i+',\'invite\')">＋ пригласить</button></td>'
       +'<td>'+(ks||'<span class="sub2">нет</span>')+' <button class="gho sm" onclick="keyNew('+i+',\'mcp\')">＋ выдать ключ</button></td></tr>'; }).join('');
-  el('bd').innerHTML=h?'<div class="tbl-wrap"><table class="tbl sm"><thead><tr><th>Область</th><th class="num">Проектов</th><th>Наценка · клиент не видит</th><th>Люди</th><th>Ключи ИИ</th></tr></thead><tbody>'+h+'</tbody></table></div>'
+  el('bd').innerHTML=h?'<div class="tbl-wrap"><table class="tbl sm"><thead><tr><th>Область</th><th class="num">Проектов</th><th>Надбавка на материалы · знания о производстве</th><th>Люди</th><th>Ключи ИИ</th></tr></thead><tbody>'+h+'</tbody></table></div>'
     :'<div class="empty">Областей ещё нет. Область — отдельное место клиента: его проекты изделий, люди и ключ для его ИИ</div>'; }
 function spOpen(i){ SP={id:SPS[i].id,name:SPS[i].name}; projects(); }
-function spForm(s){ return '<div class="frm"><label class="w">Название — обычно имя клиента<input id="spN" value="'+esc(s?s.name:'')+'"></label><label>Наценка к нашей цене, %<input id="spM" inputmode="decimal" value="'+(s?n1(s.markupPct):'0')+'"></label>'
+function spForm(s){ return '<div class="frm"><label class="w">Название — обычно имя клиента<input id="spN" value="'+esc(s?s.name:'')+'"></label><label>Надбавка на материалы и крепёж, %<input id="spM" inputmode="decimal" value="'+(s?n1(s.markupPct):'0')+'"></label>'
   +'<label>Валюта оценки<select id="spC"><option value="EUR"'+(s&&s.currency==='BYN'?'':' selected')+'>евро</option><option value="BYN"'+(s&&s.currency==='BYN'?' selected':'')+'>рубли</option></select></label></div>'
-  +'<p class="sub2">Клиент видит итог уже с наценкой. Саму наценку и нашу разбивку он не видит.</p>'; }
+  +'<label class="w" style="display:flex;gap:var(--s-2);align-items:center;margin-top:var(--s-2)"><input type="checkbox" id="spO" style="width:auto"'+(s&&s.open?' checked':'')+'> Открыть клиенту и его ИИ возможности производства, цены материалов и перечень крепежа</label>'
+  +'<p class="sub2">Клиент видит себестоимость: материалы — по нашей расчётной цене с этой надбавкой, работа — как есть. Саму надбавку, нашу разбивку и цену продажи он не видит.</p>'; }
 function spNew(){ dlg('Новая область',spForm(null),'<button onclick="spSave(\'\')">Создать</button>'); el('spN').focus(); }
 function spEdit(i){ dlg('Область «'+SPS[i].name+'»',spForm(SPS[i]),'<button onclick="spSave(\''+SPS[i].id+'\')">Сохранить</button>'); }
-function spSave(id){ api({vapi:'dsspaceset',id:id,name:el('spN').value,markup:el('spM').value,currency:el('spC').value}).then(function(r){ if(!r.ok) return say(r.error,'bad'); shut(); say(''); spDraw(r); }); }
+function spSave(id){ api({vapi:'dsspaceset',id:id,name:el('spN').value,markup:el('spM').value,currency:el('spC').value,open:el('spO').checked?'1':'0'}).then(function(r){ if(!r.ok) return say(r.error,'bad'); shut(); say(''); spDraw(r); }); }
 function keyNew(i,kind){ var s=SPS[i]; api({vapi:'dskeynew',space:s.id,kind:kind}).then(function(r){ if(!r.ok) return say(r.error,'bad'); spDraw(r);
     if(kind==='invite') return dlg('Приглашение в область «'+s.name+'»',(r.link?'<p>Отправьте эту ссылку человеку клиента. Он откроет её в Telegram, нажмёт «Запустить» и получит кнопку «Открыть область».</p><p><span class="mono" id="kv">'+esc(r.link)+'</span></p>'
         :'<div class="note warn">На этой площадке бот Telegram не подключён — ссылку собрать не из чего. Код приглашения: <span class="mono" id="kv">'+esc(r.key)+'</span></div>')+'<p class="sub2">Ссылка действует 14 дней, по ней могут войти несколько человек. Каждого видно в колонке «Люди», убрать — крестиком.</p>','<button onclick="copy(\'kv\')">Скопировать</button>');
@@ -124,11 +131,28 @@ function memOff(id,name){ if(!confirm('Убрать '+name+' из области
 
 // ═══ проекты ═══
 function projects(){ V=null; VV=null; clearTimeout(T); say(''); el('tabs').innerHTML='';
-  el('bar').innerHTML=(ME.staff?'<button class="back sm" onclick="spaces()">← Области</button>':'')+'<span class="nm">'+esc(SP.name)+'</span><div class="end"><button onclick="make()">＋ Новый проект</button></div>';
+  el('bar').innerHTML=(ME.staff?'<button class="back sm" onclick="spaces()">← Области</button>':'')+'<span class="nm">'+esc(SP.name)+'</span><div class="end"><button class="sec" onclick="docs()" title="То, что читает ИИ клиента: формат изделия, проверки, образцы, возможности производства">Документация</button><button onclick="make()">＋ Новый проект</button></div>';
   api({vapi:'dslist',space:SP.id}).then(function(r){ if(V) return; if(!r.ok){ el('bd').innerHTML=''; return say(r.error,'bad'); } LIST=r.rows;
     el('bd').innerHTML=LIST.length?'<div class="cards">'+LIST.map(function(x){ return '<button class="cc" onclick="open1(\''+x.id+'\')"><b>'+esc(x.name)+'</b><span class="sub2">'+(x.parts?'деталей: '+x.parts:'деталей ещё нет')+' · '+(x.versions?'версий: '+x.versions:'версий нет')+'</span>'
       +'<span>'+(x.label?'<span class="pill '+LCL[x.label]+'">'+LBL[x.label]+'</span> ':'')+(x.total!=null?esc(money(x.total,x.cur)):'')+'</span></button>'; }).join('')+'</div>'
       :'<div class="empty">Проектов пока нет. Проект — одно изделие: черновик и его сохранённые версии</div>'; }); }
+// ─── документация: тот же текст, что читает ИИ клиента ───
+var DOCS=[];
+function docs(id){ api({vapi:'dsdocs',space:SP?SP.id:'',topic:id||''}).then(function(r){ if(!r.ok) return say(r.error,'bad'); if(r.topics){ DOCS=r.topics; return docs('start'); }
+    dlg('Документация · версия '+r.version,'<div class="dtop">'+DOCS.map(function(t){ return '<button class="'+(t.id===r.topic?'':'sec ')+'sm" title="'+esc(t.about)+'" onclick="docs(\''+t.id+'\')">'+esc(t.title)+'</button>'; }).join('')+'</div><div class="doc">'+md(r.text)+'</div>'); }); }
+// разметка текста базы знаний: заголовки, списки, таблицы, код — больше там ничего нет
+function md(t){ var out=[], code=false, tb=[], li=[];
+  var inl=function(x){ return esc(x).replace(/`([^`]+)`/g,'<code>$1</code>').replace(/\*\*([^*]+)\*\*/g,'<b>$1</b>'); };
+  var flush=function(){ if(li.length){ out.push('<ul>'+li.join('')+'</ul>'); li=[]; }
+    if(tb.length){ out.push('<div class="tbl-wrap"><table class="tbl sm">'+tb.map(function(r,i){ return '<tr>'+r.map(function(c){ return (i?'<td>':'<th>')+inl(c)+(i?'</td>':'</th>'); }).join('')+'</tr>'; }).join('')+'</table></div>'); tb=[]; } };
+  t.split('\n').forEach(function(l){ var m;
+    if(/^```/.test(l)){ flush(); out.push(code?'</pre>':'<pre>'); code=!code; return; }
+    if(code){ out.push(esc(l)+'\n'); return; }
+    if((m=/^(#{1,3})\s+(.*)$/.exec(l))){ flush(); out.push('<h'+(m[1].length+1)+'>'+inl(m[2])+'</h'+(m[1].length+1)+'>'); return; }
+    if(/^\|/.test(l)){ if(li.length) flush(); if(!/^\|[\s\-|]+\|$/.test(l)) tb.push(l.replace(/^\||\|$/g,'').split('|').map(function(c){ return c.trim(); })); return; }
+    if((m=/^(?:-|\d+\.)\s+(.*)$/.exec(l))){ if(tb.length) flush(); li.push('<li>'+inl(m[1])+'</li>'); return; }
+    flush(); if(l.trim()) out.push('<p>'+inl(l)+'</p>'); });
+  flush(); if(code) out.push('</pre>'); return out.join(''); }
 function make(){ var n=prompt('Как назвать изделие?','Новое изделие'); if(n==null) return; api({vapi:'dsnew',space:SP.id,name:n}).then(function(r){ if(!r.ok) return say(r.error,'bad'); TAB='parts'; show(r); }); }
 function open1(id){ clearTimeout(T); VV=null; api({vapi:'dsget',id:id,as:ASCL?'client':''}).then(function(r){ if(!r.ok) return say(r.error,'bad'); show(r); }); }
 
@@ -150,11 +174,11 @@ function bar(){ var h, has=V.data&&V.data.parts.length;
     +'<div class="end">'+(ME.staff?'<button class="'+(ASCL?'':'sec ')+'sm" aria-pressed="'+ASCL+'" onclick="ASCL=!ASCL;open1(V.id)" title="Показать проект так, как его видит клиент">Как видит клиент</button>':'')
     +(has?'<button class="sec sm" onclick="open3d()">3D</button>':'')+(V.versions.length?'<button class="sec sm" onclick="cmp()">Сравнить две</button>':'')+(has&&!busy()?'<button class="sm" onclick="vSave()">Сохранить версию</button>':'')+'</div>'; }
   el('bar').innerHTML=h; }
-function tabs(){ var t=[['parts','Детали'],['lay','Раскладка'],['est','Оценка']]; if(!VV) t.push(['vers','Версии'+(V.versions.length?' · '+V.versions.length:'')],['talk','Обсуждение'+(V.posts?' · '+V.posts:'')]);
+function tabs(){ var c=D().checks, t=[['parts','Детали'],['lay','Раскладка'],['est','Оценка'],['chk','Проверки'+(c?(c.ok?' ✓':' · '+(c.bad+c.warn+c.ask)):'')]]; if(!VV) t.push(['vers','Версии'+(V.versions.length?' · '+V.versions.length:'')],['talk','Обсуждение'+(V.posts?' · '+V.posts:'')]);
   if(VV&&(TAB==='vers'||TAB==='talk')) TAB='parts';
   el('tabs').innerHTML='<div class="tabs">'+t.map(function(x){ return '<button class="'+(TAB===x[0]?'on':'')+'" onclick="TAB=\''+x[0]+'\';tabs();paint()">'+x[1]+'</button>'; }).join('')+'</div>'; }
 // имя не «body»: в onclick разметки «body» — это document.body, вызов падал и вкладки не переключались
-function paint(){ say(''); el('bd').innerHTML=TAB==='lay'?layHtml():TAB==='est'?estHtml():TAB==='vers'?versHtml():TAB==='talk'?'<div class="empty">Загрузка…</div>':partsHtml(); if(TAB==='talk') talk(); }
+function paint(){ say(''); el('bd').innerHTML=TAB==='lay'?layHtml():TAB==='est'?estHtml():TAB==='chk'?chkHtml():TAB==='vers'?versHtml():TAB==='talk'?'<div class="empty">Загрузка…</div>':partsHtml(); if(TAB==='talk') talk(); }
 function put(p){ p.vapi='dssave'; p.id=V.id; p.rev=V.rev; p.as=ASCL?'client':''; if(p.data) p.data=JSON.stringify(p.data);
   return api(p).then(function(r){ if(!r.ok){ say(r.error,'bad'); if(r.stale) open1(V.id); return; } shut(); show(r); }); }
 function stop(){ api({vapi:'dsstop',id:V.id},1); }
@@ -167,18 +191,28 @@ function pic(p){ var g=p.geo; if(p.kind==='stick') return p.L>0&&p.D>0?'<svg vie
   if(p.kind==='buy') return '<span class="sub2">покупное</span>'; if(!g||!g.ok||!g.d) return '<span class="sub2">'+esc(g&&g.err||'нет контура')+'</span>';
   var m=Math.max(g.L,g.B)*0.02; return '<svg viewBox="'+(-m)+' '+(-m)+' '+(g.L+2*m)+' '+(g.B+2*m)+'"><g transform="translate(0,'+g.B+') scale(1,-1)">'+shape(g)+'</g></svg>'; }
 function dims(p){ return p.kind==='stick'?'⌀'+n1(p.D)+' × '+n1(p.L)+' мм':p.kind==='buy'?'':n1(p.L)+' × '+n1(p.B)+' × '+n1(p.T)+' мм'; }
-function partsHtml(){ var d=D().data||{parts:[],hw:[],checks:[]}, r=ro(), ck=d.checks||[], lv={}, h='';
-  ck.forEach(function(c){ if(c.part&&(c.level==='bad'||!lv[c.part])) lv[c.part]=c.level; });
+function partsHtml(){ var d=D().data||{parts:[],hw:[]}, r=ro(), ck=(D().checks||{list:[]}).list, lv={}, h='';
+  // рамка детали: красная — ошибка, жёлтая — замечание или «согласовать»
+  ck.forEach(function(c){ if(c.part&&c.level!=='note'&&(c.level==='bad'||!lv[c.part])) lv[c.part]=c.level==='bad'?'bad':'warn'; });
   h+='<div class="blk"><div class="sh"><h2>Детали</h2>'+(d.parts.length?'<span class="sub2">на одно изделие: '+d.parts.reduce(function(a,p){ return a+p.qty; },0)+' шт</span>':'')
-    +(r?'':'<div class="end"><button class="sec sm" onclick="el(\'fc\').click()" title="Чертёж DXF: каждый замкнутый контур станет деталью">Из чертежа DXF</button><button class="sec sm" onclick="partEdit(-1)">＋ Деталь</button></div>')+'</div>'
-    +(d.parts.length?'<div class="parts">'+d.parts.map(function(p,i){ var inner='<span class="pic">'+pic(p)+'</span><b>'+esc(p.name)+'</b><span class="sub2">'+p.qty+' шт'+(dims(p)?' · '+dims(p):'')+'</span><span class="sub2">'+esc(p.mat||'материал не выбран')+(p.kind==='buy'?'':' · '+coatRu(p.coat))+'</span>';
+    +(r?'':'<div class="end"><button class="sec sm" onclick="el(\'fc\').click()" title="Чертёж DXF или SVG: каждый замкнутый контур станет деталью, сам файл останется в обсуждении">Из чертежа</button><button class="sec sm" onclick="partEdit(-1)">＋ Деталь</button></div>')+'</div>'
+    +(d.parts.length?'<div class="parts">'+d.parts.map(function(p,i){ var inner='<span class="pic">'+pic(p)+'</span><b>'+esc(p.name)+'</b><span class="sub2">'+p.qty+' шт'+(dims(p)?' · '+dims(p):'')+'</span><span class="sub2">'+esc(p.mat||(p.kind==='stick'?'черенок из перечня':'материал не выбран'))+(p.kind==='buy'?'':' · '+coatRu(p.coat))+'</span>';
         return r?'<div class="pt '+(lv[p.name]||'')+'">'+inner+'</div>':'<button class="pt '+(lv[p.name]||'')+'" onclick="partEdit('+i+')">'+inner+'</button>'; }).join('')+'</div>'
-      :'<div class="empty">Деталей пока нет. Добавьте вручную, из чертежа DXF — или попросите свой ИИ: он работает с этим же проектом</div>')+'</div>';
+      :'<div class="empty">Деталей пока нет. Добавьте вручную, из чертежа DXF или SVG — или попросите свой ИИ: он работает с этим же проектом</div>')+'</div>';
   if(d.parts.length||d.hw.length) h+='<div class="blk"><div class="sh"><h2>Крепёж и покупное</h2>'+(r?'':'<div class="end"><button class="sec sm" onclick="hwEdit(-1)">＋ Строка</button></div>')+'</div>'
     +(d.hw.length?'<div class="tbl-wrap"><table class="tbl sm"><thead><tr><th>Что</th><th>Материал</th><th class="num">На изделие</th><th></th></tr></thead><tbody>'+d.hw.map(function(x,i){
       return '<tr><td>'+esc(x.name)+(x.why?'<div class="sub2">'+esc(x.why)+'</div>':'')+'</td><td>'+esc(x.mat||'—')+'</td><td class="num">'+n1(x.qty)+'</td><td>'+(r?'':'<div class="acts"><button class="gho sm" onclick="hwEdit('+i+')">изменить</button></div>')+'</td></tr>'; }).join('')+'</tbody></table></div>':'<div class="empty">Крепежа нет</div>')+'</div>';
-  if(d.parts.length) h+='<div class="blk"><div class="sh"><h2>Проверка</h2>'+(ck.length?'':'<span class="pill ok">замечаний нет</span>')+'</div>'+ck.map(function(c){ return '<div class="chk"><span class="pill '+(c.level==='bad'?'bad':'warn')+'">'+(c.level==='bad'?'ошибка':'проверить')+'</span><span>'+(c.part?'<b>'+esc(c.part)+'</b>: ':'')+esc(c.text)+'</span></div>'; }).join('')+'</div>';
   return h; }
+var LV={bad:['bad','ошибка'],warn:['warn','замечание'],ask:['info','согласовать'],note:['mute','к сведению']};
+function chkHtml(){ var c=D().checks, by={};
+  if(!c) return '<div class="empty">'+(VV?'Эта версия сохранена до того, как появились проверки сервера':'Проверки появятся, когда в проекте будут детали')+'</div>';
+  c.list.forEach(function(x){ (by[x.rule]=by[x.rule]||[]).push(x); });
+  return '<div class="blk"><div class="sh"><h2>Проверки сервера</h2><span class="pill '+(c.ok?'ok':c.bad?'bad':'warn')+'">'+(c.ok?'✓ прошла':'есть замечания')+'</span><span class="sub2">'+(VV?'на день сохранения версии':'сервер проверяет сам при каждом изменении')+'</span></div>'
+    +c.rules.map(function(r){ var xs=by[r.id]||[], has=function(l){ return xs.some(function(x){ return x.level===l; }); };
+      var st=!r.on?['mute','пока не проверяется']:has('bad')?['bad','ошибка']:has('warn')?['warn','замечание']:has('ask')?['info','согласовать']:['ok','✓'];
+      return '<div class="rule"><div class="rh"><span class="pill '+st[0]+'">'+st[1]+'</span><b>'+esc(r.title)+'</b></div>'+(r.todo?'<div class="chk sub2">'+esc(r.todo)+'</div>':'')
+        +xs.map(function(x){ return '<div class="chk"><span class="pill '+LV[x.level][0]+'">'+LV[x.level][1]+'</span><span>'+(x.part?'<b>'+esc(x.part)+'</b>: ':'')+esc(x.text)+'</span></div>'; }).join('')+'</div>'; }).join('')
+    +'<p class="sub2" style="margin-top:var(--s-2)">«Согласовать» — не ошибка, это решает Tigerwood: материал или крепёж вне перечня, закупка или подрядчик, цена и работа, которые он уточняет.</p></div>'; }
 function fld(id,label,val,extra){ return '<label>'+label+'<input id="'+id+'" value="'+esc(val==null?'':val)+'" '+(extra||'')+'></label>'; }
 function partEdit(i){ var p=i<0?{name:'',qty:1,kind:'sheet',mat:'',T:18,L:0,B:0,D:0,coat:''}:V.data.parts[i], fig=!!(p.outline&&p.outline.length);
   dlg(i<0?'Новая деталь':p.name,'<div class="frm">'+'<label class="w">Название<input id="pN" value="'+esc(p.name)+'"></label>'+fld('pQ','Штук на изделие',p.qty,'inputmode="numeric"')
@@ -201,7 +235,7 @@ function hwEdit(i){ var x=i<0?{name:'',mat:'',qty:1,why:''}:V.data.hw[i];
     (i<0?'':'<button class="danger sec" onclick="hwSave('+i+',1)">Удалить</button>')+'<button onclick="hwSave('+i+')">Сохранить</button>'); }
 function hwSave(i,del){ var hw=V.data.hw.slice(), x={name:el('hN').value,mat:el('hM').value,qty:num(el('hQ').value),why:el('hW').value}; if(del) hw.splice(i,1); else if(!x.name&&!x.mat) return say('Назовите крепёж','warn'); else if(i<0) hw.push(x); else hw[i]=x; put({data:{hw:hw}}); }
 function addDxf(inp){ var f=inp.files[0]; inp.value=''; if(!f) return; if(f.size>5e6) return say('Файл больше 5 МБ — так не загрузить','warn');
-  var rd=new FileReader(); rd.onload=function(){ api({vapi:'dsimport',id:V.id,file:f.name,text:rd.result}).then(function(r){ if(!r.ok) return say(r.error,'bad'); show(r); say('Детали из чертежа добавлены — укажите им материал и толщину'); }); }; rd.readAsText(f); }
+  var rd=new FileReader(); rd.onload=function(){ api({vapi:'dsimport',id:V.id,file:f.name,text:rd.result}).then(function(r){ if(!r.ok) return say(r.error,'bad'); show(r); say('Детали из чертежа добавлены — укажите им материал и толщину.'+(r.attached?' Сам файл лежит в обсуждении':'')); }); }; rd.readAsText(f); }
 function open3d(){ var s=D(); api({vapi:'ds3d',id:V.id,n:VV?VV.version.n:''}).then(function(r){ if(!r.ok) return say(r.error,'bad'); var m={}; s.data.parts.forEach(function(p){ m[p.id]=p.mat; }); r.parts.forEach(function(p){ p.mat=m[p.id]; }); tw3d(r); }); }
 
 // ─── раскладка ───
@@ -224,28 +258,35 @@ function layHtml(){ var s=D(), d=s.data, N=s.nest, L=s.lay, can=!VV&&!busy(), bt
 function nest(){ api({vapi:'dsnest',id:V.id}).then(function(r){ if(!r.ok) return say(r.error,'bad'); show(r); }); }
 
 // ─── оценка ───
-function estHtml(){ var s=D(), e=s.est, o=s.own, h='';
+function estHtml(){ var s=D(), e=s.est, o=s.own, h='', mn=function(x){ return esc(money(x,e.cur)); };
   if(!e) return '<div class="empty">Оценка появится, когда в проекте будут детали</div>';
-  h+='<div class="two"><div class="cd"><h3>Оценка за штуку'+(VV?' · на день сохранения версии':'')+'</h3>'+e.lines.map(function(l){ return '<div class="sum"><span>'+esc(l.title)+'</span><span>'+(l.sum||!e.partial?esc(money(l.sum,e.cur)):'<span class="sub2">уточняется</span>')+'</span></div>'; }).join('')
-    +'<div class="sum t"><span>'+(e.partial?'Итого без неуточнённого':'Итого')+', партия '+e.n+'</span><span>'+esc(money(e.total,e.cur))+'</span></div>'
-    +(e.stale?'<div class="note warn" style="margin-top:var(--s-2)">Листы не разложены или раскладка старая — фанера в оценке не точна. Откройте «Раскладку» и разложите.</div>':'')
+  // версия, сохранённая до лесенки: у неё только крупные строки и итог
+  if(!e.steps) return '<div class="cd"><h3>Оценка за штуку · на день сохранения версии</h3>'+(e.lines||[]).map(function(l){ return '<div class="sum"><span>'+esc(l.title)+'</span><span>'+mn(l.sum)+'</span></div>'; }).join('')+'<div class="sum t"><span>Итого, партия '+e.n+'</span><span>'+mn(e.total)+'</span></div><p class="sub2">Оценка прежнего вида: сохраните версию заново, чтобы увидеть себестоимость по ступеням.</p></div>';
+  h+='<div class="two"><div class="cd"><h3>Себестоимость за штуку'+(VV?' · на день сохранения версии':'')+'</h3>'+e.steps.map(function(st){
+      return '<div class="st"><div class="sum t"><span>'+esc(st.title)+'</span><span>'+(st.sum||!e.partial?mn(st.sum):'<span class="sub2">уточняется</span>')+'</span></div><div class="sub2">'+esc(st.why)+'</div>'
+        +(st.rows.length>1||(st.rows[0]&&st.rows[0].items)?st.rows.map(function(r){ return '<div class="sum"><span>'+esc(r.title)+'</span><span>'+mn(r.sum)+'</span></div>'
+          +(r.items||[]).map(function(x){ return '<div class="sum it"><span>'+esc(x.name)+(x.qty?' · '+esc(x.qty):'')+'</span><span>'+mn(x.sum)+'</span></div>'; }).join(''); }).join(''):'')+'</div>'; }).join('')
+    +'<div class="sum t big"><span>'+(e.partial?'Себестоимость без неуточнённого':'Себестоимость')+', партия '+e.n+'</span><span>'+mn(e.total)+'</span></div>'
+    +(e.stale?'<div class="note warn" style="margin-top:var(--s-2)">Листы не разложены или раскладка старая — листовой материал в оценке не точен. Откройте «Раскладку» и разложите.</div>':'')
     +(e.partial?'<div class="note warn" style="margin-top:var(--s-2)"><div><b>Оценка неполная</b>'+e.open.map(function(x){ return '<div>'+esc(x)+'</div>'; }).join('')+'</div></div>':'')
-    +'<p class="sub2" style="margin:var(--s-2) 0 0">Предварительно, до образца. Точную цену называет Tigerwood.</p></div>';
-  h+='<div>'+(e.sheets.length?'<div class="cd" style="margin-bottom:var(--s-3)"><h3>Листы</h3>'+e.sheets.map(function(x){ return '<div class="sum"><span>'+esc(x.sheet)+'</span><span>'+esc(x.qty||'не разложено')+'</span></div>'; }).join('')+'</div>':'');
-  if(o) h+='<div class="cd"><h3>Наша разбивка · клиент не видит</h3><div class="sum"><span>Материалы</span><span>'+m2(o.mat)+' руб.</span></div><div class="sum"><span>Работа</span><span>'+m2(o.labor)+' руб.</span></div><div class="sum"><span>Себестоимость</span><span>'+m2(o.cost)+' руб.</span></div>'
-    +'<div class="sum"><span>Цена при желаемой прибыли</span><span>'+m2(o.target)+' руб.'+(o.targetEur!=null?' · '+String(o.targetEur).replace('.',',')+' €':'')+'</span></div><div class="sum t"><span>Наценка области '+n1(o.markupPct)+' % → клиенту</span><span>'+esc(money(e.total,e.cur))+'</span></div>'
+    +'<p class="sub2" style="margin:var(--s-2) 0 0">Предварительно, до образца. Это себестоимость производства; цену продажи называет Tigerwood.</p></div>';
+  h+='<div>'+(e.top&&e.top.length?'<div class="cd" style="margin-bottom:var(--s-3)"><h3>Что дороже всего</h3>'+e.top.map(function(x){ return '<div class="sum"><span>'+esc(x.title)+' <span class="sub2">'+esc(x.step.toLowerCase())+'</span></span><span>'+mn(x.sum)+'</span></div>'; }).join('')+'</div>':'')
+    +(e.sheets.length?'<div class="cd" style="margin-bottom:var(--s-3)"><h3>Листы</h3>'+e.sheets.map(function(x){ return '<div class="sum"><span>'+esc(x.sheet)+'</span><span>'+esc(x.qty||'не разложено')+'</span></div>'; }).join('')+'</div>':'');
+  if(o) h+='<div class="cd"><h3>Наша разбивка · клиент не видит</h3><div class="sum"><span>Материалы по нашей расчётной цене</span><span>'+m2(o.mat)+' руб.</span></div><div class="sum"><span>Работа</span><span>'+m2(o.labor)+' руб.</span></div><div class="sum"><span>Себестоимость наша</span><span>'+m2(o.cost)+' руб.</span></div>'
+    +(o.costClient!=null?'<div class="sum"><span>Себестоимость для клиента · материалы +'+n1(o.matPct)+' %</span><span>'+m2(o.costClient)+' руб.</span></div>':'')
+    +'<div class="sum t"><span>Цена при желаемой прибыли</span><span>'+m2(o.target)+' руб.'+(o.targetEur!=null?' · '+String(o.targetEur).replace('.',',')+' €':'')+'</span></div>'
     +(o.gaps?'<div class="note warn" style="margin-top:var(--s-2)">Не посчитано позиций: '+o.gaps+'. Откройте расчёт и выберите детали-ориентиры для работы и похожий товар для упаковки.</div>':'')
     +(VV?'':'<p style="margin:var(--s-2) 0 0"><a class="btn sec sm" href="newcalc.html?id='+V.id+'">Открыть в «Расчёте нового изделия»</a></p>')+'</div>';
   return h+'</div></div>'; }
 
 // ─── версии ───
 function versHtml(){ var vs=V.versions, b=busy();
-  if(!vs.length) return '<div class="empty">Версий ещё нет. Версия — снимок проекта целиком: детали, раскладка, оценка. Нажмите «Сохранить версию», когда вариант стоит запомнить</div>';
-  return '<div class="tbl-wrap"><table class="tbl sm"><thead><tr><th>№</th><th>Что изменили</th><th>Метка</th><th>Сохранил</th><th class="num">Оценка</th><th></th></tr></thead><tbody>'+vs.map(function(v){
+  if(!vs.length) return '<div class="empty">Версий ещё нет. Версия — снимок проекта целиком: детали, раскладка, оценка, проверки. Нажмите «Сохранить версию», когда вариант стоит запомнить</div>';
+  return '<div class="tbl-wrap"><table class="tbl sm"><thead><tr><th>№</th><th>Что изменили</th><th>Метка</th><th>Сохранил</th><th>Проверки</th><th class="num">Себестоимость</th><th></th></tr></thead><tbody>'+vs.map(function(v){
       var lock=v.label==='series'&&!V.staff, opt=['','liked','proto'].concat(V.staff||v.label==='series'?['series']:[]).map(function(l){ return '<option value="'+l+'"'+(l===v.label?' selected':'')+'>'+LBL[l]+'</option>'; }).join('');
       return '<tr><td>'+v.n+(v.n===V.baseN?' <span class="pill mute" title="Черновик открыт от этой версии">черновик отсюда</span>':'')+'</td><td>'+esc(v.note)+'<div class="sub2">'+when(v.at)+'</div></td>'
         +'<td>'+(lock?'<span class="pill ok">'+LBL.series+'</span>':'<select aria-label="Метка версии '+v.n+'" onchange="vLabel('+v.n+',this.value)">'+opt+'</select>')+'</td>'
-        +'<td>'+esc(v.by)+'</td><td class="num">'+esc(money(v.total,v.cur))+(v.partial?' <span class="sub2">неполная</span>':'')+'</td>'
+        +'<td>'+esc(v.by)+'</td><td>'+(v.check?'<span class="pill '+(v.check.ok?'ok':v.check.bad?'bad':'warn')+'">'+(v.check.ok?'✓ прошла':'замечания: '+(v.check.bad+v.check.warn+v.check.ask))+'</span>':'<span class="sub2">—</span>')+'</td><td class="num">'+esc(money(v.total,v.cur))+(v.partial?' <span class="sub2">неполная</span>':'')+'</td>'
         +'<td><div class="acts"><button class="gho sm" onclick="vOpen('+v.n+')">Открыть</button>'+(b?'':'<button class="gho sm" onclick="vBack('+v.n+')">Вернуться к этой</button><button class="gho sm" onclick="vCopy('+v.n+')">Копия</button>')+'</div></td></tr>'; }).join('')+'</tbody></table></div>'
     +'<p class="sub2" style="margin-top:var(--s-2)">«Вернуться к этой» — старое не стирается: версия становится черновиком, а несохранённый черновик перед этим сам сохраняется версией. Версию «в серии» меняет только Tigerwood.</p>'; }
 function vSave(){ dlg('Сохранить версию','<label>Что изменили в этой версии<input id="vN" style="width:100%;box-sizing:border-box" placeholder="например: перекладина 28 → 32 мм, добавили упоры" onkeydown="if(event.key===\'Enter\')vSave2()"></label>','<button onclick="vSave2()">Сохранить</button>'); el('vN').focus(); }
