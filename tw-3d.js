@@ -78,6 +78,15 @@ function show(src,pk,lk){ var r=pk?packed(src):src, T=THREE, rn=new T.WebGLRende
     else if(/гайк/i.test(name)) cyl(a*0.9,a*0.9,0,a*0.8,'s',6);
     else { cyl(a*0.8,a*0.88,-a*0.55,0); screw(a/2,0,L); hex(-a*0.55,a*0.38); }
     return out; }
+  // готовая модель крепежа с сервера (newcalc/hwShape.ts): тела cyl и box; та же ось z, что у hwParts
+  function hwPrims(ps){ var out=[]; ps.forEach(function(q){ var g, k=q.k||'s', u, i;
+    if(q.t==='box'){ g=new T.BoxGeometry(q.s[0],q.s[1],q.s[2]); g.translate(q.p[0],q.p[1],q.p[2]); out.push([g,k]); return; }
+    var h=q.h, seg=q.seg||28, r2=q.r2==null?q.r:q.r2;
+    if(q['in']){ var s=new T.Shape(), p=new T.Path(), j; if(seg<=12){ for(j=0;j<seg;j++) s[j?'lineTo':'moveTo'](q.r*Math.cos(j*2*Math.PI/seg),q.r*Math.sin(j*2*Math.PI/seg)); s.closePath(); } else s.absarc(0,0,q.r,0,Math.PI*2);
+      p.absarc(0,0,q['in'],0,Math.PI*2); s.holes.push(p); g=new T.ExtrudeGeometry(s,{depth:h,bevelEnabled:false,curveSegments:24}); if(k==='t'){ u=g.attributes.uv; var P=g.attributes.position; for(i=0;i<P.count;i++) u.setXY(i,0,P.getZ(i)/1.8); } }
+    else { g=new T.CylinderGeometry(r2,q.r,h,seg); if(k==='t'){ u=g.attributes.uv; for(i=0;i<u.count;i++) u.setY(i,u.getY(i)*h/1.6); } g.rotateX(Math.PI/2); g.translate(0,0,h/2); }
+    if(q.d) g.applyMatrix4(new T.Matrix4().makeRotationFromQuaternion(new T.Quaternion().setFromUnitVectors(new T.Vector3(0,0,1),new T.Vector3(q.d[0],q.d[1],q.d[2]).normalize())));
+    if(q.p) g.translate(q.p[0],q.p[1],q.p[2]); out.push([g,k]); }); return out; }
   // краска по цветам: штуки идут в том порядке, в каком цвета записаны в детали
   // расцветки (looks): первая — покрытие самих деталей, дальше варианты; у детали из варианта своё покрытие и цвета
   var LK=src.looks&&src.looks.length?[{name:src.look||'Основной',parts:{}}].concat(src.looks):[], cur=Math.min(lk||0,Math.max(0,LK.length-1));
@@ -88,8 +97,8 @@ function show(src,pk,lk){ var r=pk?packed(src):src, T=THREE, rn=new T.WebGLRende
     return p.kind==='card'||p.kind==='bag'?mat(null,p.kind==='bag'?'#e59a4c':'#8fa9d6'):p.kind==='stick'?mat(rod,c,v):w?[mat(null,w.face),mat(null,w.raw),mat(null,w.raw)]:[mat(pl,c,v),mat(ply,c,v),mat(pl,c,v)]; }
   var grp=[]; asm.inst.forEach(function(s){ var p=by[s.id]; if(!p) return; var g=new T.Group(), m=skin(p); geos(p).forEach(function(q){ var k=new T.Mesh(q,m); k.castShadow=k.receiveShadow=!pk; g.add(k); }); g.userData={p:p,f:s.f,ex:s.ex}; sc.add(g); grp.push(g); s.g=g; });
   var hws=[], hn={}, hp={}; (asm.hw||[]).forEach(function(h){ hn[h.name]=(hn[h.name]||0)+1; });
-  (asm.hw||[]).forEach(function(h){ var o=asm.inst[h.of], g=new T.Group(); if(!o||!o.g) return; var d=new T.Vector3(h.d[0],h.d[1],h.d[2]).normalize(), m={s:steel.clone(),t:new T.MeshStandardMaterial({map:thr,metalness:0.45,roughness:0.4}),h:hole.clone(),w:mat(rod)};
-    (hp[h.name]=hp[h.name]||hwParts(h.name)).forEach(function(q){ var k=new T.Mesh(q[0],q[2]?[m[q[1]],m[q[2]]]:m[q[1]]); k.castShadow=k.receiveShadow=true; g.add(k); });
+  (asm.hw||[]).forEach(function(h){ var o=asm.inst[h.of], g=new T.Group(); if(!o||!o.g) return; var d=new T.Vector3(h.d[0],h.d[1],h.d[2]).normalize(), m={s:steel.clone(),t:new T.MeshStandardMaterial({map:thr,metalness:0.45,roughness:0.4}),h:hole.clone(),w:mat(rod),y:mat(null,'#d8c47e'),b:mat(null,'#2b2c2e'),p:mat(null,'#a3a8ad')}, hm=r.hwModels||{}; m.y.metalness=0.4; m.y.roughness=0.4;
+    (hp[h.name]=hp[h.name]||(hm[h.name]?hwPrims(hm[h.name]):hwParts(h.name))).forEach(function(q){ var k=new T.Mesh(q[0],q[2]?[m[q[1]],m[q[2]]]:m[q[1]]); k.castShadow=k.receiveShadow=true; g.add(k); });
     g.userData={p:{name:h.name,kind:'hw',qty:hn[h.name]},of:o.g,at:new T.Vector3(h.p[0],h.p[1],h.p[2]),out:d.clone().multiplyScalar(-(h.ex==null?60:h.ex)),q:new T.Quaternion().setFromUnitVectors(new T.Vector3(0,0,1),d)}; sc.add(g); hws.push(g); });
 
   // стенки коробки полупрозрачные: видно, что лежит внутри
